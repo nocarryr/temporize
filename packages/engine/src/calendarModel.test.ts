@@ -78,6 +78,49 @@ describe("analyzeCalendarMomentModel", () => {
     });
   });
 
+  it("rejects an ordering interval containing no whole calendar date", () => {
+    const middle: MomentEntity<Temporal.PlainDate> = {
+      ...reference("middle"), name: "Middle", specifications: [],
+    };
+    const last: MomentEntity<Temporal.PlainDate> = {
+      ...reference("last"), name: "Last",
+      specifications: [{
+        kind: "exact", id: id("last-date"),
+        value: Temporal.PlainDate.from("2020-02-01"), provenance: authored,
+      }],
+    };
+    const constraints: MomentConstraint[] = [{
+      ...order("after"), id: id("middle-after-start"),
+      subject: reference("middle"), reference: reference("start"),
+    }, {
+      ...order("before"), id: id("middle-before-last"),
+      subject: reference("middle"), reference: reference("last"),
+    }];
+    const analyze = (lastMoment: MomentEntity<Temporal.PlainDate>) =>
+      analyzeCalendarMomentModel(
+        new Map([[start.id, start], [middle.id, middle], [lastMoment.id, lastMoment]]),
+        new Map(), [], constraints,
+      );
+    const result = analyze(last);
+    expect(result.status).toBe("contradiction");
+    expect(result.orderRangePropagation).toMatchObject({
+      kind: "contradiction",
+      conflicts: [{
+        moment: reference("middle"),
+        constraintIds: [id("middle-after-start"), id("middle-before-last")],
+      }],
+    });
+    const possible = analyze({
+      ...last,
+      specifications: [{
+        kind: "exact", id: id("last-date"),
+        value: Temporal.PlainDate.from("2020-02-02"), provenance: authored,
+      }],
+    });
+    expect(possible.orderRangePropagation.kind).toBe("consistent");
+    expect(possible.status).toBe("unresolved");
+  });
+
   it("does not claim consistency when a date cannot be derived", () => {
     const result = analyzeCalendarMomentModel(
       moments, new Map(), [calendarConstraint], [order("after")],

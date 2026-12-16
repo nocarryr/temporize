@@ -90,6 +90,7 @@ export function propagateMomentRanges<Value>(
   constraints: Iterable<MomentConstraint>,
   compare: RangeComparator<Value>,
   derivedRanges?: ReadonlyMap<EntityId, DerivedMomentRangeSeed<Value>>,
+  rangeHasValues?: (range: LiteralRange<Value>) => boolean,
 ): MomentRangePropagation<Value> {
   const allConstraints = [...constraints];
   const references = collectReferences(moments, allConstraints);
@@ -181,7 +182,9 @@ export function propagateMomentRanges<Value>(
     ).map((id) => ({ kind: "moment" as const, id }));
     const derivedSources = derivedFrom.length === 0 ? {} : { derivedFrom };
 
-    if (intersection.kind === "contradiction") {
+    if (intersection.kind === "contradiction" ||
+      (state.lower !== undefined && state.upper !== undefined &&
+        rangeHasValues !== undefined && !rangeHasValues(intersection.range))) {
       if (state.lower === undefined || state.upper === undefined) {
         throw new Error("A contradictory range must have both endpoints.");
       }

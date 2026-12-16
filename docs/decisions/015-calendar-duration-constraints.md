@@ -43,6 +43,8 @@ Accepted for the portable exact-date calculation slice.
   candidates are checked before propagation; month/year inversion remains
   unresolved. Exact Moment ordering and relative-bound checks use the same
   single-date interpretation of authored ranges.
+- Date-only ordering propagation also detects an empty finite interval
+  between adjacent dates, even when its endpoints differ but are exclusive.
 - From an exact start date, bounded relationships can produce feasible end
   ranges. Intersect independent ranges and literal bounds, preserving their
   provenance. A finite bounded anchor can propagate forward through day/week

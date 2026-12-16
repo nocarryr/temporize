@@ -491,7 +491,7 @@ function withinRange(value: DateValue, range?: LiteralRange<DateValue>): boolean
     (upper === undefined || upperOrder < 0 || (upperOrder === 0 && upper.inclusive));
 }
 
-function rangeHasDate(range?: LiteralRange<DateValue>): boolean {
+export function rangeHasDate(range?: LiteralRange<DateValue>): boolean {
   try {
     const lower = range?.lower;
     const upper = range?.upper;
