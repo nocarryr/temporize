@@ -568,10 +568,10 @@ describe("App", () => {
     }];
     queryState.statefulHooks = true;
     function render(status = "Exhausted", loadedOrders = orders, loadedMoments = moments,
-      loadedEdges = edges) {
+      loadedEdges = edges, momentStatus = status) {
       queryState.hookIndex = 0;
       queryState.pages = [
-        { results: loadedMoments, status },
+        { results: loadedMoments, status: momentStatus },
         { results: loadedOrders, status },
         { results: durations, status },
         { results: loadedEdges, status },
@@ -675,6 +675,85 @@ describe("App", () => {
     findRelationshipSelect(result.tree)?.onChange({ target: { value: "" } });
     result = render();
     expect(result.markup).not.toContain("Selected Moment relationship: order-id");
+
+    const boundMoments = [...moments];
+    boundMoments[1] = {
+      ...moments[1],
+      specifications: [{
+        id: "edge-1", kind: "bounded", provenance: { kind: "authored" },
+        range: {
+          minimum: { kind: "reference", reference: { kind: "moment", id: "start" }, inclusive: true },
+          maximum: { kind: "reference", reference: { kind: "moment", id: "range" }, inclusive: false },
+        },
+      }],
+    } as typeof moments[number];
+    result = render("Exhausted", orders, boundMoments);
+    result.map.onSelectRelationship({
+      kind: "bound", momentId: "end" as Id<"moments">, assertionId: "edge-1", side: "minimum",
+    });
+    result = render("Exhausted", orders, boundMoments);
+    expect(result.markup).toContain("Selected minimum bound: assertion edge-1");
+    expect(result.markup).toContain("Bound owner: Start (end); Referenced Moment: Start (start)");
+    expect(result.markup).toContain("Selected relationship: Bound owner endpoint");
+    expect(result.markup).toContain("Selected relationship: Referenced Moment endpoint");
+    expect(result.markup).toContain('aria-pressed="true" aria-label="Select minimum bound for Moment Start (record end), assertion edge-1"');
+    expect(result.markup).toContain('aria-pressed="false" aria-label="Select maximum bound for Moment Start (record end), assertion edge-1"');
+    expect(result.markup).toContain('href="#edit-bound-3-end-6-edge-1"');
+    expect(result.markup).toContain("Selected Moment: Range");
+
+    findRelationshipSelect(result.tree)?.onChange({
+      target: { value: JSON.stringify(["bound", "end", "edge-1", "maximum"]) },
+    });
+    result = render("Exhausted", orders, boundMoments);
+    expect(result.markup).toContain("Selected maximum bound: assertion edge-1");
+    expect(result.markup).toContain("Bound owner: Start (end); Referenced Moment: Range (range)");
+    expect(result.markup).toContain('aria-pressed="true" aria-label="Select maximum bound for Moment Start (record end), assertion edge-1"');
+    expect(result.markup).toContain('aria-pressed="false" aria-label="Select minimum bound for Moment Start (record end), assertion edge-1"');
+    expect(result.markup).toContain('aria-pressed="false" aria-label="Select Moment relationship order-id');
+    expect(result.markup).toContain('aria-pressed="false" aria-label="Select Duration relationship edge-1');
+
+    const changedMoments = [...boundMoments];
+    changedMoments[1] = {
+      ...boundMoments[1],
+      specifications: [{
+        id: "edge-1", kind: "bounded", provenance: { kind: "authored" },
+        range: { maximum: {
+          kind: "reference", reference: { kind: "moment", id: "start" }, inclusive: true,
+        } },
+      }],
+    } as typeof moments[number];
+    result = render("Exhausted", orders, changedMoments);
+    expect(result.markup).toContain("Bound owner: Start (end); Referenced Moment: Start (start)");
+    expect(result.markup).toContain("Selected maximum bound: assertion edge-1");
+
+    result = render("Exhausted", orders, boundMoments.slice(0, 2), edges, "CanLoadMore");
+    expect(result.markup).toContain("Only loaded relationships are available to select.");
+    expect(result.markup).toContain("Referenced Moment: Moment not loaded (or missing) (range)");
+    expect(result.markup).toContain("Selected relationship: Bound owner endpoint");
+    expect(result.markup).not.toContain("Selected relationship: Referenced Moment endpoint");
+    result = render("Exhausted", orders, boundMoments.slice(0, 2));
+    expect(result.markup).toContain("Referenced Moment: Moment missing (range)");
+    result = render("Exhausted", orders, [boundMoments[0]!], edges, "CanLoadMore");
+    expect(result.markup).toContain("is not loaded (or missing). No endpoints are highlighted.");
+    expect(result.markup).toContain("Selected relationship unavailable");
+    result = render("Exhausted", orders, [boundMoments[0]!]);
+    expect(result.markup).toContain("is missing. No endpoints are highlighted.");
+    changedMoments[1] = {
+      ...boundMoments[1],
+      specifications: [{
+        id: "edge-1", kind: "bounded", provenance: { kind: "authored" },
+        range: { maximum: { kind: "value", value: "2025-01-01", inclusive: true } },
+      }],
+    } as typeof moments[number];
+    result = render("Exhausted", orders, changedMoments);
+    expect(result.markup).toContain("is missing or no longer a Moment-reference bound. No endpoints are highlighted.");
+    result = render("Exhausted", orders, moments, edges, "CanLoadMore");
+    expect(result.markup).toContain("is missing or no longer a Moment-reference bound. No endpoints are highlighted.");
+    expect(result.markup).not.toContain("Selected relationship: Bound owner endpoint");
+    findRelationshipSelect(result.tree)?.onChange({ target: { value: "" } });
+    result = render("Exhausted", orders, boundMoments);
+    expect(result.markup).not.toContain("Selected maximum bound:");
+    expect(result.markup).toContain("Selected Moment: Range");
   });
 
   it("links each loaded relationship to its shared-page editor while more pages remain", () => {

@@ -29,7 +29,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
 import { BoundEditor } from "./BoundEditor";
-import { ConstraintMap, type RelationshipSelection } from "./ConstraintMap";
+import { ConstraintMap, referenceBounds, type RelationshipSelection } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
 import { authoredExactDate, momentDateLabel } from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
@@ -719,15 +719,26 @@ export function MomentManager({
     ? orderedConstraints.find((order) => order._id === selectedRelationship.id) : undefined;
   const selectedDuration = selectedRelationship?.kind === "duration"
     ? durationConstraints.find((edge) => edge._id === selectedRelationship.id) : undefined;
+  const bounds = referenceBounds(orderedMoments);
+  const selectedBound = selectedRelationship?.kind === "bound"
+    ? bounds.find(({ moment, specification, side }) =>
+      moment._id === selectedRelationship.momentId &&
+      specification.id === selectedRelationship.assertionId && side === selectedRelationship.side)
+    : undefined;
   const relationshipEndpoints = selectedOrder
     ? [{ id: selectedOrder.subjectEntityId, role: "Subject" },
       { id: selectedOrder.referenceEntityId, role: "Reference" }]
     : selectedDuration
       ? [{ id: selectedDuration.startEntityId, role: "Start" },
         { id: selectedDuration.endEntityId, role: "End" }]
-      : [];
+      : selectedBound
+        ? [{ id: selectedBound.moment.entityId, role: "Bound owner" },
+          { id: selectedBound.endpoint.reference.id, role: "Referenced Moment" }]
+        : [];
   const relationshipKey = (selection: RelationshipSelection) =>
-    JSON.stringify([selection.kind, selection.id]);
+    JSON.stringify(selection.kind === "bound"
+      ? [selection.kind, selection.momentId, selection.assertionId, selection.side]
+      : [selection.kind, selection.id]);
   const endpointLabel = (id: string) => {
     const moment = momentByEntityId.get(id);
     return moment ? `${moment.name} (${id})`
@@ -741,6 +752,13 @@ export function MomentManager({
     ...durationConstraints.map((edge) => ({
       selection: { kind: "duration" as const, id: edge._id },
       label: `Duration: ${endpointLabel(edge.startEntityId)} → ${endpointLabel(edge.endEntityId)} (${edge.constraintId})`,
+    })),
+    ...bounds.map(({ moment, specification, side, endpoint }) => ({
+      selection: { kind: "bound" as const, momentId: moment._id, assertionId: specification.id, side },
+      label: `${side === "minimum" ? "Minimum" : "Maximum"} bound: ${endpointLabel(moment.entityId)} ${
+        side === "minimum" ? (endpoint.inclusive ? "is on or after" : "is after")
+          : (endpoint.inclusive ? "is on or before" : "is before")
+      } ${endpointLabel(endpoint.reference.id)} (assertion ${specification.id}, record ${moment._id})`,
     })),
   ];
   const selectedRelationshipKey = selectedRelationship === null ? "" : relationshipKey(selectedRelationship);
@@ -931,22 +949,35 @@ export function MomentManager({
               ))}
             </select>
           </label>
-          {constraintStatus !== "Exhausted" || durationConstraintStatus !== "Exhausted" ? (
+          {status !== "Exhausted" || constraintStatus !== "Exhausted" || durationConstraintStatus !== "Exhausted" ? (
             <p className="muted">Only loaded relationships are available to select.</p>
           ) : null}
           {selectedRelationship ? (
             <div role="status" className="relationship-selection-summary">
-              {selectedOrder || selectedDuration ? (
+              {selectedBound && selectedRelationship.kind === "bound" ? (
+                <>
+                  <p>Selected {selectedRelationship.side} bound: assertion {selectedRelationship.assertionId}
+                    {" "}(Moment record {selectedRelationship.momentId}).</p>
+                  <p>{relationshipEndpoints.map(({ id, role }) => `${role}: ${endpointLabel(id)}`).join("; ")}.</p>
+                </>
+              ) : selectedOrder || selectedDuration ? (
                 <>
                   <p>Selected {selectedOrder ? "Moment" : "Duration"} relationship:{" "}
                     {selectedOrder?.constraintId ?? selectedDuration?.constraintId}{" "}
-                    (record {selectedRelationship.id}).</p>
+                    (record {selectedOrder?._id ?? selectedDuration?._id}).</p>
                   <p>{relationshipEndpoints.map(({ id, role }) => {
                     const moment = momentByEntityId.get(id);
                     return `${role}: ${moment ? `${moment.name} (${id})` :
                       `Moment ${status === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`}`;
                   }).join("; ")}.</p>
                 </>
+              ) : selectedRelationship.kind === "bound" ? (
+                <p>Selected {selectedRelationship.side} bound (Moment record {selectedRelationship.momentId},
+                  {" "}assertion {selectedRelationship.assertionId}) is{" "}
+                  {orderedMoments.some((moment) => moment._id === selectedRelationship.momentId)
+                    ? "missing or no longer a Moment-reference bound"
+                    : status === "Exhausted" ? "missing" : "not loaded (or missing)"}.
+                  {" "}No endpoints are highlighted.</p>
               ) : (
                 <p>Selected {selectedRelationship.kind === "order" ? "Moment" : "Duration"} relationship
                   {" "}(record {selectedRelationship.id}) is{" "}

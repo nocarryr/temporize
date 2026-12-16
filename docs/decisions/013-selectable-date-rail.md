@@ -11,8 +11,9 @@ Accepted for the initial date-only timeline projection.
 - Use equal visual spacing and state clearly that spacing is not an elapsed-time
   scale; no interval length is inferred from card positions.
 - Moment selection is shared by the rail, Moment list, and relationship list.
-  Separately selecting a loaded order or Duration relationship identifies each
-  loaded endpoint on the rail, with subject/reference or start/end labels.
+  Separately selecting a loaded order, Duration, or Moment-reference bound
+  identifies each loaded endpoint on the rail, with subject/reference,
+  start/end, or bound owner/referenced Moment labels.
   Relationship selection does not replace the independently selected Moment.
 - Allow relationship selection from the timeline as well as the constraint map,
   using the same transient selection and only loaded relationships.

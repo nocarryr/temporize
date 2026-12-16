@@ -5,7 +5,20 @@ import { EditRelationshipLink, relationshipTarget } from "./relationshipNavigati
 
 export type RelationshipSelection =
   | { kind: "order"; id: Doc<"momentConstraints">["_id"] }
-  | { kind: "duration"; id: Doc<"durationConstraints">["_id"] };
+  | { kind: "duration"; id: Doc<"durationConstraints">["_id"] }
+  | { kind: "bound"; momentId: Doc<"moments">["_id"]; assertionId: string; side: "minimum" | "maximum" };
+
+export function referenceBounds(moments: readonly Doc<"moments">[]) {
+  return moments.flatMap((moment) =>
+    (moment.specifications ?? []).flatMap((specification) => {
+      if (specification.kind !== "bounded") return [];
+      return (["minimum", "maximum"] as const).flatMap((side) => {
+        const endpoint = specification.range[side];
+        if (endpoint?.kind !== "reference") return [];
+        return [{ moment, specification, side, endpoint }];
+      });
+    }));
+}
 
 type Props = {
   moments: readonly Doc<"moments">[];
@@ -76,15 +89,7 @@ export function ConstraintMap({
     </>;
   }
 
-  const bounds = moments.flatMap((moment) =>
-    (moment.specifications ?? []).flatMap((specification) => {
-      if (specification.kind !== "bounded") return [];
-      return (["minimum", "maximum"] as const).flatMap((side) => {
-        const endpoint = specification.range[side];
-        if (endpoint?.kind !== "reference") return [];
-        return [{ moment, specification, side, endpoint }];
-      });
-    }));
+  const bounds = referenceBounds(moments);
   const dependencies = [
     ...durationConstraints
       .filter((edge) => momentById.has(edge.startEntityId) && momentById.has(edge.endEntityId))
@@ -188,17 +193,30 @@ export function ConstraintMap({
                 label={`Edit Duration relationship ${edge.constraintId}`} />
             </li>
           ))}
-          {bounds.map(({ moment, specification, side, endpoint }) => (
-            <li key={`bound-${moment._id}-${specification.id}-${side}`}>
-              <strong>Authored {side} bound:</strong> {momentRef(moment.entityId)}{" "}
-              {side === "minimum"
-                ? (endpoint.inclusive ? "is on or after" : "is after")
-                : (endpoint.inclusive ? "is on or before" : "is before")} →{" "}
-              {momentRef(endpoint.reference.id)} ({endpoint.inclusive ? "inclusive" : "exclusive"})
-              <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
-                label={`Edit ${side} bound for Moment ${moment.name}, assertion ${specification.id}`} />
-            </li>
-          ))}
+          {bounds.map(({ moment, specification, side, endpoint }) => {
+            const selected = selectedRelationship?.kind === "bound" &&
+              selectedRelationship.momentId === moment._id &&
+              selectedRelationship.assertionId === specification.id && selectedRelationship.side === side;
+            return (
+              <li key={JSON.stringify(["bound", moment._id, specification.id, side])}
+                className={selected ? "map-relationship-selected" : undefined}>
+                <button type="button" className="map-relationship-select" aria-pressed={selected}
+                  aria-label={`Select ${side} bound for Moment ${moment.name} (record ${moment._id}), assertion ${specification.id}`}
+                  onClick={() => onSelectRelationship({
+                    kind: "bound", momentId: moment._id, assertionId: specification.id, side,
+                  })}>
+                  {selected ? "Selected relationship" : "Select relationship"}
+                </button>{" "}
+                <strong>Authored {side} bound:</strong> {momentRef(moment.entityId)}{" "}
+                {side === "minimum"
+                  ? (endpoint.inclusive ? "is on or after" : "is after")
+                  : (endpoint.inclusive ? "is on or before" : "is before")} →{" "}
+                {momentRef(endpoint.reference.id)} ({endpoint.inclusive ? "inclusive" : "exclusive"})
+                <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
+                  label={`Edit ${side} bound for Moment ${moment.name}, assertion ${specification.id}`} />
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

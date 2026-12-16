@@ -185,4 +185,36 @@ describe("ConstraintMap", () => {
     clear?.onClick?.();
     expect(input.onSelectRelationship).toHaveBeenLastCalledWith(null);
   });
+
+  it("selects each reference bound side by owner record and assertion without changing Moment selection", () => {
+    const input = props();
+    type ButtonProps = { children?: ReactNode; "aria-label"?: string; onClick?: () => void };
+    function buttons(node: ReactNode): ButtonProps[] {
+      return Children.toArray(node).flatMap((child) => {
+        if (!isValidElement<ButtonProps>(child)) return [];
+        return [...(child.type === "button" ? [child.props] : []), ...buttons(child.props.children)];
+      });
+    }
+    const choices = buttons(ConstraintMap(input));
+    choices.find((button) => button["aria-label"] ===
+      "Select minimum bound for Moment A (record a), assertion bound")?.onClick?.();
+    expect(input.onSelectRelationship).toHaveBeenLastCalledWith({
+      kind: "bound", momentId: "a", assertionId: "bound", side: "minimum",
+    });
+    choices.find((button) => button["aria-label"] ===
+      "Select maximum bound for Moment A (record a), assertion bound")?.onClick?.();
+    expect(input.onSelectRelationship).toHaveBeenLastCalledWith({
+      kind: "bound", momentId: "a", assertionId: "bound", side: "maximum",
+    });
+    expect(input.onSelectMoment).not.toHaveBeenCalled();
+    const selection = {
+      kind: "bound" as const, momentId: "a" as Doc<"moments">["_id"], assertionId: "bound",
+      side: "maximum" as const,
+    };
+    const markup = renderToStaticMarkup(<ConstraintMap {...input} selectedRelationship={selection} />);
+    expect(markup).toContain('aria-pressed="false" aria-label="Select minimum bound');
+    expect(markup).toContain('aria-pressed="true" aria-label="Select maximum bound');
+    expect(markup).toContain('aria-label="Edit maximum bound for Moment A, assertion bound"');
+    expect(markup).toContain("Moment missing (c)");
+  });
 });
