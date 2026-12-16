@@ -222,6 +222,36 @@ describe("App", () => {
     );
   });
 
+  it("shows unresolved and bounded Moments without replacing their assertions", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const base = {
+      _creationTime: 3, ownerId: "user-1", projectId: project._id,
+      timelineId: timeline._id, createdAt: 3, updatedAt: 3,
+    };
+    queryState.pages = [{
+      status: "Exhausted",
+      results: [{
+        ...base, _id: "unknown", entityId: "unknown", name: "Unknown",
+        specifications: [{ kind: "unresolved", id: "unknown-spec", provenance: { kind: "authored" } }],
+      }, {
+        ...base, _id: "bounded", entityId: "bounded", name: "Bounded",
+        specifications: [{
+          kind: "bounded", id: "bound", provenance: { kind: "authored" },
+          range: { minimum: { kind: "value", value: "2024-01-01", inclusive: true } },
+        }],
+      }],
+    }, { results: [], status: "Exhausted" }];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain('aria-label="Select Unknown, unresolved"');
+    expect(markup).toContain('aria-label="Select Bounded, bounded"');
+    expect(markup).toMatch(/id="moment-date-bounded"[^>]*disabled/);
+    expect(markup).toContain("On or after 2024-01-01");
+    expect(markup).toContain("Exact date (optional)");
+  });
+
   it("labels relationship endpoints outside the loaded Moment pages accurately", () => {
     const project = projectFixture();
     const timeline = timelineFixture(project);

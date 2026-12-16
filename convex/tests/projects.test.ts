@@ -17,6 +17,96 @@ afterEach(() => {
 });
 
 describe("projects", () => {
+  it("round-trips v3 Moment bounds and protects referenced Moments", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const bob = await createAuthenticatedClient(t);
+    const authored = { kind: "authored", source: "notes" } as const;
+    const archive = {
+      format: "temporize-project",
+      version: 3,
+      name: "Bounded project",
+      timelines: [{
+        name: "Timeline",
+        moments: [{
+          kind: "moment", id: "anchor", name: "Anchor",
+          specifications: [{ kind: "exact", id: "anchor-date", value: "2024-01-01", provenance: authored }],
+        }, {
+          kind: "moment", id: "bounded", name: "Bounded",
+          specifications: [{
+            kind: "bounded", id: "bound", provenance: authored,
+            range: {
+              minimum: { kind: "reference", reference: { kind: "moment", id: "anchor" }, inclusive: false },
+              maximum: { kind: "value", value: "2024-02-01", inclusive: true },
+            },
+          }, {
+            kind: "bounded", id: "other-bound", provenance: authored,
+            range: {
+              maximum: { kind: "reference", reference: { kind: "moment", id: "anchor" }, inclusive: true },
+            },
+          }, { kind: "unresolved", id: "unknown", provenance: authored }],
+        }],
+        constraints: [],
+        durations: [{
+          kind: "duration", id: "duration", name: "Day",
+          expression: { components: [{ unit: "days", value: 1 }] }, provenance: authored,
+        }],
+        durationConstraints: [{
+          id: "duration-edge", start: { kind: "moment", id: "anchor" },
+          end: { kind: "moment", id: "bounded" },
+          duration: { kind: "duration", id: "duration" }, provenance: authored,
+        }],
+      }],
+    };
+    const projectId = await alice.mutation(api.projects.importArchive, {
+      json: JSON.stringify(archive),
+    });
+    const exported: unknown = JSON.parse(await alice.query(api.projects.exportArchive, { projectId }));
+    expect(exported).toEqual(archive);
+    await expect(bob.query(api.projects.exportArchive, { projectId })).rejects.toThrow("Project not found.");
+    const timeline = (await alice.query(api.timelines.list, {
+      projectId, paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    const moments = (await alice.query(api.moments.list, {
+      projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
+    })).page;
+    const anchor = moments.find((moment) => moment.entityId === "anchor")!;
+    const bounded = moments.find((moment) => moment.entityId === "bounded")!;
+    await expect(alice.mutation(api.moments.update, {
+      projectId, timelineId: timeline._id, momentId: bounded._id, name: "Changed", date: "2024-01-03",
+    })).rejects.toThrow("Cannot replace multiple or bounded");
+    await alice.mutation(api.moments.rename, {
+      projectId, timelineId: timeline._id, momentId: bounded._id, name: "Renamed",
+    });
+    const renamed = (await alice.query(api.moments.list, {
+      projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
+    })).page.find((moment) => moment._id === bounded._id);
+    expect(renamed?.specifications).toEqual(archive.timelines[0]!.moments[1]!.specifications);
+    const durationConstraint = (await alice.query(api.durations.listConstraints, {
+      projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    await alice.mutation(api.durations.removeConstraint, {
+      projectId, timelineId: timeline._id, constraintId: durationConstraint.constraintId,
+    });
+    await expect(alice.mutation(api.moments.remove, {
+      projectId, timelineId: timeline._id, momentId: anchor._id,
+    })).rejects.toThrow("referenced by a Moment bound");
+    await alice.mutation(api.moments.remove, {
+      projectId, timelineId: timeline._id, momentId: bounded._id,
+    });
+    await alice.mutation(api.moments.remove, {
+      projectId, timelineId: timeline._id, momentId: anchor._id,
+    });
+    const copyId = await alice.mutation(api.projects.importArchive, {
+      json: JSON.stringify(archive),
+    });
+    expect(await t.run(async (ctx) => ctx.db.query("momentReferences")
+      .withIndex("by_project", (q) => q.eq("projectId", copyId)).take(1))).toHaveLength(1);
+    await alice.mutation(api.projects.remove, { projectId: copyId });
+    expect(await t.run(async (ctx) => ctx.db.query("momentReferences")
+      .withIndex("by_project", (q) => q.eq("projectId", copyId)).take(1))).toEqual([]);
+  });
+
   it("requires authentication for project access", async () => {
     const t = createTest();
 

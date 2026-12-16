@@ -21,6 +21,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { authoredMomentSpecifications } from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
 
@@ -180,19 +181,7 @@ export const exportArchive = query({
             id: parseEntityId(moment.entityId),
             kind: "moment",
             name: moment.name,
-            specifications: [
-              {
-                kind: "exact",
-                id: parseEntityId(moment.assertionId),
-                value: moment.date,
-                provenance: {
-                  kind: "authored",
-                  ...(moment.provenanceSource === undefined
-                    ? {}
-                    : { source: moment.provenanceSource }),
-                },
-              },
-            ],
+            specifications: authoredMomentSpecifications(moment),
           }),
         ),
         constraints: timelineMomentConstraints.map(
@@ -240,9 +229,10 @@ export const exportArchive = query({
       };
     });
 
+    const version = moments.some((moment) => moment.specifications !== undefined) ? 3 : 2;
     return stringifyProjectArchive({
       format: "temporize-project",
-      version: 2,
+      version,
       name: project.name,
       timelines: portableTimelines,
     });
@@ -277,24 +267,54 @@ export const importArchive = mutation({
       });
 
       for (const moment of timeline.moments) {
-        const specification = moment.specifications[0]!;
-        if (specification.kind !== "exact") {
-          throw new Error("Project archive contains a non-exact Moment.");
+        const specification = moment.specifications[0];
+        if (archive.version !== 3 && specification?.kind !== "exact") {
+          throw new Error("Legacy project archive contains a non-exact Moment.");
         }
         await ctx.db.insert("moments", {
           ownerId,
           projectId,
           timelineId,
           entityId: moment.id,
-          assertionId: specification.id,
           name: moment.name,
-          date: specification.value,
-          ...(specification.provenance.source === undefined
-            ? {}
-            : { provenanceSource: specification.provenance.source }),
+          ...(archive.version === 3
+            ? {
+                specifications: [...moment.specifications],
+                ...(moment.specifications.length === 1 && specification?.kind === "exact"
+                  ? { date: specification.value }
+                  : {}),
+              }
+            : specification?.kind === "exact"
+              ? {
+                  assertionId: specification.id,
+                  date: specification.value,
+                  ...(specification.provenance.source === undefined
+                    ? {}
+                    : { provenanceSource: specification.provenance.source }),
+                }
+              : {}),
           createdAt: now,
           updatedAt: now,
         });
+      }
+
+      if (archive.version === 3) {
+        for (const moment of timeline.moments) {
+          const targets = new Set<string>();
+          for (const specification of moment.specifications) {
+            if (specification.kind !== "bounded") continue;
+            for (const endpoint of [specification.range.minimum, specification.range.maximum]) {
+              if (endpoint?.kind === "reference") targets.add(endpoint.reference.id);
+            }
+          }
+          for (const targetEntityId of targets) {
+            await ctx.db.insert("momentReferences", {
+              ownerId, projectId, timelineId,
+              sourceEntityId: moment.id,
+              targetEntityId,
+            });
+          }
+        }
       }
 
       for (const constraint of timeline.constraints) {
@@ -313,7 +333,7 @@ export const importArchive = mutation({
       }
 
       if (
-        archive.version === 2 &&
+        archive.version !== 1 &&
         "durations" in timeline &&
         "durationConstraints" in timeline
       ) {
@@ -449,6 +469,14 @@ export const remove = mutation({
       for (const constraint of constraints) {
         await ctx.db.delete(constraint._id);
       }
+    }
+    while (true) {
+      const references = await ctx.db
+        .query("momentReferences")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (references.length === 0) break;
+      for (const reference of references) await ctx.db.delete(reference._id);
     }
     while (true) {
       const timelines = await ctx.db

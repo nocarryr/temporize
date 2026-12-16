@@ -16,6 +16,8 @@ export interface PortableTimelineV2 extends PortableTimeline {
   readonly durationConstraints: readonly CalendarDurationConstraint[];
 }
 
+export type PortableTimelineV3 = PortableTimelineV2;
+
 export interface PortableProject {
   readonly format: "temporize-project";
   readonly version: 1;
@@ -30,4 +32,15 @@ export interface PortableProjectV2 {
   readonly timelines: readonly PortableTimelineV2[];
 }
 
-export type PortableProjectArchive = PortableProject | PortableProjectV2;
+/** Version 3 counts each Moment specification as a record toward the archive limit. */
+export interface PortableProjectV3 {
+  readonly format: "temporize-project";
+  readonly version: 3;
+  readonly name: string;
+  readonly timelines: readonly PortableTimelineV3[];
+}
+
+export type PortableProjectArchive =
+  | PortableProject
+  | PortableProjectV2
+  | PortableProjectV3;

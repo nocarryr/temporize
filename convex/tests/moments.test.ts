@@ -206,6 +206,71 @@ describe("moments", () => {
     ).toMatchObject([{ _id: earlierId }]);
   });
 
+  it("preserves the assertion identity when a Moment becomes unresolved and exact again", async () => {
+    const t = createTest();
+    const { client, projectId, timelineId } = await createTimeline(t);
+    const momentId = await client.mutation(api.moments.create, {
+      projectId, timelineId, name: "Unknown",
+    });
+    const list = async () => (await client.query(api.moments.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page[0]!;
+    const initial = await list();
+    expect(initial.date).toBeUndefined();
+    expect(initial.specifications).toMatchObject([{ kind: "unresolved" }]);
+    const assertionId = initial.specifications![0]!.id;
+
+    await client.mutation(api.moments.update, {
+      projectId, timelineId, momentId, name: "Known", date: "2024-02-29",
+    });
+    expect(await list()).toMatchObject({
+      date: "2024-02-29",
+      specifications: [{ id: assertionId, kind: "exact", value: "2024-02-29" }],
+    });
+    await client.mutation(api.moments.update, {
+      projectId, timelineId, momentId, name: "Unknown again",
+    });
+    expect(await list()).toMatchObject({
+      specifications: [{ id: assertionId, kind: "unresolved" }],
+    });
+    expect((await list()).date).toBeUndefined();
+    const json = await client.query(api.projects.exportArchive, { projectId });
+    expect(JSON.parse(json)).toMatchObject({
+      version: 3,
+      timelines: [{ moments: [{ specifications: [{ id: assertionId, kind: "unresolved" }] }] }],
+    });
+    const other = await createAuthenticatedClient(t);
+    await expect(other.mutation(api.moments.rename, {
+      projectId, timelineId, momentId, name: "Stolen",
+    })).rejects.toThrow("Project not found.");
+  });
+
+  it("preserves legacy exact assertion provenance when its date is cleared", async () => {
+    const t = createTest();
+    const { client, projectId, timelineId } = await createTimeline(t);
+    const momentId = await client.mutation(api.moments.create, {
+      projectId, timelineId, name: "Legacy", date: "2024-01-01",
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(momentId, { provenanceSource: "source" });
+    });
+    const before = (await client.query(api.moments.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page[0]!;
+    await client.mutation(api.moments.update, {
+      projectId, timelineId, momentId, name: "Legacy",
+    });
+    const after = (await client.query(api.moments.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page[0]!;
+    expect(after.date).toBeUndefined();
+    expect(after.specifications).toEqual([{
+      kind: "unresolved",
+      id: before.assertionId,
+      provenance: { kind: "authored", source: "source" },
+    }]);
+  });
+
   it("cascades more than 100 moments through timeline and project removal", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

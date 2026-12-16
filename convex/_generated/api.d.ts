@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as durations from "../durations.js";
 import type * as momentConstraints from "../momentConstraints.js";
+import type * as momentSpecifications from "../momentSpecifications.js";
 import type * as moments from "../moments.js";
 import type * as projects from "../projects.js";
 import type * as timelines from "../timelines.js";
@@ -26,6 +27,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   durations: typeof durations;
   momentConstraints: typeof momentConstraints;
+  momentSpecifications: typeof momentSpecifications;
   moments: typeof moments;
   projects: typeof projects;
   timelines: typeof timelines;

@@ -123,7 +123,7 @@ describe("DurationManager", () => {
     expect(markup).toContain(
       "This relationship is consistent: expected 2020-03-01.",
     );
-    queryState.pages = pages;
+    queryState.pages = [...pages];
     const conflictingMarkup = renderToStaticMarkup(
       <DurationManager project={project} timeline={timeline}
         moments={[moments[0]!, { ...moments[1]!, date: "2020-02-29" }]}
@@ -132,6 +132,17 @@ describe("DurationManager", () => {
     expect(conflictingMarkup).toContain(
       "This relationship conflicts: expected 2020-03-01.",
     );
+    queryState.pages = [...pages];
+    const { date, ...undated } = moments[1]!;
+    expect(date).toBe("2020-03-01");
+    const unresolvedMarkup = renderToStaticMarkup(
+      <DurationManager project={project} timeline={timeline}
+        moments={[moments[0]!, undated]} momentStatus="Exhausted" />,
+    );
+    expect(unresolvedMarkup).toContain(
+      "This relationship is unresolved until both Moments have exact dates.",
+    );
+    expect(unresolvedMarkup).not.toContain("This relationship conflicts");
   });
 
   it("distinguishes unloaded references from missing ones", () => {

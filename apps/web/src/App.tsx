@@ -27,7 +27,9 @@ import {
 import { analyzeMomentModel } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
+import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
 import { DurationManager } from "./DurationManager";
+import { describeMomentSpecification, momentDateLabel } from "./momentDisplay";
 import "./App.css";
 
 const momentRelations: readonly MomentRelation[] = [
@@ -663,6 +665,7 @@ export function MomentManager({
   );
   const createMoment = useMutation(api.moments.create);
   const updateMoment = useMutation(api.moments.update);
+  const renameMoment = useMutation(api.moments.rename);
   const removeMoment = useMutation(api.moments.remove);
   const createConstraint = useMutation(api.momentConstraints.create);
   const updateConstraint = useMutation(api.momentConstraints.update);
@@ -670,7 +673,8 @@ export function MomentManager({
   const orderedMoments = useMemo(
     () =>
       [...results].sort((left, right) =>
-        compareIsoDates(left.date, right.date),
+        left.date === undefined ? (right.date === undefined ? 0 : 1)
+          : right.date === undefined ? -1 : compareIsoDates(left.date, right.date),
       ),
     [results],
   );
@@ -707,19 +711,7 @@ export function MomentManager({
             id,
             kind: "moment",
             name: moment.name,
-            specifications: [
-              {
-                kind: "exact",
-                id: parseEntityId(moment.assertionId),
-                value: moment.date,
-                provenance: {
-                  kind: "authored",
-                  ...(moment.provenanceSource === undefined
-                    ? {}
-                    : { source: moment.provenanceSource }),
-                },
-              },
-            ],
+            specifications: authoredMomentSpecifications(moment),
           };
           return [id, entity] as const;
         }),
@@ -775,7 +767,7 @@ export function MomentManager({
         <p className="eyebrow">{project.name}</p>
         <h2 id="timelines-heading">{timeline.name}</h2>
         <p className="muted">
-          Add exact date-only moments. Dates use the ISO YYYY-MM-DD format.
+          Add date-only Moments, or leave the date blank when it is unresolved.
         </p>
       </div>
       <form
@@ -788,7 +780,7 @@ export function MomentManager({
                 projectId: project._id,
                 timelineId: timeline._id,
                 name: newMomentName,
-                date: newMomentDate,
+                ...(newMomentDate === "" ? {} : { date: newMomentDate }),
               }),
             () => {
               setNewMomentName("");
@@ -811,13 +803,12 @@ export function MomentManager({
           />
         </label>
         <label className="field">
-          <span>Exact date</span>
+          <span>Exact date (optional)</span>
           <input
             name="momentDate"
             type="date"
             value={newMomentDate}
             onChange={(event) => setNewMomentDate(event.target.value)}
-            required
             disabled={pending}
           />
         </label>
@@ -837,8 +828,8 @@ export function MomentManager({
         <div className="section-heading">
           <h3 id="visual-timeline-heading">Timeline</h3>
           <p className="muted">
-            Moments are ordered by exact date. Spacing is for readability, not
-            elapsed-time scale.
+            Exact dates are ordered first; other Moments have no displayed exact date.
+            Spacing is for readability, not elapsed-time scale.
           </p>
         </div>
         {orderedMoments.length === 0 && status !== "Exhausted" ? (
@@ -855,11 +846,13 @@ export function MomentManager({
                 <button
                   className="timeline-marker"
                   type="button"
-                  aria-label={`Select ${moment.name}, ${moment.date}`}
+                  aria-label={`Select ${moment.name}, ${momentDateLabel(moment)}`}
                   aria-pressed={moment.entityId === activeEntityId}
                   onClick={() => setSelectedEntityId(moment.entityId)}
                 >
-                  <time dateTime={moment.date}>{moment.date}</time>
+                  {moment.date === undefined
+                    ? <span>{momentDateLabel(moment)}</span>
+                    : <time dateTime={moment.date}>{moment.date}</time>}
                   <span>{moment.name}</span>
                 </button>
               </li>
@@ -875,7 +868,9 @@ export function MomentManager({
         ) : (
           orderedMoments.map((moment) => {
             const momentName = momentNames[moment._id] ?? moment.name;
-            const momentDate = momentDates[moment._id] ?? moment.date;
+            const momentDate = momentDates[moment._id] ?? moment.date ?? "";
+            const complex = moment.specifications !== undefined &&
+              (moment.specifications.length !== 1 || moment.specifications[0]?.kind === "bounded");
             const nameId = `moment-name-${moment._id}`;
             const dateId = `moment-date-${moment._id}`;
             return (
@@ -890,13 +885,19 @@ export function MomentManager({
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(
-                      () =>
-                        updateMoment({
+                      () => complex
+                        ? renameMoment({
                           projectId: project._id,
                           timelineId: timeline._id,
                           momentId: moment._id,
                           name: momentName,
-                          date: momentDate,
+                        })
+                        : updateMoment({
+                          projectId: project._id,
+                          timelineId: timeline._id,
+                          momentId: moment._id,
+                          name: momentName,
+                          ...(momentDate === "" ? {} : { date: momentDate }),
                         }),
                       () => {
                         setMomentNames((current) => {
@@ -922,7 +923,9 @@ export function MomentManager({
                     >
                       {moment.name}
                     </button>
-                    <time dateTime={moment.date}>{moment.date}</time>
+                    {moment.date === undefined
+                      ? <span>{momentDateLabel(moment)}</span>
+                      : <time dateTime={moment.date}>{moment.date}</time>}
                   </div>
                   <label className="visually-hidden" htmlFor={nameId}>
                     Edit label for {moment.name}
@@ -956,8 +959,7 @@ export function MomentManager({
                         [moment._id]: event.target.value,
                       }))
                     }
-                    required
-                    disabled={pending}
+                    disabled={pending || complex}
                   />
                   <button
                     className="secondary-button"
@@ -985,6 +987,18 @@ export function MomentManager({
                     Delete
                   </button>
                 </form>
+                {complex && moment.specifications !== undefined ? (
+                  <>
+                    <p className="muted">These assertions are read-only here.</p>
+                    <ul aria-label={`Assertions for ${moment.name}`}>
+                      {moment.specifications.map((specification) => (
+                        <li key={specification.id}>
+                          {describeMomentSpecification(specification, momentByEntityId)}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
               </li>
             );
           })
@@ -1044,7 +1058,7 @@ export function MomentManager({
               >
                 {orderedMoments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({moment.date})
+                    {moment.name} ({momentDateLabel(moment)})
                   </option>
                 ))}
               </select>
@@ -1083,7 +1097,7 @@ export function MomentManager({
               >
                 {orderedMoments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({moment.date})
+                    {moment.name} ({momentDateLabel(moment)})
                   </option>
                 ))}
               </select>

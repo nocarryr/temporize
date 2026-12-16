@@ -11,6 +11,7 @@ import {
 } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
+import { momentDateLabel } from "./momentDisplay";
 
 const units: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
 
@@ -385,7 +386,7 @@ export function DurationManager({
           <label className="field"><span>Start Moment</span>
             <select value={selectedStart} onChange={(event) => setStartId(event.target.value)} disabled={pending}>
               {moments.map((moment) => <option key={moment.entityId} value={moment.entityId}>
-                {moment.name} ({moment.date})
+                {moment.name} ({momentDateLabel(moment)})
               </option>)}
             </select>
           </label>
@@ -399,7 +400,7 @@ export function DurationManager({
           <label className="field"><span>End Moment</span>
             <select value={selectedEnd} onChange={(event) => setEndId(event.target.value)} disabled={pending}>
               {moments.map((moment) => <option key={moment.entityId} value={moment.entityId}>
-                {moment.name} ({moment.date})
+                {moment.name} ({momentDateLabel(moment)})
               </option>)}
             </select>
           </label>
@@ -433,7 +434,9 @@ export function DurationManager({
             let result = "Load referenced items to calculate this relationship.";
             if (!diagnosticsAreComplete) {
               result = "Load all Moments, Durations, and duration relationships to calculate complete diagnostics.";
-            } else if (start && end && duration) {
+            } else if (start && end && duration && (start.date === undefined || end.date === undefined)) {
+              result = "This relationship is unresolved until both Moments have exact dates.";
+            } else if (start && end && duration && start.date !== undefined && end.date !== undefined) {
               try {
                 const evaluation = evaluateCalendarDurationConstraint({
                   id: parseEntityId(constraint.constraintId),
@@ -469,7 +472,7 @@ export function DurationManager({
                 ) : null}
                 {moments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({moment.date})
+                    {moment.name} ({momentDateLabel(moment)})
                   </option>
                 ))}
               </>

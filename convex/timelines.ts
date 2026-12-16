@@ -162,6 +162,14 @@ export const remove = mutation({
       }
     }
     while (true) {
+      const references = await ctx.db
+        .query("momentReferences")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (references.length === 0) break;
+      for (const reference of references) await ctx.db.delete(reference._id);
+    }
+    while (true) {
       const moments = await ctx.db
         .query("moments")
         .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))

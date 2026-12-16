@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { momentSpecification } from "./momentSpecifications";
 
 export default defineSchema({
   users: defineTable({}),
@@ -25,9 +26,10 @@ export default defineSchema({
     projectId: v.id("projects"),
     timelineId: v.id("timelines"),
     entityId: v.string(),
-    assertionId: v.string(),
+    assertionId: v.optional(v.string()),
     name: v.string(),
-    date: v.string(),
+    date: v.optional(v.string()),
+    specifications: v.optional(v.array(momentSpecification)),
     provenanceSource: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -41,6 +43,17 @@ export default defineSchema({
       "date",
     ])
     .index("by_timeline", ["timelineId"]),
+  momentReferences: defineTable({
+    ownerId: v.id("users"),
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    sourceEntityId: v.string(),
+    targetEntityId: v.string(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_timeline", ["timelineId"])
+    .index("by_timeline_source", ["timelineId", "sourceEntityId"])
+    .index("by_timeline_target", ["timelineId", "targetEntityId"]),
   durations: defineTable({
     ownerId: v.id("users"),
     projectId: v.id("projects"),

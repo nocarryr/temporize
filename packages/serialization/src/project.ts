@@ -4,6 +4,7 @@ import {
   type DefinedCalendarDuration,
   parseEntityId,
   type AuthoredProvenance,
+  type BoundEndpoint,
   type EntityId,
   type EntityReference,
   type MomentConstraint,
@@ -16,6 +17,7 @@ import type {
   PortableProject,
   PortableProjectArchive,
   PortableProjectV2,
+  PortableProjectV3,
   PortableTimeline,
   PortableTimelineV2,
 } from "./types.js";
@@ -92,16 +94,15 @@ function parseArchive(value: unknown): PortableProjectArchive {
       `expected "${PROJECT_FORMAT}", received ${describeValue(object.format)}`,
     );
   }
-  if (object.version !== 1 && object.version !== 2) {
+  if (object.version !== 1 && object.version !== 2 && object.version !== 3) {
     fail(
       "$.version",
-      `unsupported archive version ${describeValue(object.version)}; expected 1 or 2`,
+      `unsupported archive version ${describeValue(object.version)}; expected 1, 2 or 3`,
     );
   }
 
-  return object.version === 1
-    ? parseArchiveV1(object)
-    : parseArchiveV2(object);
+  if (object.version === 1) return parseArchiveV1(object);
+  return parseArchiveV2OrV3(object, object.version);
 }
 
 function parseArchiveV1(object: JsonObject): PortableProject {
@@ -130,11 +131,14 @@ function parseArchiveV1(object: JsonObject): PortableProject {
   };
 }
 
-function parseArchiveV2(object: JsonObject): PortableProjectV2 {
+function parseArchiveV2OrV3(
+  object: JsonObject,
+  version: 2 | 3,
+): PortableProjectV2 | PortableProjectV3 {
   const domainIds = new Set<string>();
   const timelines = expectArray(object.timelines, "$.timelines").map(
     (timeline, index) =>
-      parseTimelineV2(timeline, `$.timelines[${index}]`, domainIds),
+      parseTimelineV2OrV3(timeline, `$.timelines[${index}]`, domainIds, version),
   );
   const recordCount = timelines.reduce(
     (total, timeline) =>
@@ -143,7 +147,13 @@ function parseArchiveV2(object: JsonObject): PortableProjectV2 {
       timeline.moments.length +
       timeline.constraints.length +
       timeline.durations.length +
-      timeline.durationConstraints.length,
+      timeline.durationConstraints.length +
+      (version === 3
+        ? timeline.moments.reduce(
+            (count, moment) => count + moment.specifications.length,
+            0,
+          )
+        : 0),
     0,
   );
   if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
@@ -155,7 +165,7 @@ function parseArchiveV2(object: JsonObject): PortableProjectV2 {
 
   return {
     format: PROJECT_FORMAT,
-    version: 2,
+    version,
     name: expectName(object.name, "$.name"),
     timelines,
   };
@@ -193,10 +203,11 @@ function parseTimeline(
   };
 }
 
-function parseTimelineV2(
+function parseTimelineV2OrV3(
   value: unknown,
   path: string,
   domainIds: Set<string>,
+  version: 2 | 3,
 ): PortableTimelineV2 {
   const object = expectObject(value, path);
   expectKeys(object, path, [
@@ -209,9 +220,17 @@ function parseTimelineV2(
 
   const momentIds = new Set<string>();
   const durationIds = new Set<string>();
-  const moments = expectArray(object.moments, `${path}.moments`).map(
+  const momentValues = expectArray(object.moments, `${path}.moments`);
+  if (version === 3) {
+    momentValues.forEach((value, index) => {
+      const momentPath = `${path}.moments[${index}]`;
+      const moment = expectObject(value, momentPath);
+      momentIds.add(expectId(moment.id, `${momentPath}.id`));
+    });
+  }
+  const moments = momentValues.map(
     (moment, index) =>
-      parseMoment(moment, `${path}.moments[${index}]`, domainIds, momentIds),
+      parseMoment(moment, `${path}.moments[${index}]`, domainIds, momentIds, version),
   );
   const durations = expectArray(object.durations, `${path}.durations`).map(
     (duration, index) =>
@@ -260,6 +279,7 @@ function parseMoment(
   path: string,
   domainIds: Set<string>,
   momentIds: Set<string>,
+  version: 1 | 2 | 3 = 1,
 ): MomentEntity<string> {
   const object = expectObject(value, path);
   expectKeys(object, path, ["id", "kind", "name", "specifications"]);
@@ -275,7 +295,7 @@ function parseMoment(
     object.specifications,
     `${path}.specifications`,
   );
-  if (specifications.length !== 1) {
+  if (version !== 3 && specifications.length !== 1) {
     fail(`${path}.specifications`, "must contain exactly one exact date");
   }
 
@@ -284,11 +304,18 @@ function parseMoment(
     kind: "moment",
     name: expectName(object.name, `${path}.name`),
     specifications: specifications.map((specification, index) =>
-      parseExactSpecification(
-        specification,
-        `${path}.specifications[${index}]`,
-        domainIds,
-      ),
+      version === 3
+        ? parseSpecificationV3(
+            specification,
+            `${path}.specifications[${index}]`,
+            domainIds,
+            momentIds,
+          )
+        : parseExactSpecification(
+            specification,
+            `${path}.specifications[${index}]`,
+            domainIds,
+          ),
     ),
   };
 }
@@ -304,20 +331,7 @@ function parseExactSpecification(
   if (object.kind !== "exact") {
     fail(`${path}.kind`, 'expected "exact" for a date-only archive');
   }
-  const date = expectString(object.value, `${path}.value`);
-  try {
-    if (parseIsoPlainDate(date).toString() !== date) {
-      fail(
-        `${path}.value`,
-        "must be a canonical date in YYYY-MM-DD format",
-      );
-    }
-  } catch (cause) {
-    if (cause instanceof ProjectArchiveError) {
-      throw cause;
-    }
-    fail(`${path}.value`, `invalid canonical date: ${date}`);
-  }
+  const date = parseDate(object.value, `${path}.value`);
 
   return {
     kind: "exact",
@@ -325,6 +339,93 @@ function parseExactSpecification(
     value: date,
     provenance: parseProvenance(object.provenance, `${path}.provenance`),
   };
+}
+
+function parseDate(value: unknown, path: string): string {
+  const date = expectString(value, path);
+  try {
+    if (parseIsoPlainDate(date).toString() !== date) {
+      fail(path, "must be a canonical date in YYYY-MM-DD format");
+    }
+  } catch (cause) {
+    if (cause instanceof ProjectArchiveError) {
+      throw cause;
+    }
+    fail(path, `invalid canonical date: ${date}`);
+  }
+  return date;
+}
+
+function parseSpecificationV3(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  momentIds: ReadonlySet<string>,
+): TemporalSpecification<string, "moment"> {
+  const object = expectObject(value, path);
+  if (object.kind === "exact") {
+    return parseExactSpecification(value, path, domainIds);
+  }
+  if (object.kind === "unresolved") {
+    expectKeys(object, path, ["kind", "id", "provenance"]);
+    return {
+      kind: "unresolved",
+      id: expectUniqueId(object.id, `${path}.id`, domainIds),
+      provenance: parseProvenance(object.provenance, `${path}.provenance`),
+    };
+  }
+  if (object.kind === "bounded") {
+    expectKeys(object, path, ["kind", "id", "range", "provenance"]);
+    const id = expectUniqueId(object.id, `${path}.id`, domainIds);
+    const rangePath = `${path}.range`;
+    const range = expectObject(object.range, rangePath);
+    expectKeys(range, rangePath, [], ["minimum", "maximum"]);
+    const minimum = Object.hasOwn(range, "minimum")
+      ? parseBound(range.minimum, `${rangePath}.minimum`, momentIds)
+      : undefined;
+    const maximum = Object.hasOwn(range, "maximum")
+      ? parseBound(range.maximum, `${rangePath}.maximum`, momentIds)
+      : undefined;
+    if (minimum === undefined && maximum === undefined) {
+      fail(rangePath, "must contain at least one bound");
+    }
+    return {
+      kind: "bounded",
+      id,
+      range: minimum === undefined
+        ? { maximum: maximum! }
+        : maximum === undefined
+          ? { minimum }
+          : { minimum, maximum },
+      provenance: parseProvenance(object.provenance, `${path}.provenance`),
+    };
+  }
+  fail(`${path}.kind`, 'expected "exact", "unresolved", or "bounded"');
+}
+
+function parseBound(
+  value: unknown,
+  path: string,
+  momentIds: ReadonlySet<string>,
+): BoundEndpoint<string, "moment"> {
+  const object = expectObject(value, path);
+  if (object.kind === "value") {
+    expectKeys(object, path, ["kind", "value", "inclusive"]);
+    return {
+      kind: "value",
+      value: parseDate(object.value, `${path}.value`),
+      inclusive: expectBoolean(object.inclusive, `${path}.inclusive`),
+    };
+  }
+  if (object.kind === "reference") {
+    expectKeys(object, path, ["kind", "reference", "inclusive"]);
+    return {
+      kind: "reference",
+      reference: parseReference(object.reference, `${path}.reference`, momentIds),
+      inclusive: expectBoolean(object.inclusive, `${path}.inclusive`),
+    };
+  }
+  fail(`${path}.kind`, 'expected "value" or "reference"');
 }
 
 function parseConstraint(
@@ -583,6 +684,13 @@ function expectArray(value: unknown, path: string): unknown[] {
 function expectString(value: unknown, path: string): string {
   if (typeof value !== "string") {
     fail(path, "must be a string");
+  }
+  return value;
+}
+
+function expectBoolean(value: unknown, path: string): boolean {
+  if (typeof value !== "boolean") {
+    fail(path, "must be a boolean");
   }
   return value;
 }

@@ -2,21 +2,26 @@
 
 ## Status
 
-Version 2 is implemented in serialization and Convex import/export. Version 1
-archives remain accepted for backward compatibility; current Convex exports use
-version 2.
+Version 3 is implemented in serialization and Convex import/export. Versions 1
+and 2 remain accepted for backward compatibility. Convex exports version 2
+for legacy exact-only records and version 3 when newer Moment specifications
+are present.
 
 ## Decisions
 
-- Use the `temporize-project` format discriminator and explicit versions `1`
-  and `2`.
-- Store one project as nested timelines, exact date-only Moments with one
-  authored specification each, and same-timeline order-only constraints.
+- Use the `temporize-project` format discriminator and explicit versions `1`,
+  `2`, and `3`.
+- Versions 1 and 2 store exact date-only Moments with one authored
+  specification each, and same-timeline order-only constraints.
 - Version 2 keeps the version-1 records unchanged and additionally requires
   defined calendar durations and duration constraints on every timeline.
   Duration expressions contain one or more year, month, week, or day
   components with safe integer values. Duration-constraint references are
   resolved only against Moments and durations in the same timeline.
+- Version 3 preserves multiple authored Moment specifications, including
+  unresolved values and literal or same-timeline Moment-reference bounds.
+  Specifications count toward the record limit. References are indexed so a
+  referenced Moment cannot be removed while another Moment depends on it.
 - Preserve domain entity, assertion, and constraint IDs plus authored
   provenance, including the optional authored source. Exclude Convex IDs,
   owner IDs, and persistence timestamps.
@@ -32,11 +37,11 @@ version 2.
 
 ## Consequences
 
-Version 1 remains a backward-compatible import contract, while current
-round-trips use version 2 so persistence and serialization cover calendar
-durations. Metadata, multiple specifications per Moment, bounded or relative
-specifications, cross-timeline relationships, anchors, and additional entity
-kinds require another schema extension. The limits avoid unbounded work in one
-Convex transaction. Import creates a new owner-scoped project atomically;
-export is available from the project's timeline workspace, while import is
-available from the project list.
+Versions 1 and 2 remain backward-compatible import contracts. The workspace
+can create unresolved Moments and convert individual unresolved or exact
+assertions; imported bounded and multiple assertions can be inspected but not
+yet edited in the workspace. Metadata, bounded Durations, cross-timeline
+relationships, anchors, and additional entity kinds require further schema
+extensions. The limits avoid unbounded work in one Convex transaction. Import
+creates a new owner-scoped project atomically; export is available from the
+project's timeline workspace, while import is available from the project list.

@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { createEntityId } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
+import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
@@ -10,6 +11,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { momentSpecification } from "./momentSpecifications";
 
 const MAX_MOMENT_NAME_LENGTH = 100;
 const momentValidator = v.object({
@@ -19,9 +21,10 @@ const momentValidator = v.object({
   projectId: v.id("projects"),
   timelineId: v.id("timelines"),
   entityId: v.string(),
-  assertionId: v.string(),
+  assertionId: v.optional(v.string()),
   name: v.string(),
-  date: v.string(),
+  date: v.optional(v.string()),
+  specifications: v.optional(v.array(momentSpecification)),
   provenanceSource: v.optional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -130,7 +133,7 @@ export const create = mutation({
     projectId: v.id("projects"),
     timelineId: v.id("timelines"),
     name: v.string(),
-    date: v.string(),
+    date: v.optional(v.string()),
   },
   returns: v.id("moments"),
   handler: async (ctx, { projectId, timelineId, name, date }) => {
@@ -138,14 +141,22 @@ export const create = mutation({
     await getOwnedTimeline(ctx, projectId, timelineId, ownerId);
 
     const now = Date.now();
+    const assertionId = createEntityId();
     return await ctx.db.insert("moments", {
       ownerId,
       projectId,
       timelineId,
       entityId: createEntityId(),
-      assertionId: createEntityId(),
       name: normalizeName(name),
-      date: normalizeDate(date),
+      ...(date === undefined
+        ? {
+            specifications: [{
+              id: assertionId,
+              kind: "unresolved" as const,
+              provenance: { kind: "authored" as const },
+            }],
+          }
+        : { assertionId, date: normalizeDate(date) }),
       createdAt: now,
       updatedAt: now,
     });
@@ -158,17 +169,68 @@ export const update = mutation({
     timelineId: v.id("timelines"),
     momentId: v.id("moments"),
     name: v.string(),
-    date: v.string(),
+    date: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, momentId, name, date }) => {
     const ownerId = await getOwnerId(ctx);
-    await getOwnedMoment(ctx, projectId, timelineId, momentId, ownerId);
+    const moment = await getOwnedMoment(ctx, projectId, timelineId, momentId, ownerId);
+    const normalizedName = normalizeName(name);
+    const normalizedDate = date === undefined ? undefined : normalizeDate(date);
+    if (moment.specifications !== undefined) {
+      if (moment.specifications.length !== 1 ||
+          moment.specifications[0]?.kind === "bounded") {
+        throw new Error("Cannot replace multiple or bounded Moment specifications with a date.");
+      }
+      const specification = moment.specifications[0]!;
+      await ctx.db.patch(momentId, {
+        name: normalizedName,
+        date: normalizedDate,
+        specifications: [normalizedDate === undefined
+          ? { id: specification.id, kind: "unresolved", provenance: specification.provenance }
+          : { id: specification.id, kind: "exact", value: normalizedDate, provenance: specification.provenance }],
+        updatedAt: Date.now(),
+      });
+      return null;
+    }
+    if (moment.assertionId === undefined || moment.date === undefined) {
+      throw new Error("Moment is missing its authored specification.");
+    }
     await ctx.db.patch(momentId, {
-      name: normalizeName(name),
-      date: normalizeDate(date),
+      name: normalizedName,
+      ...(normalizedDate === undefined
+        ? {
+            assertionId: undefined,
+            date: undefined,
+            provenanceSource: undefined,
+            specifications: [{
+              id: moment.assertionId,
+              kind: "unresolved" as const,
+              provenance: {
+                kind: "authored" as const,
+                ...(moment.provenanceSource === undefined ? {} : { source: moment.provenanceSource }),
+              },
+            }],
+          }
+        : { date: normalizedDate }),
       updatedAt: Date.now(),
     });
+    return null;
+  },
+});
+
+export const rename = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    momentId: v.id("moments"),
+    name: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, timelineId, momentId, name }) => {
+    const ownerId = await getOwnerId(ctx);
+    await getOwnedMoment(ctx, projectId, timelineId, momentId, ownerId);
+    await ctx.db.patch(momentId, { name: normalizeName(name), updatedAt: Date.now() });
     return null;
   },
 });
@@ -189,7 +251,7 @@ export const remove = mutation({
       momentId,
       ownerId,
     );
-    const [subjectConstraint, referenceConstraint, startConstraint, endConstraint] = await Promise.all([
+    const [subjectConstraint, referenceConstraint, startConstraint, endConstraint, boundReferences] = await Promise.all([
       ctx.db
         .query("momentConstraints")
         .withIndex("by_timeline_subject_entity", (q) =>
@@ -218,6 +280,12 @@ export const remove = mutation({
           q.eq("timelineId", timelineId).eq("endEntityId", moment.entityId),
         )
         .first(),
+      ctx.db
+        .query("momentReferences")
+        .withIndex("by_timeline_target", (q) =>
+          q.eq("timelineId", timelineId).eq("targetEntityId", moment.entityId),
+        )
+        .take(2),
     ]);
     if (subjectConstraint !== null || referenceConstraint !== null) {
       throw new Error(
@@ -228,6 +296,23 @@ export const remove = mutation({
       throw new Error(
         "Cannot remove Moment because it is referenced by a Duration constraint. Remove the constraint first.",
       );
+    }
+    if (boundReferences.some((reference) => reference.sourceEntityId !== moment.entityId)) {
+      throw new Error(
+        "Cannot remove Moment because it is referenced by a Moment bound. Remove the referring Moment or its bound first.",
+      );
+    }
+    const outgoingReferences = await ctx.db
+      .query("momentReferences")
+      .withIndex("by_timeline_source", (q) =>
+        q.eq("timelineId", timelineId).eq("sourceEntityId", moment.entityId),
+      )
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords * 2 + 1);
+    if (outgoingReferences.length > PROJECT_ARCHIVE_LIMITS.maxRecords * 2) {
+      throw new Error("Moment contains too many bound references to remove.");
+    }
+    for (const reference of outgoingReferences) {
+      await ctx.db.delete(reference._id);
     }
     await ctx.db.delete(momentId);
     return null;

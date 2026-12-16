@@ -5,7 +5,11 @@ import {
   ProjectArchiveError,
   stringifyProjectArchive,
 } from "./index.js";
-import type { PortableProject, PortableProjectV2 } from "./types.js";
+import type {
+  PortableProject,
+  PortableProjectV2,
+  PortableProjectV3,
+} from "./types.js";
 
 function validProject(): PortableProject {
   return {
@@ -102,6 +106,85 @@ function asJsonValueV2(project: PortableProjectV2): Record<string, unknown> {
   return JSON.parse(JSON.stringify(project)) as Record<string, unknown>;
 }
 
+function validProjectV3(): PortableProjectV3 {
+  const project = validProjectV2();
+  const timeline = project.timelines[0]!;
+  const first = timeline.moments[0]!;
+  return {
+    ...project,
+    version: 3,
+    timelines: [{
+      ...timeline,
+      moments: [
+        {
+          ...first,
+          specifications: [
+            ...first.specifications,
+            {
+              kind: "unresolved",
+              id: parseEntityId("unresolved"),
+              provenance: { kind: "authored", source: "unknown" },
+            },
+            {
+              kind: "bounded",
+              id: parseEntityId("bounded"),
+              range: {
+                minimum: {
+                  kind: "reference",
+                  reference: { kind: "moment", id: parseEntityId("moment-finish") },
+                  inclusive: false,
+                },
+                maximum: { kind: "value", value: "2025-01-01", inclusive: true },
+              },
+              provenance: { kind: "authored", source: "bounds" },
+            },
+            {
+              kind: "bounded",
+              id: parseEntityId("minimum-only"),
+              range: { minimum: { kind: "value", value: "2023-01-01", inclusive: false } },
+              provenance: { kind: "authored" },
+            },
+            {
+              kind: "bounded",
+              id: parseEntityId("maximum-only"),
+              range: {
+                maximum: {
+                  kind: "reference",
+                  reference: { kind: "moment", id: first.id },
+                  inclusive: true,
+                },
+              },
+              provenance: { kind: "authored" },
+            },
+          ],
+        },
+        ...timeline.moments.slice(1),
+        {
+          id: parseEntityId("empty-moment"),
+          kind: "moment",
+          name: "Unspecified",
+          specifications: [],
+        },
+      ],
+    }],
+  };
+}
+
+type MutableV3 = {
+  version: unknown;
+  timelines: {
+    name: string;
+    moments: { id: string; kind: string; name: string; specifications: Record<string, unknown>[] }[];
+    constraints: unknown[];
+    durations: { id: string }[];
+    durationConstraints: unknown[];
+  }[];
+};
+
+function mutableV3(): MutableV3 {
+  return JSON.parse(JSON.stringify(validProjectV3())) as MutableV3;
+}
+
 describe("project archive serialization", () => {
   it("keeps v1 round-tripping IDs, dates, references, and provenance unchanged", () => {
     const project = validProject();
@@ -124,6 +207,11 @@ describe("project archive serialization", () => {
     expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(
       project,
     );
+  });
+
+  it("round-trips v3 specifications, including forward and self references", () => {
+    const project = validProjectV3();
+    expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(project);
   });
 
   it.each([
@@ -267,13 +355,124 @@ describe("project archive serialization", () => {
     );
   });
 
-  it.each([0, 3, "1", "2"])("rejects an unsupported version: %j", (version) => {
+  it.each([0, 4, "1", "2", "3"])("rejects an unsupported version: %j", (version) => {
     const archive = asJsonValue(validProject());
     archive.version = version;
 
     expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
       /unsupported archive version/,
     );
+  });
+
+  it.each([1, 2])("keeps version %i restricted to a single exact specification", (version) => {
+    const archive = mutableV3();
+    archive.version = version;
+    if (version === 1) {
+      for (const timeline of archive.timelines) {
+        delete (timeline as Partial<typeof timeline>).durations;
+        delete (timeline as Partial<typeof timeline>).durationConstraints;
+      }
+    }
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      /must contain exactly one exact date/,
+    );
+    archive.timelines[0]!.moments[0]!.specifications = [
+      { kind: "unresolved", id: "unresolved", provenance: { kind: "authored" } },
+    ];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(ProjectArchiveError);
+  });
+
+  it.each([
+    { kind: "bounded", id: "bad", range: {}, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { minimum: null }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { other: {} }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { minimum: { kind: "value", value: "2023-02-29", inclusive: true } }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { minimum: { kind: "value", value: "2024-01-01", inclusive: 1 } }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { maximum: { kind: "value", value: "2024-01-01", inclusive: false, extra: true } }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { maximum: { kind: "reference", reference: { kind: "duration", id: "duration-launch" }, inclusive: true } }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { maximum: { kind: "reference", reference: { kind: "moment", id: "moment-finish", extra: true }, inclusive: true } }, provenance: { kind: "authored" } },
+    { kind: "bounded", id: "bad", range: { maximum: { kind: "reference", reference: { kind: "moment", id: "" }, inclusive: true } }, provenance: { kind: "authored" } },
+    { kind: "unresolved", id: "bad", value: "2024-01-01", provenance: { kind: "authored" } },
+    { kind: "unresolved", id: "bad", provenance: { kind: "derived", inputs: [] } },
+    { kind: "exact", id: "bad", value: "2024-01-01", provenance: { kind: "derived", inputs: [] } },
+    { kind: "bounded", id: "bad", range: { minimum: { kind: "value", value: "2024-01-01", inclusive: true } }, provenance: { kind: "derived", inputs: [] } },
+    { kind: "other", id: "bad", provenance: { kind: "authored" } },
+  ])("rejects malformed v3 specifications: $kind", (specification) => {
+    const archive = mutableV3();
+    archive.timelines[0]!.moments[0]!.specifications = [specification];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(ProjectArchiveError);
+    expect(() => stringifyProjectArchive(archive as unknown as PortableProjectV3)).toThrow(ProjectArchiveError);
+  });
+
+  it("rejects bounds referencing missing or cross-timeline Moments", () => {
+    const archive = mutableV3();
+    const timeline = archive.timelines[0]!;
+    const other = timeline.moments.pop()!;
+    archive.timelines.push({
+      name: "Other",
+      moments: [other],
+      constraints: [],
+      durations: [],
+      durationConstraints: [],
+    });
+    const bound = {
+      kind: "bounded",
+      id: "cross-bound",
+      range: { minimum: { kind: "reference", reference: { kind: "moment", id: other.id }, inclusive: true } },
+      provenance: { kind: "authored" },
+    };
+    timeline.moments[0]!.specifications.push(bound);
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(/same timeline/);
+    bound.range.minimum.reference.id = "missing";
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(/same timeline/);
+  });
+
+  it("enforces global IDs for all v3 specifications", () => {
+    const archive = mutableV3();
+    const timeline = archive.timelines[0]!;
+    timeline.moments[0]!.specifications[1]!.id = timeline.durations[0]!.id;
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(/duplicate domain ID/);
+    timeline.moments[0]!.specifications[1]!.id = "date-finish";
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(/duplicate domain ID/);
+    timeline.moments[0]!.specifications[1]!.id = "other-spec";
+    archive.timelines.push({
+      name: "Other",
+      moments: [{
+        id: "other-moment",
+        kind: "moment",
+        name: "Other",
+        specifications: [{ kind: "unresolved", id: "other-spec", provenance: { kind: "authored" } }],
+      }],
+      constraints: [],
+      durations: [],
+      durationConstraints: [],
+    });
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(/duplicate domain ID/);
+  });
+
+  it("counts v3 specifications towards the record limit", () => {
+    const archive = mutableV3();
+    const timeline = archive.timelines[0]!;
+    timeline.moments = [{
+      id: "only-moment",
+      kind: "moment",
+      name: "Only",
+      specifications: Array.from({ length: 998 }, (_, i) => ({
+        kind: "unresolved",
+        id: `spec-${i}`,
+        provenance: { kind: "authored" },
+      })),
+    }];
+    timeline.constraints = [];
+    timeline.durations = [];
+    timeline.durationConstraints = [];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).not.toThrow();
+    timeline.moments[0]!.specifications.push({
+      kind: "unresolved",
+      id: "one-too-many",
+      provenance: { kind: "authored" },
+    });
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(/1000-record limit/);
   });
 
   it("requires v2 timeline duration fields and rejects unsupported fields", () => {
