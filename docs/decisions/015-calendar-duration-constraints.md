@@ -93,7 +93,10 @@ Durations.
 Duration diagnostics and the elapsed calendar-day difference between two
 independently authored exact Moment dates are displayed per relationship.
 The elapsed value is a separate calculation, not a replacement for the
-authored Duration or a validation of the complete model. Portable combined
+authored Duration or a validation of the complete model. Finite, literal
+authored date ranges can also show an elapsed-day envelope computed by
+interpreting the two inputs independently; it explicitly ignores relationships
+and is not presented as the complete model's feasible range. Portable combined
 analysis projects derived calendar ranges through ordering constraints, but
 does not yet feed projected ranges back into calendar resolution, derive
 intermediate Moments backward outside the isolated-chain slice, or fully

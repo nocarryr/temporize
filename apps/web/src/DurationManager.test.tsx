@@ -315,6 +315,144 @@ describe("DurationManager", () => {
     expect(backward).toContain(
       "Derived signed elapsed calendar days (start to end): -2 days.",
     );
+    expect(forward).not.toContain("Authored-input elapsed-day envelope");
+  });
+
+  it("shows an independent authored-input envelope across leap day and exclusive bounds", () => {
+    const bounded: Doc<"moments"> = {
+      ...moments[0]!,
+      specifications: [{
+        id: "window", kind: "bounded", provenance: { kind: "authored" },
+        range: {
+          minimum: { kind: "value", value: "2020-02-27", inclusive: false },
+          maximum: { kind: "value", value: "2020-03-01", inclusive: false },
+        },
+      }],
+    };
+    const end = { ...moments[1]!, date: "2020-03-02" };
+    const render = (items: Doc<"moments">[], startEntityId = "start", endEntityId = "end") => {
+      queryState.pages = [
+        { results: [{ _id: "duration", entityId: "duration-domain", name: "One day",
+          components: [{ unit: "days", value: 1 }], provenance: { kind: "authored" } }], status: "Exhausted" },
+        { results: [{ constraintId: "constraint", startEntityId, endEntityId,
+          durationEntityId: "duration-domain", provenance: { kind: "authored" } }], status: "CanLoadMore" },
+      ];
+      return renderToStaticMarkup(
+        <DurationManager project={project} timeline={timeline} moments={items} momentStatus="Exhausted" />,
+      );
+    };
+    const forward = render([bounded, end]);
+    expect(forward).toContain("Authored-input elapsed-day envelope (start to end): +2 to +3 days, inclusive.");
+    expect(forward).toContain("ignores all relationships and other constraints");
+    expect(forward).toContain("NOT a complete-model feasible range");
+    expect(forward).toContain("correlations and contradictions are not considered");
+    expect(render([bounded, end], "end", "start")).toContain(
+      "Authored-input elapsed-day envelope (start to end): -3 to -2 days, inclusive.",
+    );
+    const boundedEnd: Doc<"moments"> = {
+      ...end,
+      specifications: [{
+        id: "end-window", kind: "bounded", provenance: { kind: "authored" },
+        range: {
+          minimum: { kind: "value", value: "2020-03-01", inclusive: true },
+          maximum: { kind: "value", value: "2020-03-03", inclusive: true },
+        },
+      }],
+    };
+    expect(render([bounded, boundedEnd])).toContain(
+      "Authored-input elapsed-day envelope (start to end): +1 to +4 days, inclusive.",
+    );
+    const exactEnd: Doc<"moments"> = {
+      ...end,
+      specifications: [{
+        id: "exact-end", kind: "exact", value: "2020-03-02", provenance: { kind: "authored" },
+      }],
+    };
+    expect(render([bounded, exactEnd])).toContain(
+      "Authored-input elapsed-day envelope (start to end): +2 to +3 days, inclusive.",
+    );
+    expect(render([bounded, { ...exactEnd, specifications: [{
+      id: "invalid-end", kind: "exact", value: "", provenance: { kind: "authored" },
+    }] }])).toContain("Cannot calculate authored-input elapsed-day envelope:");
+  });
+
+  it("omits the envelope for same-Moment, relative, incomplete, or multiple inputs", () => {
+    const bounded: Doc<"moments"> = {
+      ...moments[0]!,
+      specifications: [{
+        id: "window", kind: "bounded", provenance: { kind: "authored" },
+        range: {
+          minimum: { kind: "value", value: "2020-02-28", inclusive: true },
+          maximum: { kind: "value", value: "2020-03-01", inclusive: true },
+        },
+      }],
+    };
+    const spec = bounded.specifications![0]!;
+    if (spec.kind !== "bounded") throw new Error("Expected bounded specification");
+    const undated = { ...bounded };
+    delete undated.date;
+    delete undated.specifications;
+    const variants: Doc<"moments">[] = [
+      { ...bounded, specifications: [{ ...spec, range: {
+        minimum: { kind: "reference", reference: { kind: "moment", id: "end" }, inclusive: true },
+        maximum: spec.range.maximum!,
+      } }] },
+      { ...bounded, specifications: [{ ...spec, range: { minimum: spec.range.minimum! } }] },
+      { ...bounded, specifications: [spec, spec] },
+      { ...bounded, specifications: [] },
+      undated,
+      { ...bounded, specifications: [{ id: "unknown", kind: "unresolved", provenance: { kind: "authored" } }] },
+    ];
+    const render = (items: Doc<"moments">[], endEntityId = "end") => {
+      queryState.pages = [
+        { results: [], status: "Exhausted" },
+        { results: [{ constraintId: "constraint", startEntityId: "start", endEntityId,
+          durationEntityId: "missing", provenance: { kind: "authored" } }], status: "Exhausted" },
+      ];
+      return renderToStaticMarkup(
+        <DurationManager project={project} timeline={timeline} moments={items} momentStatus="Exhausted" />,
+      );
+    };
+    for (const variant of variants) {
+      expect(render([variant, moments[1]!])).not.toContain("Authored-input elapsed-day envelope");
+    }
+    expect(render([bounded, moments[1]!], "start")).not.toContain("Authored-input elapsed-day envelope");
+    expect(render([bounded])).not.toContain("Authored-input elapsed-day envelope");
+  });
+
+  it("reports invalid authored envelope dates and empty date ranges", () => {
+    const render = (minimum: string, maximum: string, inclusive = true) => {
+      const bounded: Doc<"moments"> = {
+        ...moments[0]!,
+        specifications: [{
+          id: "window", kind: "bounded", provenance: { kind: "authored" },
+          range: {
+            minimum: { kind: "value", value: minimum, inclusive },
+            maximum: { kind: "value", value: maximum, inclusive },
+          },
+        }],
+      };
+      queryState.pages = [
+        { results: [], status: "Exhausted" },
+        { results: [{ constraintId: "constraint", startEntityId: "start", endEntityId: "end",
+          durationEntityId: "missing", provenance: { kind: "authored" } }], status: "Exhausted" },
+      ];
+      return renderToStaticMarkup(
+        <DurationManager project={project} timeline={timeline} moments={[bounded, moments[1]!]}
+          momentStatus="Exhausted" />,
+      );
+    };
+    for (const invalid of ["", "2020-02-30", "not-a-date"]) {
+      const markup = render(invalid, "2020-03-01");
+      expect(markup).toContain("Cannot calculate authored-input elapsed-day envelope:");
+      expect(markup).not.toContain("Authored-input elapsed-day envelope (start to end):");
+    }
+    expect(render("2020-02-29", "2020-02-29", false)).toContain(
+      "a date range is empty or cannot be represented.",
+    );
+    expect(render("2020-03-01", "2020-02-28")).toContain(
+      "a date range is empty or cannot be represented.",
+    );
   });
 
   it("does not derive elapsed days when either authored exact endpoint is unavailable", () => {

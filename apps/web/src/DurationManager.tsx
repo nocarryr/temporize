@@ -8,6 +8,7 @@ import {
 } from "@temporize/core";
 import {
   deriveCalendarDuration,
+  deriveIndependentCalendarDurationRange,
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
   parseIsoPlainDate,
@@ -24,6 +25,32 @@ type BoundDraft = {
   inclusive: boolean;
 };
 type BoundsDraft = { minimum?: BoundDraft; maximum?: BoundDraft };
+
+function authoredDateRange(moment: Doc<"moments">) {
+  const exact = authoredExactDate(moment);
+  if (exact !== undefined) {
+    return {
+      lower: { value: exact, inclusive: true },
+      upper: { value: exact, inclusive: true },
+    };
+  }
+  if (moment.specifications?.length !== 1) return undefined;
+  const specification = moment.specifications[0];
+  if (specification?.kind !== "bounded") return undefined;
+  const { minimum, maximum } = specification.range;
+  if (minimum?.kind !== "value" || maximum?.kind !== "value") return undefined;
+  return {
+    lower: { value: minimum.value, inclusive: minimum.inclusive },
+    upper: { value: maximum.value, inclusive: maximum.inclusive },
+  };
+}
+
+function parseAuthoredDateRange(range: NonNullable<ReturnType<typeof authoredDateRange>>) {
+  return {
+    lower: { ...range.lower, value: parseIsoPlainDate(range.lower.value) },
+    upper: { ...range.upper, value: parseIsoPlainDate(range.upper.value) },
+  };
+}
 
 function checkedBounds(bounds: BoundsDraft): CalendarDurationBounds & BoundsDraft {
   if (!bounds.minimum && !bounds.maximum) {
@@ -753,6 +780,8 @@ export function DurationManager({
             const missingDuration = status === "Exhausted" ? "Missing Duration" : "Duration not loaded";
             let elapsedDays: number | undefined;
             let elapsedError: string | undefined;
+            let envelope: { lower: number; upper: number } | undefined;
+            let envelopeError: string | undefined;
             const startDate = start && authoredExactDate(start);
             const endDate = end && authoredExactDate(end);
             if (start && end && startDate !== undefined && endDate !== undefined) {
@@ -767,6 +796,30 @@ export function DurationManager({
               } catch (cause) {
                 if (!(cause instanceof RangeError)) throw cause;
                 elapsedError = `Cannot calculate elapsed calendar days: ${cause.message}`;
+              }
+            }
+            if (start && end && start.entityId !== end.entityId &&
+                (startDate === undefined || endDate === undefined)) {
+              const startRange = authoredDateRange(start);
+              const endRange = authoredDateRange(end);
+              if (startRange && endRange) {
+                try {
+                  const derived = deriveIndependentCalendarDurationRange(
+                    { kind: "moment", id: parseEntityId(start.entityId) },
+                    { kind: "moment", id: parseEntityId(end.entityId) },
+                    parseAuthoredDateRange(startRange),
+                    parseAuthoredDateRange(endRange),
+                  );
+                  if (derived.kind === "resolved") {
+                    envelope = { lower: derived.range.lower.value, upper: derived.range.upper.value };
+                  } else if (derived.reason === "empty-or-nonrepresentable-range") {
+                    envelopeError = "Cannot calculate authored-input elapsed-day envelope: " +
+                      "a date range is empty or cannot be represented.";
+                  }
+                } catch (cause) {
+                  if (!(cause instanceof RangeError)) throw cause;
+                  envelopeError = `Cannot calculate authored-input elapsed-day envelope: ${cause.message}`;
+                }
               }
             }
             const draft = constraintDrafts[constraint.constraintId] ?? {
@@ -970,12 +1023,23 @@ export function DurationManager({
                   </div>
                   <p role="status">{result}</p>
                   {elapsedError === undefined ? null : <p role="alert">{elapsedError}</p>}
+                  {envelopeError === undefined ? null : <p role="alert">{envelopeError}</p>}
                   {elapsedDays === undefined ? null : (
                     <p className="muted">
                       Derived signed elapsed calendar days (start to end):{" "}
                       {elapsedDays >= 0 ? "+" : ""}{elapsedDays} days. This is separate
                       from the authored Duration assertion and does not establish
                       full-model consistency.
+                    </p>
+                  )}
+                  {envelope === undefined ? null : (
+                    <p className="muted">
+                      Authored-input elapsed-day envelope (start to end):{" "}
+                      {envelope.lower >= 0 ? "+" : ""}{envelope.lower} to{" "}
+                      {envelope.upper >= 0 ? "+" : ""}{envelope.upper} days, inclusive.
+                      This independently combines the authored input ranges and ignores all
+                      relationships and other constraints. It is NOT a complete-model feasible
+                      range; correlations and contradictions are not considered.
                     </p>
                   )}
                   <button
