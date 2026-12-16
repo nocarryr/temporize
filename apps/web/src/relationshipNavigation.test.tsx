@@ -28,22 +28,26 @@ describe("relationship navigation", () => {
     const getElementById = vi.fn(() => form);
     vi.stubGlobal("document", { getElementById });
     const target = relationshipTarget("bound", "moment", "assertion /1");
-    const anchor = link(EditRelationshipLink({ target, label: "Edit bound" }));
+    const onNavigate = vi.fn();
+    const anchor = link(EditRelationshipLink({ target, label: "Edit bound", onNavigate }));
     expect(anchor.props.href).toBe(`#${encodeURIComponent(target)}`);
     const preventDefault = vi.fn();
     (anchor.props.onClick as (event: unknown) => void)({ preventDefault });
     expect(preventDefault).toHaveBeenCalled();
     expect(getElementById).toHaveBeenCalledWith(target);
     expect(details.open).toBe(true);
+    expect(onNavigate).toHaveBeenCalledOnce();
     expect(form.focus).toHaveBeenCalled();
     expect(form.scrollIntoView).toHaveBeenCalled();
   });
 
   it("reports an unavailable form rather than silently navigating", () => {
     vi.stubGlobal("document", { getElementById: () => null });
-    const props = { target: "gone", label: "Edit relationship" };
+    const onNavigate = vi.fn();
+    const props = { target: "gone", label: "Edit relationship", onNavigate };
     const anchor = link(EditRelationshipLink(props));
     (anchor.props.onClick as (event: unknown) => void)({ preventDefault() {} });
+    expect(onNavigate).not.toHaveBeenCalled();
     const tree = EditRelationshipLink(props);
     if (!isValidElement<{ children: ReactNode[] }>(tree)) throw new Error("Missing link container");
     const status = tree.props.children.find((child) =>

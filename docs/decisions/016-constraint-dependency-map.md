@@ -20,6 +20,8 @@ Accepted for the initial connected constraint workspace.
   focus to the form. If a target is no longer available, report that explicitly.
 - Link each loaded, valid Duration in a relationship to its existing entity
   editor; missing, unloaded, or invalid Durations cannot be edited from the map.
+- Link loaded Moment endpoints to their existing editors and synchronize the
+  Moment selection when navigating there.
 - Share the Duration and Duration-relationship pages between the map and
   DurationManager so every displayed Duration relationship has a loaded form,
   even when more pages remain.

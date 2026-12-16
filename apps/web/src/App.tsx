@@ -971,6 +971,9 @@ export function MomentManager({
               >
                 <form
                   className="moment-row"
+                  id={relationshipTarget("moment", moment._id)}
+                  tabIndex={-1}
+                  aria-label={`Edit Moment ${moment.name}`}
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(

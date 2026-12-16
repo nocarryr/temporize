@@ -42,11 +42,15 @@ export function ConstraintMap({
       return <span>Moment {momentStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} ({id})</span>;
     }
     return (
-      <button type="button" className="map-moment" aria-pressed={id === selectedEntityId}
-        aria-label={`Select Moment ${moment.name} (${id})`}
-        onClick={() => onSelectMoment(id)}>
-        Moment: {moment.name} ({id})
-      </button>
+      <>
+        <button type="button" className="map-moment" aria-pressed={id === selectedEntityId}
+          aria-label={`Select Moment ${moment.name} (${id})`}
+          onClick={() => onSelectMoment(id)}>
+          Moment: {moment.name} ({id})
+        </button>
+        <EditRelationshipLink target={relationshipTarget("moment", moment._id)}
+          label={`Edit Moment ${moment.name} (${id})`} onNavigate={() => onSelectMoment(id)} />
+      </>
     );
   }
 

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { ConstraintMap } from "./ConstraintMap";
+import { EditRelationshipLink } from "./relationshipNavigation";
 
 const moment = (id: string, specifications: unknown[] = []) => ({
   _id: id, entityId: id, name: id.toUpperCase(), specifications,
@@ -46,6 +47,9 @@ describe("ConstraintMap", () => {
     expect(markup).toContain("Authored maximum bound:");
     expect(markup).toContain("Moment missing (c)");
     expect(markup).toContain("(inclusive)");
+    expect(markup).toContain('aria-label="Edit Moment A (a)"');
+    expect(markup).toContain('href="#edit-moment-1-a"');
+    expect(markup).not.toContain('aria-label="Edit Moment C (c)"');
   });
 
   it("does not offer an entity editor for missing or invalid Durations", () => {
@@ -126,6 +130,19 @@ describe("ConstraintMap", () => {
     expect(endpoint).toBeDefined();
     endpoint?.onClick?.();
     expect(input.onSelectMoment).toHaveBeenCalledWith("b");
+    function editLinks(node: ReactNode): { label?: string; onNavigate?: () => void }[] {
+      return Children.toArray(node).flatMap((child) => {
+        if (!isValidElement<{ children?: ReactNode; label?: string; onNavigate?: () => void }>(child)) return [];
+        return [
+          ...(child.type === EditRelationshipLink ? [child.props] : []),
+          ...editLinks(child.props.children),
+        ];
+      });
+    }
+    const edit = editLinks(tree).find((link) => link.label === "Edit Moment B (b)");
+    expect(edit).toBeDefined();
+    edit?.onNavigate?.();
+    expect(input.onSelectMoment).toHaveBeenCalledTimes(2);
     const updated = renderToStaticMarkup(<ConstraintMap {...input} selectedEntityId="b" />);
     expect(updated).toMatch(/aria-pressed="true" aria-label="Select Moment B \(b\)"/);
     expect(updated).toMatch(/aria-pressed="false" aria-label="Select Moment A \(a\)"/);

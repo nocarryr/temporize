@@ -1,10 +1,14 @@
 import { useState, type MouseEvent } from "react";
 
-export function relationshipTarget(kind: "order" | "duration" | "duration-entity" | "bound", ...ids: string[]) {
+export function relationshipTarget(kind: "order" | "duration" | "duration-entity" | "moment" | "bound", ...ids: string[]) {
   return `edit-${kind}-${ids.map((id) => `${id.length}-${encodeURIComponent(id)}`).join("-")}`;
 }
 
-export function EditRelationshipLink({ target, label }: { target: string; label: string }) {
+export function EditRelationshipLink({ target, label, onNavigate }: {
+  target: string;
+  label: string;
+  onNavigate?: () => void;
+}) {
   const [unavailable, setUnavailable] = useState(false);
 
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
@@ -15,6 +19,7 @@ export function EditRelationshipLink({ target, label }: { target: string; label:
       return;
     }
     setUnavailable(false);
+    onNavigate?.();
     const details = form.closest("details");
     if (details) details.open = true;
     form.focus();
@@ -23,6 +28,6 @@ export function EditRelationshipLink({ target, label }: { target: string; label:
 
   return <>
     {" "}<a href={`#${encodeURIComponent(target)}`} onClick={navigate} aria-label={label}>Edit</a>
-    {unavailable ? <span role="status"> Editing form unavailable; reload the relationship pages.</span> : null}
+    {unavailable ? <span role="status"> Editing form unavailable; reload the workspace.</span> : null}
   </>;
 }
