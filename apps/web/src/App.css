@@ -228,6 +228,10 @@ input:focus {
   margin-bottom: 0;
 }
 
+.timeline-heading .back-button {
+  margin-bottom: 1rem;
+}
+
 .create-project {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -252,8 +256,12 @@ input:focus {
 
 .project-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: 0.5rem;
+}
+
+.timeline-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 .empty-state {

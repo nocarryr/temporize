@@ -17,6 +17,7 @@ import {
 } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { api } from "../../../convex/_generated/api";
+import type { Doc } from "../../../convex/_generated/dataModel";
 import "./App.css";
 
 type UsernamePasswordError =
@@ -157,6 +158,7 @@ function ProjectDashboard() {
   const [projectNames, setProjectNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [openProject, setOpenProject] = useState<Doc<"projects"> | null>(null);
   const { results, status, loadMore } = usePaginatedQuery(
     api.projects.list,
     {},
@@ -210,6 +212,12 @@ function ProjectDashboard() {
           Sign out
         </button>
       </header>
+      {openProject ? (
+        <TimelineManager
+          project={openProject}
+          onBack={() => setOpenProject(null)}
+        />
+      ) : (
       <section className="panel workspace-panel" aria-labelledby="projects-heading">
         <div className="section-heading">
           <div>
@@ -306,6 +314,15 @@ function ProjectDashboard() {
                       Rename
                     </button>
                     <button
+                      className="secondary-button"
+                      type="button"
+                      aria-label={`Open ${project.name}`}
+                      disabled={pending}
+                      onClick={() => setOpenProject(project)}
+                    >
+                      Open
+                    </button>
+                    <button
                       className="danger-button"
                       type="button"
                       disabled={pending}
@@ -334,7 +351,189 @@ function ProjectDashboard() {
           </button>
         ) : null}
       </section>
+      )}
     </main>
+  );
+}
+
+export function TimelineManager({
+  project,
+  onBack,
+}: {
+  project: Doc<"projects">;
+  onBack: () => void;
+}) {
+  const [newTimelineName, setNewTimelineName] = useState("");
+  const [timelineNames, setTimelineNames] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.timelines.list,
+    { projectId: project._id },
+    { initialNumItems: 25 },
+  );
+  const createTimeline = useMutation(api.timelines.create);
+  const renameTimeline = useMutation(api.timelines.rename);
+  const removeTimeline = useMutation(api.timelines.remove);
+
+  async function runAction(action: () => Promise<unknown>, onSuccess?: () => void) {
+    setError(null);
+    setPending(true);
+    try {
+      await action();
+      onSuccess?.();
+    } catch (cause) {
+      console.error("Timeline request failed:", cause);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "We couldn't complete the request. Please try again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="panel workspace-panel" aria-labelledby="timelines-heading">
+      <div className="section-heading timeline-heading">
+        <div>
+          <button
+            className="secondary-button back-button"
+            type="button"
+            disabled={pending}
+            onClick={onBack}
+          >
+            Back to projects
+          </button>
+          <h2 id="timelines-heading">{project.name}</h2>
+          <p className="muted">Manage the timelines in this project.</p>
+        </div>
+      </div>
+      <form
+        className="create-project"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void runAction(
+            () =>
+              createTimeline({
+                projectId: project._id,
+                name: newTimelineName,
+              }),
+            () => setNewTimelineName(""),
+          );
+        }}
+      >
+        <label className="visually-hidden" htmlFor="new-timeline-name">
+          Timeline name
+        </label>
+        <input
+          id="new-timeline-name"
+          name="timelineName"
+          type="text"
+          value={newTimelineName}
+          onChange={(event) => setNewTimelineName(event.target.value)}
+          placeholder="Name a new timeline"
+          maxLength={100}
+          required
+          disabled={pending}
+        />
+        <button className="primary-button" type="submit" disabled={pending}>
+          Create timeline
+        </button>
+      </form>
+      {error ? (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <ul className="project-list" aria-live="polite">
+        {status === "LoadingFirstPage" ? (
+          <li className="empty-state">Loading timelines...</li>
+        ) : results.length === 0 ? (
+          <li className="empty-state">No timelines yet. Create one to begin.</li>
+        ) : (
+          results.map((timeline) => {
+            const timelineName = timelineNames[timeline._id] ?? timeline.name;
+            const inputId = `timeline-name-${timeline._id}`;
+            return (
+              <li className="project-item" key={timeline._id}>
+                <form
+                  className="project-row timeline-row"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void runAction(
+                      () =>
+                        renameTimeline({
+                          timelineId: timeline._id,
+                          name: timelineName,
+                        }),
+                      () => {
+                        setTimelineNames((current) => {
+                          const next = { ...current };
+                          delete next[timeline._id];
+                          return next;
+                        });
+                      },
+                    );
+                  }}
+                >
+                  <label className="visually-hidden" htmlFor={inputId}>
+                    Rename {timeline.name}
+                  </label>
+                  <input
+                    id={inputId}
+                    name="timelineName"
+                    type="text"
+                    value={timelineName}
+                    onChange={(event) => {
+                      setTimelineNames((current) => ({
+                        ...current,
+                        [timeline._id]: event.target.value,
+                      }));
+                    }}
+                    maxLength={100}
+                    required
+                    disabled={pending}
+                  />
+                  <button
+                    className="secondary-button"
+                    type="submit"
+                    aria-label={`Rename ${timeline.name}`}
+                    disabled={pending}
+                  >
+                    Rename
+                  </button>
+                  <button
+                    className="danger-button"
+                    type="button"
+                    aria-label={`Delete ${timeline.name}`}
+                    disabled={pending}
+                    onClick={() => {
+                      void runAction(() =>
+                        removeTimeline({ timelineId: timeline._id }),
+                      );
+                    }}
+                  >
+                    Delete
+                  </button>
+                </form>
+              </li>
+            );
+          })
+        )}
+      </ul>
+      {status === "CanLoadMore" || status === "LoadingMore" ? (
+        <button
+          className="secondary-button load-more"
+          type="button"
+          disabled={status === "LoadingMore"}
+          onClick={() => loadMore(25)}
+        >
+          {status === "LoadingMore" ? "Loading..." : "Load more"}
+        </button>
+      ) : null}
+    </section>
   );
 }
 

@@ -2,7 +2,12 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import {
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
 
@@ -20,7 +25,7 @@ function normalizeProjectName(name: string) {
 }
 
 async function getOwnedProject(
-  ctx: MutationCtx,
+  ctx: MutationCtx | QueryCtx,
   projectId: Id<"projects">,
   ownerId: Id<"users">,
 ) {
@@ -94,6 +99,18 @@ export const remove = mutation({
     }
 
     await getOwnedProject(ctx, projectId, ownerId);
+    while (true) {
+      const timelines = await ctx.db
+        .query("timelines")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (timelines.length === 0) {
+        break;
+      }
+      for (const timeline of timelines) {
+        await ctx.db.delete(timeline._id);
+      }
+    }
     await ctx.db.delete(projectId);
     return null;
   },
