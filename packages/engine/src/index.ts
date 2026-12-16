@@ -5,7 +5,10 @@ export type {
   RangeEndpoint,
   RangeIntersection,
 } from "./ranges.js";
-export { checkMomentConstraints } from "./relations.js";
+export {
+  checkMomentConstraints,
+  extractMomentReferenceConstraints,
+} from "./relations.js";
 export type {
   MomentConstraintConflict,
   MomentConstraintConsistency,
@@ -15,3 +18,8 @@ export type {
   MomentSpecificationAnalysis,
   RelativeMomentBound,
 } from "./specifications.js";
+export { checkExactMomentConstraintValues } from "./exactRelations.js";
+export type {
+  ExactMomentConstraintAnalysis,
+  ExactMomentConstraintConflict,
+} from "./exactRelations.js";

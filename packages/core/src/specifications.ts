@@ -1,4 +1,4 @@
-import type { EntityReference } from "./identity.js";
+import type { EntityId, EntityReference } from "./identity.js";
 
 export interface AuthoredProvenance {
   readonly kind: "authored";
@@ -36,15 +36,18 @@ export type TemporalRange<Value, Kind extends string> =
 export type TemporalSpecification<Value, Kind extends string = string> =
   | {
       readonly kind: "exact";
+      readonly id: EntityId;
       readonly value: Value;
       readonly provenance: AuthoredProvenance;
     }
   | {
       readonly kind: "unresolved";
+      readonly id: EntityId;
       readonly provenance: AuthoredProvenance;
     }
   | {
       readonly kind: "bounded";
+      readonly id: EntityId;
       readonly range: TemporalRange<Value, Kind>;
       readonly provenance: AuthoredProvenance;
     };

@@ -15,6 +15,7 @@ export type MomentSpecificationAnalysis<Value> =
   | {
       readonly kind: "feasible";
       readonly range: LiteralRange<Value>;
+      readonly assertionIds: readonly EntityId[];
     }
   | {
       readonly kind: "unresolved";
@@ -22,12 +23,15 @@ export type MomentSpecificationAnalysis<Value> =
       readonly knownRange?: LiteralRange<Value>;
       readonly references: readonly EntityReference<"moment">[];
       readonly relativeBounds: readonly RelativeMomentBound[];
+      readonly assertionIds: readonly EntityId[];
     }
   | {
       readonly kind: "contradiction";
+      readonly assertionIds: readonly EntityId[];
     };
 
 export interface RelativeMomentBound {
+  readonly assertionId: EntityId;
   readonly direction: "minimum" | "maximum";
   readonly reference: EntityReference<"moment">;
   readonly inclusive: boolean;
@@ -39,6 +43,9 @@ export function analyzeMomentSpecifications<Value>(
 ): MomentSpecificationAnalysis<Value> {
   const ranges: LiteralRange<Value>[] = [];
   const relativeBounds: RelativeMomentBound[] = [];
+  const assertionIds = [
+    ...new Set(specifications.map((specification) => specification.id)),
+  ].sort(compareIds);
   let hasLiteralConstraint = false;
 
   for (const specification of specifications) {
@@ -58,11 +65,13 @@ export function analyzeMomentSpecifications<Value>(
         const literalLower = collectEndpoint(
           lower,
           "minimum",
+          specification.id,
           relativeBounds,
         );
         const literalUpper = collectEndpoint(
           upper,
           "maximum",
+          specification.id,
           relativeBounds,
         );
 
@@ -79,7 +88,7 @@ export function analyzeMomentSpecifications<Value>(
 
   const intersection = intersectRanges(ranges, compare);
   if (intersection.kind === "contradiction") {
-    return intersection;
+    return { kind: "contradiction", assertionIds };
   }
 
   const references = new Map<EntityId, EntityReference<"moment">>();
@@ -98,15 +107,17 @@ export function analyzeMomentSpecifications<Value>(
       ...(hasLiteralConstraint ? { knownRange: intersection.range } : {}),
       references: [...references.values()].sort(compareReferences),
       relativeBounds,
+      assertionIds,
     };
   }
 
-  return intersection;
+  return { ...intersection, assertionIds };
 }
 
 function collectEndpoint<Value>(
   endpoint: BoundEndpoint<Value, "moment"> | undefined,
   direction: RelativeMomentBound["direction"],
+  assertionId: EntityId,
   relativeBounds: RelativeMomentBound[],
 ): RangeEndpoint<Value> | undefined {
   if (endpoint === undefined) {
@@ -118,6 +129,7 @@ function collectEndpoint<Value>(
   }
 
   relativeBounds.push({
+    assertionId,
     direction,
     reference: endpoint.reference,
     inclusive: endpoint.inclusive,
@@ -136,7 +148,7 @@ function compareReferences(
   left: EntityReference<"moment">,
   right: EntityReference<"moment">,
 ): number {
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  return compareIds(left.id, right.id);
 }
 
 function compareRelativeBounds(
@@ -154,5 +166,13 @@ function compareRelativeBounds(
   }
 
   const reference = compareReferences(left.reference, right.reference);
-  return reference || Number(left.inclusive) - Number(right.inclusive);
+  return (
+    reference ||
+    Number(left.inclusive) - Number(right.inclusive) ||
+    compareIds(left.assertionId, right.assertionId)
+  );
+}
+
+function compareIds(left: EntityId, right: EntityId): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

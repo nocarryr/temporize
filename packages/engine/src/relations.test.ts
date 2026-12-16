@@ -1,11 +1,16 @@
 import { parseEntityId } from "@temporize/core";
 import type {
   EntityReference,
+  MomentEntity,
   MomentConstraint,
   MomentRelation,
+  TemporalSpecification,
 } from "@temporize/core";
 import { describe, expect, it } from "vitest";
-import { checkMomentConstraints } from "./relations.js";
+import {
+  checkMomentConstraints,
+  extractMomentReferenceConstraints,
+} from "./relations.js";
 
 const moment = (name: string): EntityReference<"moment"> => ({
   id: parseEntityId(name),
@@ -45,6 +50,91 @@ describe("checkMomentConstraints", () => {
             parseEntityId("first-before-second"),
             parseEntityId("first-after-second"),
           ],
+        },
+      ],
+    });
+  });
+
+  it("extracts inclusive and exclusive reference bounds as moment constraints", () => {
+    const subject = moment("subject");
+    const lower = moment("lower");
+    const upper = moment("upper");
+    const specification: TemporalSpecification<number, "moment"> = {
+      kind: "bounded",
+      id: parseEntityId("bounded-specification"),
+      range: {
+        minimum: {
+          kind: "reference",
+          reference: lower,
+          inclusive: true,
+        },
+        maximum: {
+          kind: "reference",
+          reference: upper,
+          inclusive: false,
+        },
+      },
+      provenance: { kind: "authored", source: "test" },
+    };
+    const entity: MomentEntity<number> = {
+      ...subject,
+      name: "Subject",
+      specifications: [specification],
+    };
+
+    expect(extractMomentReferenceConstraints(entity)).toEqual([
+      {
+        id: specification.id,
+        subject,
+        relation: "atOrAfter",
+        reference: lower,
+        provenance: specification.provenance,
+      },
+      {
+        id: specification.id,
+        subject,
+        relation: "before",
+        reference: upper,
+        provenance: specification.provenance,
+      },
+    ]);
+  });
+
+  it("detects contradictions between both relative bounds of one specification", () => {
+    const subject = moment("a");
+    const reference = moment("b");
+    const specification: TemporalSpecification<number, "moment"> = {
+      kind: "bounded",
+      id: parseEntityId("same-reference-bounds"),
+      range: {
+        minimum: {
+          kind: "reference",
+          reference,
+          inclusive: true,
+        },
+        maximum: {
+          kind: "reference",
+          reference,
+          inclusive: false,
+        },
+      },
+      provenance: { kind: "authored" },
+    };
+    const entity: MomentEntity<number> = {
+      ...subject,
+      name: "Subject",
+      specifications: [specification],
+    };
+
+    expect(
+      checkMomentConstraints(extractMomentReferenceConstraints(entity)),
+    ).toEqual({
+      kind: "contradiction",
+      conflicts: [
+        {
+          reason: "strict-cycle",
+          moments: [subject, reference, subject],
+          constraintIds: [specification.id],
         },
       ],
     });

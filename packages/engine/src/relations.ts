@@ -1,6 +1,7 @@
 import type {
   EntityId,
   EntityReference,
+  MomentEntity,
   MomentConstraint,
 } from "@temporize/core";
 
@@ -84,7 +85,7 @@ export function checkMomentConstraints(
           }
           return reference;
         }),
-        constraintIds: cycle.map((edge) => edge.constraintId),
+        constraintIds: [...new Set(cycle.map((edge) => edge.constraintId))],
       };
     })
     .sort(compareConflicts);
@@ -92,6 +93,46 @@ export function checkMomentConstraints(
   return conflicts.length === 0
     ? { kind: "consistent" }
     : { kind: "contradiction", conflicts };
+}
+
+export function extractMomentReferenceConstraints<Value>(
+  moment: MomentEntity<Value>,
+): MomentConstraint[] {
+  const subject: EntityReference<"moment"> = {
+    id: moment.id,
+    kind: "moment",
+  };
+  const constraints: MomentConstraint[] = [];
+
+  for (const specification of moment.specifications) {
+    if (specification.kind !== "bounded") {
+      continue;
+    }
+
+    const minimum = specification.range.minimum;
+    if (minimum?.kind === "reference") {
+      constraints.push({
+        id: specification.id,
+        subject,
+        relation: minimum.inclusive ? "atOrAfter" : "after",
+        reference: minimum.reference,
+        provenance: specification.provenance,
+      });
+    }
+
+    const maximum = specification.range.maximum;
+    if (maximum?.kind === "reference") {
+      constraints.push({
+        id: specification.id,
+        subject,
+        relation: maximum.inclusive ? "atOrBefore" : "before",
+        reference: maximum.reference,
+        provenance: specification.provenance,
+      });
+    }
+  }
+
+  return constraints;
 }
 
 function normalizeConstraint(constraint: MomentConstraint): RelationEdge[] {

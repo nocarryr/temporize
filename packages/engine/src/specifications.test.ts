@@ -17,6 +17,7 @@ const moment = (id: string): EntityReference<"moment"> => ({
 
 const exact = (value: number): TemporalSpecification<number, "moment"> => ({
   kind: "exact",
+  id: parseEntityId(`exact-${value}`),
   value,
   provenance: authored,
 });
@@ -26,6 +27,7 @@ const bounded = (
   maximum: number,
 ): TemporalSpecification<number, "moment"> => ({
   kind: "bounded",
+  id: parseEntityId(`bounded-${minimum}-${maximum}`),
   range: {
     minimum: { kind: "value", value: minimum, inclusive: true },
     maximum: { kind: "value", value: maximum, inclusive: true },
@@ -46,6 +48,10 @@ describe("analyzeMomentSpecifications", () => {
         lower: { value: 5, inclusive: true },
         upper: { value: 5, inclusive: true },
       },
+      assertionIds: [
+        parseEntityId("bounded-2-8"),
+        parseEntityId("exact-5"),
+      ],
     });
   });
 
@@ -55,7 +61,13 @@ describe("analyzeMomentSpecifications", () => {
         [bounded(1, 3), bounded(4, 6)],
         compareNumbers,
       ),
-    ).toEqual({ kind: "contradiction" });
+    ).toEqual({
+      kind: "contradiction",
+      assertionIds: [
+        parseEntityId("bounded-1-3"),
+        parseEntityId("bounded-4-6"),
+      ],
+    });
   });
 
   it("reports an internally reversed literal range as a contradiction", () => {
@@ -64,6 +76,7 @@ describe("analyzeMomentSpecifications", () => {
         [
           {
             kind: "bounded",
+            id: parseEntityId("reversed-range"),
             range: {
               minimum: { kind: "value", value: 8, inclusive: true },
               maximum: { kind: "value", value: 5, inclusive: true },
@@ -73,13 +86,22 @@ describe("analyzeMomentSpecifications", () => {
         ],
         compareNumbers,
       ),
-    ).toEqual({ kind: "contradiction" });
+    ).toEqual({
+      kind: "contradiction",
+      assertionIds: [parseEntityId("reversed-range")],
+    });
   });
 
   it("does not mistake unresolved specifications for an unbounded result", () => {
     expect(
       analyzeMomentSpecifications(
-        [{ kind: "unresolved", provenance: authored }],
+        [
+          {
+            kind: "unresolved",
+            id: parseEntityId("unresolved"),
+            provenance: authored,
+          },
+        ],
         compareNumbers,
       ),
     ).toEqual({
@@ -87,12 +109,14 @@ describe("analyzeMomentSpecifications", () => {
       reason: "no-literal-specification",
       references: [],
       relativeBounds: [],
+      assertionIds: [parseEntityId("unresolved")],
     });
     expect(analyzeMomentSpecifications([], compareNumbers)).toEqual({
       kind: "unresolved",
       reason: "no-literal-specification",
       references: [],
       relativeBounds: [],
+      assertionIds: [],
     });
   });
 
@@ -101,6 +125,7 @@ describe("analyzeMomentSpecifications", () => {
     const repeatedReference = moment("moment-b");
     const specification: TemporalSpecification<number, "moment"> = {
       kind: "bounded",
+      id: parseEntityId("relative-one"),
       range: {
         minimum: {
           kind: "reference",
@@ -113,6 +138,7 @@ describe("analyzeMomentSpecifications", () => {
     };
     const repeatedSpecification: TemporalSpecification<number, "moment"> = {
       kind: "bounded",
+      id: parseEntityId("relative-two"),
       range: {
         minimum: {
           kind: "reference",
@@ -138,15 +164,21 @@ describe("analyzeMomentSpecifications", () => {
       references: [reference],
       relativeBounds: [
         {
+          assertionId: parseEntityId("relative-one"),
           direction: "minimum",
           reference,
           inclusive: false,
         },
         {
+          assertionId: parseEntityId("relative-two"),
           direction: "minimum",
           reference: repeatedReference,
           inclusive: false,
         },
+      ],
+      assertionIds: [
+        parseEntityId("relative-one"),
+        parseEntityId("relative-two"),
       ],
     });
   });
@@ -154,7 +186,14 @@ describe("analyzeMomentSpecifications", () => {
   it("uses available literal assertions alongside unresolved assertions", () => {
     expect(
       analyzeMomentSpecifications(
-        [exact(7), { kind: "unresolved", provenance: authored }],
+        [
+          exact(7),
+          {
+            kind: "unresolved",
+            id: parseEntityId("unresolved"),
+            provenance: authored,
+          },
+        ],
         compareNumbers,
       ),
     ).toEqual({
@@ -163,6 +202,10 @@ describe("analyzeMomentSpecifications", () => {
         lower: { value: 7, inclusive: true },
         upper: { value: 7, inclusive: true },
       },
+      assertionIds: [
+        parseEntityId("exact-7"),
+        parseEntityId("unresolved"),
+      ],
     });
   });
 });
