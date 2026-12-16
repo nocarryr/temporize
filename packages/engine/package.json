@@ -1,0 +1,5 @@
+{
+  "name": "@temporize/engine",
+  "private": true,
+  "type": "module"
+}

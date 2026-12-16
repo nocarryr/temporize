@@ -1,0 +1,5 @@
+{
+  "name": "@temporize/serialization",
+  "private": true,
+  "type": "module"
+}
