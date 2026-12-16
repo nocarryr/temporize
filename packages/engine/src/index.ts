@@ -1,3 +1,8 @@
+export { evaluateCalendarDurationExpressions } from "./calendarDurations.js";
+export type {
+  CalendarDurationEvaluation,
+  CalendarDurationEvaluationStep,
+} from "./calendarDurations.js";
 export { intersectRanges } from "./ranges.js";
 export type {
   LiteralRange,

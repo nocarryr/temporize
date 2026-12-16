@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "^0.5.1",
     "@temporize/core": "workspace:*"
   }
 }
