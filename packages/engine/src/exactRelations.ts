@@ -47,11 +47,16 @@ export function checkExactMomentConstraintValues<Value>(
     }
 
     const analysis = analyzeMomentSpecifications(moment.specifications, compare);
-    if (analysis.kind !== "feasible") {
+    const range = analysis.kind === "feasible"
+      ? analysis.range
+      : analysis.kind === "unresolved"
+        ? analysis.knownRange
+        : undefined;
+    if (range === undefined) {
       continue;
     }
 
-    const { lower, upper } = analysis.range;
+    const { lower, upper } = range;
     if (
       lower !== undefined &&
       upper !== undefined &&

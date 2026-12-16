@@ -183,4 +183,49 @@ describe("checkExactMomentConstraintValues", () => {
       unresolvedConstraintIds: [relation.id],
     });
   });
+
+  it("checks known exact values even when other relative bounds are unresolved", () => {
+    const first = {
+      ...moment("first", exact("first", 3)),
+      specifications: [
+        exact("first", 3),
+        {
+          kind: "bounded",
+          id: parseEntityId("first-after-missing"),
+          range: {
+            minimum: {
+              kind: "reference",
+              reference: reference("missing"),
+              inclusive: false,
+            },
+          },
+          provenance: authored,
+        },
+      ],
+    } satisfies MomentEntity<number>;
+    const second = moment("second", exact("second", 2));
+    const relation = constraint(
+      "first-before-second",
+      reference("first"),
+      "before",
+      reference("second"),
+    );
+    const unresolved = constraint(
+      "first-after-missing",
+      reference("first"),
+      "after",
+      reference("missing"),
+    );
+
+    expect(checkExactMomentConstraintValues(
+      momentMap(first, second),
+      [relation, unresolved],
+      compareNumbers,
+    )).toMatchObject({
+      kind: "contradiction",
+      checkedConstraintIds: [relation.id],
+      unresolvedConstraintIds: [unresolved.id],
+      conflicts: [{ constraintId: relation.id, subjectValue: 3, referenceValue: 2 }],
+    });
+  });
 });
