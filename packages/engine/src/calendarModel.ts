@@ -11,9 +11,15 @@ import { resolveCalendarDurations } from "./calendarResolution.js";
 import type { CalendarResolution } from "./calendarResolution.js";
 import { checkMomentConstraintValueMap } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
-import { analyzeMomentModel } from "./model.js";
 import type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
-import { extractMomentReferenceConstraints } from "./relations.js";
+import {
+  propagateMomentRanges,
+  type DerivedMomentRangeSeed,
+} from "./rangePropagation.js";
+import {
+  checkMomentConstraints,
+  extractMomentReferenceConstraints,
+} from "./relations.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
 
 export interface CalendarMomentModelAnalysis {
@@ -37,13 +43,29 @@ export function analyzeCalendarMomentModel(
   const compare = (left: Temporal.PlainDate, right: Temporal.PlainDate) =>
     Temporal.PlainDate.compare(left, right);
   const calendar = resolveCalendarDurations(moments, durations, calendarConstraints);
-  const order = analyzeMomentModel(moments, momentConstraints, compare);
   const allOrderConstraints = [
     ...momentConstraints,
     ...[...moments.values()].flatMap(extractMomentReferenceConstraints),
   ];
   const values = new Map<EntityId, Temporal.PlainDate>();
-  for (const { moment, derived } of calendar.moments) {
+  const derivedRanges = new Map<EntityId, DerivedMomentRangeSeed<Temporal.PlainDate>>();
+  for (const { moment, derived, bounded } of calendar.moments) {
+    const provenance = bounded?.provenance ?? derived?.provenance;
+    if (provenance !== undefined) {
+      const range = bounded?.range ?? (derived === undefined ? undefined : {
+        lower: { value: derived.value, inclusive: true },
+        upper: { value: derived.value, inclusive: true },
+      });
+      if (range !== undefined) {
+        derivedRanges.set(moment.id, {
+          range,
+          constraintIds: [...new Set(provenance.flatMap((source) =>
+            source.inputs.filter((input) => input.kind === "constraint")
+              .map((input) => input.id),
+          ))],
+        });
+      }
+    }
     if (derived !== undefined) {
       values.set(moment.id, derived.value);
       continue;
@@ -64,19 +86,23 @@ export function analyzeCalendarMomentModel(
   const exactOrderChecks = checkMomentConstraintValueMap(
     values, allOrderConstraints, compare,
   );
+  const orderRangePropagation = propagateMomentRanges(
+    moments, allOrderConstraints, compare, derivedRanges,
+  );
+  const orderConsistency = checkMomentConstraints(allOrderConstraints);
   const contradiction = calendar.status === "contradiction" ||
-    order.relationConsistency.kind === "contradiction" ||
-    order.rangePropagation.kind === "contradiction" ||
+    orderConsistency.kind === "contradiction" ||
+    orderRangePropagation.kind === "contradiction" ||
     exactOrderChecks.kind === "contradiction";
   const unresolved = calendar.status === "unresolved" ||
-    order.rangePropagation.kind === "unresolved" ||
+    orderRangePropagation.kind === "unresolved" ||
     exactOrderChecks.kind === "unresolved";
 
   return {
     status: contradiction ? "contradiction" : unresolved ? "unresolved" : "consistent",
     calendar,
-    orderConsistency: order.relationConsistency,
-    orderRangePropagation: order.rangePropagation,
+    orderConsistency,
+    orderRangePropagation,
     exactOrderChecks,
   };
 }

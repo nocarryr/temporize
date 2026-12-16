@@ -20,6 +20,7 @@ interface EndpointState<Value> {
   readonly endpoint: RangeEndpoint<Value>;
   readonly assertionIds: ReadonlySet<EntityId>;
   readonly constraintIds: ReadonlySet<EntityId>;
+  readonly derivedMomentIds: ReadonlySet<EntityId>;
 }
 
 interface RangeState<Value> {
@@ -27,7 +28,12 @@ interface RangeState<Value> {
   upper?: EndpointState<Value>;
 }
 
-export type PropagatedMomentRange<Value> =
+export interface DerivedMomentRangeSeed<Value> {
+  readonly range: LiteralRange<Value>;
+  readonly constraintIds: readonly EntityId[];
+}
+
+export type PropagatedMomentRange<Value> = (
   | {
       readonly kind: "feasible";
       readonly moment: EntityReference<"moment">;
@@ -47,6 +53,8 @@ export type PropagatedMomentRange<Value> =
       readonly moment: EntityReference<"moment">;
       readonly assertionIds: readonly EntityId[];
       readonly constraintIds: readonly EntityId[];
+    }) & {
+      readonly derivedFrom?: readonly EntityReference<"moment">[];
     };
 
 export interface MomentRangeConflict<Value> {
@@ -56,6 +64,7 @@ export interface MomentRangeConflict<Value> {
   readonly upper: RangeEndpoint<Value>;
   readonly assertionIds: readonly EntityId[];
   readonly constraintIds: readonly EntityId[];
+  readonly derivedFrom?: readonly EntityReference<"moment">[];
 }
 
 export type MomentRangePropagation<Value> =
@@ -80,6 +89,7 @@ export function propagateMomentRanges<Value>(
   moments: ReadonlyMap<EntityId, MomentEntity<Value>>,
   constraints: Iterable<MomentConstraint>,
   compare: RangeComparator<Value>,
+  derivedRanges?: ReadonlyMap<EntityId, DerivedMomentRangeSeed<Value>>,
 ): MomentRangePropagation<Value> {
   const allConstraints = [...constraints];
   const references = collectReferences(moments, allConstraints);
@@ -92,6 +102,24 @@ export function propagateMomentRanges<Value>(
       throw new Error(`Moment map key does not match entity ID ${moment.id}.`);
     }
     seedRange(states, moment, compare);
+  }
+  for (const [id, seed] of derivedRanges ?? []) {
+    if (!moments.has(id)) {
+      throw new Error(`Derived range references missing Moment ${id}.`);
+    }
+    const state = requiredState(states, id);
+    const endpoint = (value: RangeEndpoint<Value>): EndpointState<Value> => ({
+      endpoint: value,
+      assertionIds: new Set(),
+      constraintIds: new Set(seed.constraintIds),
+      derivedMomentIds: new Set([id]),
+    });
+    if (seed.range.lower !== undefined) {
+      state.lower = stricterLower(state.lower, endpoint(seed.range.lower), compare);
+    }
+    if (seed.range.upper !== undefined) {
+      state.upper = stricterUpper(state.upper, endpoint(seed.range.upper), compare);
+    }
   }
 
   const edges = allConstraints
@@ -147,6 +175,11 @@ export function propagateMomentRanges<Value>(
       state.lower?.constraintIds,
       state.upper?.constraintIds,
     );
+    const derivedFrom = sortedUnion(
+      state.lower?.derivedMomentIds,
+      state.upper?.derivedMomentIds,
+    ).map((id) => ({ kind: "moment" as const, id }));
+    const derivedSources = derivedFrom.length === 0 ? {} : { derivedFrom };
 
     if (intersection.kind === "contradiction") {
       if (state.lower === undefined || state.upper === undefined) {
@@ -159,12 +192,14 @@ export function propagateMomentRanges<Value>(
         upper: state.upper.endpoint,
         assertionIds,
         constraintIds,
+        ...derivedSources,
       });
       momentRanges.push({
         kind: "contradiction",
         moment,
         assertionIds,
         constraintIds,
+        ...derivedSources,
       });
       continue;
     }
@@ -175,6 +210,7 @@ export function propagateMomentRanges<Value>(
       range: intersection.range,
       assertionIds,
       constraintIds,
+      ...derivedSources,
     });
   }
 
@@ -250,6 +286,7 @@ function sourceEndpoint<Value>(
     endpoint,
     assertionIds: new Set([assertionId]),
     constraintIds: new Set(),
+    derivedMomentIds: new Set(),
   };
 }
 
@@ -300,6 +337,7 @@ function propagatedEndpoint<Value>(
     },
     assertionIds: source.assertionIds,
     constraintIds: new Set([...source.constraintIds, edge.constraintId]),
+    derivedMomentIds: source.derivedMomentIds,
   };
 }
 
@@ -362,6 +400,10 @@ function mergeEndpointCauses<Value>(
       ...current.constraintIds,
       ...candidate.constraintIds,
     ]),
+    derivedMomentIds: new Set([
+      ...current.derivedMomentIds,
+      ...candidate.derivedMomentIds,
+    ]),
   };
 }
 
@@ -375,7 +417,8 @@ function endpointStateEquals<Value>(
     compare(left.endpoint.value, right.endpoint.value) === 0 &&
     left.endpoint.inclusive === right.endpoint.inclusive &&
     setsEqual(left.assertionIds, right.assertionIds) &&
-    setsEqual(left.constraintIds, right.constraintIds)
+    setsEqual(left.constraintIds, right.constraintIds) &&
+    setsEqual(left.derivedMomentIds, right.derivedMomentIds)
   );
 }
 

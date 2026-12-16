@@ -46,11 +46,12 @@ Accepted for the portable exact-date calculation slice.
 
 The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
-per relationship. Portable combined analysis checks exact derived dates against
-ordering, but does not propagate calendar ranges through ordering constraints,
-apply calendar durations to non-singleton anchors, or resolve relative Moment
-bounds. The bounded Duration type, date-range evaluation, network resolution,
-and derived calendar-day values are not yet persisted or exposed in the
-workspace or archives. Moments still require exact dates in persistence.
-Unresolved Moments, persisted derived Duration entities, mixed precision, and
-cross-timeline relationships remain future work.
+per relationship. Portable combined analysis projects derived calendar ranges
+through ordering constraints, but does not yet feed projected ranges back into
+calendar resolution, apply Durations to non-singleton anchors, or fully resolve
+relative Moment bounds. The bounded
+Duration type, date-range evaluation, network resolution, and derived
+calendar-day values are not yet persisted or exposed in the workspace or
+archives. Moments still require exact dates in persistence. Unresolved Moments,
+persisted derived Duration entities, mixed precision, and cross-timeline
+relationships remain future work.

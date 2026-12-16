@@ -50,6 +50,7 @@ export { analyzeMomentModel } from "./model.js";
 export type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
 export { propagateMomentRanges } from "./rangePropagation.js";
 export type {
+  DerivedMomentRangeSeed,
   MomentRangeConflict,
   MomentRangePropagation,
   PropagatedMomentRange,

@@ -155,5 +155,15 @@ describe("analyzeCalendarMomentModel", () => {
     expect(resolvedEnd?.bounded?.range.upper?.value.toString()).toBe("2020-02-10");
     expect(resolvedEnd?.derived).toBeUndefined();
     expect(result.exactOrderChecks.kind).toBe("unresolved");
+    const conflict = analyzeCalendarMomentModel(
+      moments, new Map([[bounded.id, bounded]]), [calendarConstraint], [order("before")],
+    );
+    expect(conflict.status).toBe("contradiction");
+    const propagation = conflict.orderRangePropagation;
+    expect(propagation.kind).toBe("contradiction");
+    if (propagation.kind !== "contradiction") throw new Error("Expected conflict.");
+    const conflictAtEnd = propagation.conflicts.find((item) => item.moment.id === end.id);
+    expect(conflictAtEnd?.derivedFrom).toEqual([reference("end")]);
+    expect(conflictAtEnd?.constraintIds).toEqual([id("calendar"), id("order")]);
   });
 });

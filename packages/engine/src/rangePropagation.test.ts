@@ -270,4 +270,39 @@ describe("propagateMomentRanges", () => {
       ]),
     );
   });
+
+  it("propagates derived bounds and retains their separate provenance", () => {
+    const result = propagateMomentRanges(
+      momentMap(moment("a"), moment("b", [bounded("b-maximum", undefined, 4)])),
+      [constraint("a-before-b", "a", "atOrBefore", "b")],
+      compareNumbers,
+      new Map([[
+        parseEntityId("a"),
+        {
+          range: { lower: { value: 5, inclusive: true } },
+          constraintIds: [parseEntityId("duration-a")],
+        },
+      ]]),
+    );
+    expect(result.kind).toBe("contradiction");
+    if (result.kind !== "contradiction") throw new Error("Expected conflict.");
+    expect(result.conflicts).toContainEqual({
+      reason: "empty-propagated-range",
+      moment: reference("b"),
+      lower: { value: 5, inclusive: true },
+      upper: { value: 4, inclusive: true },
+      assertionIds: [parseEntityId("b-maximum")],
+      constraintIds: [parseEntityId("a-before-b"), parseEntityId("duration-a")],
+      derivedFrom: [reference("a")],
+    });
+    expect(() => propagateMomentRanges(
+      momentMap(moment("a")),
+      [],
+      compareNumbers,
+      new Map([[
+        parseEntityId("missing"),
+        { range: { lower: { value: 5, inclusive: true } }, constraintIds: [] },
+      ]]),
+    )).toThrow("Derived range references missing Moment missing.");
+  });
 });
