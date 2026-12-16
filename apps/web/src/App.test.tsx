@@ -198,6 +198,9 @@ describe("App", () => {
     expect(markup).toContain('aria-label="Select Earlier, 2024-02-01"');
     expect(markup).toContain('id="edit-moment-14-moment-earlier"');
     expect(markup).toContain('aria-label="Edit Moment Earlier"');
+    expect(markup).toContain("Selected Moment: Earlier");
+    expect(markup).toContain('aria-label="Edit selected Moment Earlier"');
+    expect(markup).toContain('href="#edit-moment-14-moment-earlier"');
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain("Moment relationships");
     expect(markup).toContain("Earlier is after Later");

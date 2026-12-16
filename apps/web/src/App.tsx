@@ -33,7 +33,7 @@ import { ConstraintMap } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
 import { authoredExactDate, momentDateLabel } from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
-import { relationshipTarget } from "./relationshipNavigation";
+import { EditRelationshipLink, relationshipTarget } from "./relationshipNavigation";
 import "./App.css";
 
 const momentRelations: readonly MomentRelation[] = [
@@ -713,6 +713,7 @@ export function MomentManager({
   const activeEntityId = momentByEntityId.has(selectedEntityId)
     ? selectedEntityId
     : (orderedMoments[0]?.entityId ?? "");
+  const activeMoment = momentByEntityId.get(activeEntityId);
   const selectedSubjectEntityId = momentByEntityId.has(subjectEntityId)
     ? subjectEntityId
     : activeEntityId;
@@ -870,6 +871,12 @@ export function MomentManager({
                   ? "Analysis is unresolved; calculated results are conditional."
                   : "Analysis is contradictory; calculated results are conditional."}
           </p>
+          {activeMoment === undefined ? null : (
+            <p>Selected Moment: {activeMoment.name}
+              <EditRelationshipLink target={relationshipTarget("moment", activeMoment._id)}
+                label={`Edit selected Moment ${activeMoment.name}`} />
+            </p>
+          )}
           {durationStatus === "CanLoadMore" || durationStatus === "LoadingMore" ? (
             <button type="button" className="secondary-button"
               disabled={durationStatus === "LoadingMore"}
