@@ -9,6 +9,7 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as durationSpecifications from "../durationSpecifications.js";
 import type * as durations from "../durations.js";
 import type * as momentConstraints from "../momentConstraints.js";
 import type * as momentSpecifications from "../momentSpecifications.js";
@@ -25,6 +26,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  durationSpecifications: typeof durationSpecifications;
   durations: typeof durations;
   momentConstraints: typeof momentConstraints;
   momentSpecifications: typeof momentSpecifications;
