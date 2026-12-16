@@ -6,6 +6,7 @@ import type {
   EntityId,
   MomentConstraint,
   MomentEntity,
+  UnresolvedCalendarDuration,
 } from "@temporize/core";
 import {
   rangeHasDate,
@@ -40,7 +41,7 @@ export interface CalendarMomentModelAnalysis {
  */
 export function analyzeCalendarMomentModel(
   moments: ReadonlyMap<EntityId, MomentEntity<Temporal.PlainDate>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
   calendarConstraints: readonly CalendarDurationConstraint[],
   momentConstraints: readonly MomentConstraint[],
 ): CalendarMomentModelAnalysis {

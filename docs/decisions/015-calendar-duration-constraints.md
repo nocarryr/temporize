@@ -8,9 +8,12 @@ Accepted for the portable exact-date calculation slice.
 
 - A defined calendar Duration is a named entity with a stable ID, an ordered
   authored expression, and authored provenance.
+- An explicitly unresolved calendar Duration retains its identity and authored
+  provenance but has no expression or bounds. Relationships that depend on
+  it remain unresolved until sufficient authored information is supplied.
 - An authored duration constraint references a start Moment, an end Moment,
-  and a defined Duration by typed IDs. It asserts that applying the expression
-  to the start produces the end.
+  and a Duration by typed IDs. A defined Duration asserts that applying its
+  expression or bounds to the start constrains the end.
 - A known date anchor yields a candidate end and its calculation steps. If an
   end date is asserted, compare it with the candidate and report consistency
   or contradiction; without an asserted end, the candidate is only a derived
@@ -78,8 +81,9 @@ Accepted for the portable exact-date calculation slice.
 
 ## Consequences
 
-The workspace persists and exposes defined and bounded Durations and their
-relationships; version-4 project archives preserve bounded Durations.
+The workspace persists and exposes exact, bounded, and unresolved Durations
+and their relationships; version-5 project archives preserve unresolved
+Durations.
 Duration diagnostics are currently
 per relationship. Portable combined analysis projects derived calendar ranges
 through ordering constraints, but does not yet feed projected ranges back into

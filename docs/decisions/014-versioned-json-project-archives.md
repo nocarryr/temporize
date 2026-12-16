@@ -2,15 +2,16 @@
 
 ## Status
 
-Version 4 is implemented in serialization and Convex import/export. Versions 1,
-2, and 3 remain accepted for backward compatibility. Convex exports version 4
-when bounded Durations are present, otherwise version 3 for newer Moment
-specifications or version 2 for legacy exact-only records.
+Version 5 is implemented in serialization and Convex import/export. Versions 1
+through 4 remain accepted for backward compatibility. Convex exports version 5
+when unresolved Durations are present, otherwise version 4 for bounded
+Durations, version 3 for newer Moment specifications, or version 2 for legacy
+exact-only records.
 
 ## Decisions
 
 - Use the `temporize-project` format discriminator and explicit versions `1`,
-  `2`, `3`, and `4`.
+  `2`, `3`, `4`, and `5`.
 - Versions 1 and 2 store exact date-only Moments with one authored
   specification each, and same-timeline order-only constraints.
 - Version 2 keeps the version-1 records unchanged and additionally requires
@@ -24,6 +25,8 @@ specifications or version 2 for legacy exact-only records.
   referenced Moment cannot be removed while another Moment depends on it.
 - Version 4 also preserves bounded calendar Durations with an authored minimum,
   maximum, or both, including each ordered expression and endpoint inclusivity.
+- Version 5 also preserves explicitly unresolved calendar Durations without
+  inventing an expression or replacing authored data with derived results.
 - Preserve domain entity, assertion, and constraint IDs plus authored
   provenance, including the optional authored source. Exclude Convex IDs,
   owner IDs, and persistence timestamps.
@@ -39,7 +42,7 @@ specifications or version 2 for legacy exact-only records.
 
 ## Consequences
 
-Versions 1, 2, and 3 remain backward-compatible import contracts. The workspace
+Versions 1 through 4 remain backward-compatible import contracts. The workspace
 can create unresolved Moments, edit existing assertions as literal or
 same-timeline reference bounds, and convert a single bounded assertion to
 exact or unresolved. Multiple assertions remain independently editable as

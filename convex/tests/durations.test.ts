@@ -17,6 +17,47 @@ afterEach(() => {
 });
 
 describe("calendar durations", () => {
+  it("creates, renames, and explicitly converts unresolved Durations", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const alice = await createAuthenticatedClient(t);
+    const bob = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Project" });
+    const timelineId = await alice.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const args = { projectId, timelineId, name: "Unknown" };
+    await expect(bob.mutation(api.durations.createUnresolved, args)).rejects.toThrow("Project not found.");
+    const durationId = await alice.mutation(api.durations.createUnresolved, args);
+    const original = await t.run(async (ctx) => ctx.db.get(durationId));
+    expect(original).toMatchObject({ name: "Unknown", unresolved: true, provenance: { kind: "authored" } });
+    expect(original?.components).toBeUndefined();
+    expect(original?.bounds).toBeUndefined();
+    const archive: unknown = JSON.parse(await alice.query(api.projects.exportArchive, { projectId }));
+    expect(archive).toMatchObject({
+      version: 5, timelines: [{ durations: [{ name: "Unknown", unresolved: true }] }],
+    });
+    await expect(bob.mutation(api.durations.updateUnresolved, {
+      ...args, durationId, name: "Stolen",
+    })).rejects.toThrow("Project not found.");
+    await alice.mutation(api.durations.updateUnresolved, { ...args, durationId, name: "Renamed" });
+    await expect(bob.mutation(api.durations.convert, {
+      projectId, timelineId, durationId, specification: { kind: "unresolved" },
+    })).rejects.toThrow("Project not found.");
+    await expect(alice.mutation(api.durations.convert, {
+      projectId, timelineId, durationId, specification: { kind: "unresolved" },
+    })).rejects.toThrow("already unresolved");
+    const exact = { kind: "exact" as const, components: [{ unit: "days" as const, value: 3 }] };
+    await alice.mutation(api.durations.convert, { projectId, timelineId, durationId, specification: exact });
+    let updated = await t.run(async (ctx) => ctx.db.get(durationId));
+    expect(updated).toMatchObject({ entityId: original!.entityId, name: "Renamed", components: exact.components });
+    expect(updated?.unresolved).toBeUndefined();
+    await alice.mutation(api.durations.convert, {
+      projectId, timelineId, durationId, specification: { kind: "unresolved" },
+    });
+    updated = await t.run(async (ctx) => ctx.db.get(durationId));
+    expect(updated).toMatchObject({ entityId: original!.entityId, name: "Renamed", unresolved: true });
+    expect(updated?.components).toBeUndefined();
+  });
+
   it("explicitly converts referenced Durations while preserving identity and provenance", async () => {
     const t = convexTest(schema, modules);
     registerCore(t);
@@ -141,7 +182,7 @@ describe("calendar durations", () => {
       },
     }));
     await expect(client.query(api.projects.exportArchive, { projectId }))
-      .rejects.toThrow("exactly one expression or bounds");
+      .rejects.toThrow("exactly one specification");
   });
 
   it("enforces ownership, valid components, references, and deletion safety", async () => {

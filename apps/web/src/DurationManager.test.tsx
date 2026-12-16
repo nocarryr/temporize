@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { DurationManager as DurationManagerWithPages } from "./DurationManager";
+import { projectTimeline } from "./timelineProjection";
 
 const queryState = vi.hoisted(() => ({
   pages: [] as { results: unknown[]; status: string }[],
@@ -554,6 +555,15 @@ describe("DurationManager", () => {
       tree = render();
       expect(button(tree, "Convert to exact using saved minimum").props.disabled).toBe(false);
     });
+    click(button(tree, "Convert Bounded to unresolved"));
+    expect(convert).toHaveBeenLastCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "bounded",
+      specification: { kind: "unresolved" },
+    });
+    await vi.waitFor(() => {
+      tree = render();
+      expect(button(tree, "Convert Bounded to unresolved").props.disabled).toBe(false);
+    });
     expect(text(tree)).toContain("endpoint inclusivity is discarded");
     queryState.hooks = [];
     tree = render();
@@ -649,5 +659,141 @@ describe("DurationManager", () => {
     const { date, ...undated } = moments[1]!;
     expect(date).toBe("2020-03-01");
     expect(render([moments[0]!, undated])).toContain("This relationship has a derived end range:");
+  });
+
+  it("creates and renames unresolved Durations and reports unresolved relationships", async () => {
+    const createUnresolved = vi.fn().mockResolvedValue(undefined);
+    const updateUnresolved = vi.fn().mockResolvedValue(undefined);
+    queryState.mutations = {
+      "durations:createUnresolved": createUnresolved,
+      "durations:updateUnresolved": updateUnresolved,
+    };
+    const unresolved = {
+      _id: "unknown", entityId: "unknown", name: "Unknown", unresolved: true,
+      provenance: { kind: "authored" },
+    };
+    queryState.manual = true;
+    const render = () => {
+      queryState.hookIndex = 0;
+      queryState.pages = [
+        { results: [unresolved], status: "Exhausted" },
+        { results: [{
+          constraintId: "edge", startEntityId: "start", endEntityId: "end",
+          durationEntityId: "unknown", provenance: { kind: "authored" },
+        }], status: "Exhausted" },
+      ];
+      return DurationManager({ project, timeline, moments, momentStatus: "Exhausted" });
+    };
+    let tree = render();
+    expect(text(tree)).toContain("This relationship is unresolved because the Duration is unresolved.");
+    change(control(tree, "Duration name"), "New unknown");
+    change(control(tree, "Duration type"), "unresolved");
+    tree = render();
+    expect(text(tree)).toContain("No calendar value is specified yet.");
+    submitContaining(tree, "Create Duration");
+    expect(createUnresolved).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, name: "New unknown",
+    });
+
+    await vi.waitFor(() => expect(button(render(), "Create Duration").props.disabled).toBe(false));
+    tree = render();
+    change(control(tree, "Duration name for Unknown"), "Renamed");
+    tree = render();
+    expect(control(tree, "Convert Unknown to").props.disabled).toBe(true);
+    submitContaining(tree, "Update Unknown");
+    expect(updateUnresolved).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "unknown", name: "Renamed",
+    });
+    await vi.waitFor(() => expect(control(render(), "Convert Unknown to").props.disabled).toBe(false));
+  });
+
+  it("projects unresolved duration relationships without inventing an anchor", () => {
+    const { date, assertionId, ...end } = moments[1]!;
+    expect(date).toBeDefined();
+    expect(assertionId).toBeDefined();
+    const duration: Doc<"durations"> = {
+      _id: "unknown" as Id<"durations">, _creationTime: 1, ownerId: project.ownerId,
+      projectId: project._id, timelineId: timeline._id, entityId: "unknown",
+      name: "Unknown", unresolved: true, provenance: { kind: "authored" }, createdAt: 1, updatedAt: 1,
+    };
+    const edge: Doc<"durationConstraints"> = {
+      _id: "edge" as Id<"durationConstraints">, _creationTime: 1, ownerId: project.ownerId,
+      projectId: project._id, timelineId: timeline._id, constraintId: "edge",
+      startEntityId: "start", endEntityId: "end", durationEntityId: "unknown",
+      provenance: { kind: "authored" }, createdAt: 1, updatedAt: 1,
+    };
+    const result = projectTimeline([
+      moments[0]!,
+      { ...end, specifications: [{ kind: "unresolved", id: "end-spec", provenance: { kind: "authored" } }] },
+    ], [], [duration], [edge]);
+    expect(result.status).toBe("unresolved");
+    expect(result.labels.has("end")).toBe(false);
+  });
+
+  it("converts unresolved Durations only using entered values and keeps drafts on errors", async () => {
+    const convert = vi.fn().mockRejectedValueOnce(new Error("Cannot convert")).mockResolvedValue(undefined);
+    queryState.mutations = { "durations:convert": convert };
+    queryState.manual = true;
+    const render = () => {
+      queryState.hookIndex = 0;
+      queryState.pages = [
+        { results: [
+          { _id: "unknown", entityId: "unknown", name: "Unknown", unresolved: true, provenance: { kind: "authored" } },
+          { _id: "exact", entityId: "exact", name: "Exact", components: [{ unit: "days", value: 3 }], provenance: { kind: "authored" } },
+        ], status: "Exhausted" },
+        { results: [], status: "Exhausted" },
+      ];
+      return DurationManager({ project, timeline, moments, momentStatus: "Exhausted" });
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let tree = render();
+    change(control(tree, "Convert Unknown to"), "exact");
+    tree = render();
+    expect(control(tree, "Conversion component 1 value for Unknown").props.value).toBe("");
+    submitContaining(tree, "Convert unresolved Unknown");
+    await vi.waitFor(() => expect(text(render())).toContain("Enter safe integer values for all components."));
+    expect(convert).not.toHaveBeenCalled();
+    tree = render();
+    change(control(tree, "Conversion component 1 value for Unknown"), 7);
+    tree = render();
+    change(control(tree, "Conversion component 1 unit for Unknown"), "weeks");
+    tree = render();
+    submitContaining(tree, "Convert unresolved Unknown");
+    expect(button(render(), "Convert unresolved Unknown").props.disabled).toBe(true);
+    await vi.waitFor(() => expect(text(render())).toContain("Cannot convert"));
+    expect(control(render(), "Conversion component 1 value for Unknown").props.value).toBe(7);
+    submitContaining(render(), "Convert unresolved Unknown");
+    expect(convert).toHaveBeenLastCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "unknown",
+      specification: { kind: "exact", components: [{ unit: "weeks", value: 7 }] },
+    });
+    await vi.waitFor(() => expect(control(render(), "Convert Unknown to").props.value).toBe(""));
+    tree = render();
+    change(control(tree, "Convert Unknown to"), "bounded");
+    tree = render();
+    change(control(tree, "Minimum bound for conversion of Unknown"), true);
+    tree = render();
+    expect(control(tree, "Minimum component 1 value for conversion of Unknown").props.value).toBe("");
+    change(control(tree, "Minimum component 1 value for conversion of Unknown"), 5);
+    tree = render();
+    submitContaining(tree, "Convert unresolved Unknown");
+    expect(convert).toHaveBeenLastCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "unknown",
+      specification: { kind: "bounded", bounds: {
+        minimum: { expression: { components: [{ unit: "days", value: 5 }] }, inclusive: true },
+      } },
+    });
+    await vi.waitFor(() => expect(control(render(), "Convert Unknown to").props.value).toBe(""));
+    tree = render();
+    change(control(tree, "Duration name for Exact"), "Draft");
+    expect(button(render(), "Convert Exact to unresolved").props.disabled).toBe(true);
+    queryState.hooks = [];
+    click(button(render(), "Convert Exact to unresolved"));
+    expect(convert).toHaveBeenLastCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "exact",
+      specification: { kind: "unresolved" },
+    });
+    await vi.waitFor(() => expect(button(render(), "Convert Exact to unresolved").props.disabled).toBe(false));
+    log.mockRestore();
   });
 });

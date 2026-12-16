@@ -10,6 +10,7 @@ export type {
   CalendarDurationExpression,
   CalendarDurationUnit,
   DefinedCalendarDuration,
+  UnresolvedCalendarDuration,
 } from "./calendarDurations.js";
 export { createEntityId, parseEntityId } from "./identity.js";
 export type {

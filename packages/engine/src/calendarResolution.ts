@@ -6,6 +6,7 @@ import type {
   DerivedProvenance,
   EntityId,
   MomentEntity,
+  UnresolvedCalendarDuration,
 } from "@temporize/core";
 import {
   evaluateBoundedCalendarDurationConstraint,
@@ -31,6 +32,7 @@ export interface CalendarResolutionIssue {
     | "no-inverse-date"
     | "missing-moment"
     | "missing-duration"
+    | "unresolved-duration"
     | "missing-anchor"
     | "blocked-dependency"
     | "relative-bound"
@@ -80,10 +82,12 @@ interface Candidate {
 const compareIds = (left: EntityId, right: EntityId): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-/** Resolves forward relationships and conservative day/week inverse seeds. */
+/** Resolves forward relationships and conservative day/week inverse seeds.
+ * Unresolved durations block derivation while retaining structural dependencies.
+ */
 export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
   constraints: readonly CalendarDurationConstraint[],
 ): CalendarResolution {
   for (const [id, moment] of moments) {
@@ -134,7 +138,11 @@ export function resolveCalendarDurations(
     }
     if (!moments.has(edge.start.id)) unresolved.push({ reason: "missing-moment", momentId: edge.start.id, constraintId: edge.id });
     if (!moments.has(edge.end.id)) unresolved.push({ reason: "missing-moment", momentId: edge.end.id, constraintId: edge.id });
-    if (!durations.has(edge.duration.id)) unresolved.push({ reason: "missing-duration", constraintId: edge.id });
+    const duration = durations.get(edge.duration.id);
+    if (duration === undefined) unresolved.push({ reason: "missing-duration", constraintId: edge.id });
+    else if ("unresolved" in duration) {
+      unresolved.push({ reason: "unresolved-duration", constraintId: edge.id });
+    }
   }
 
   const cycles = analyzeCalculationDependencies(edges
@@ -167,7 +175,8 @@ export function resolveCalendarDurations(
     const start = states.get(edge.start.id);
     const end = states.get(edge.end.id);
     const duration = durations.get(edge.duration.id);
-    if (start?.asserted === undefined || end?.asserted === undefined || duration === undefined) continue;
+    if (start?.asserted === undefined || end?.asserted === undefined ||
+        duration === undefined || "unresolved" in duration) continue;
     try {
       const evaluation = "bounds" in duration
         ? evaluateBoundedCalendarDurationConstraint(edge, duration, start.asserted, end.asserted)
@@ -221,7 +230,7 @@ export function resolveCalendarDurations(
       const duration = durations.get(edge.duration.id);
       if (target === undefined || blocked.has(target.id) ||
           (incoming.get(target.id)?.length ?? 0) !== 1 ||
-          duration === undefined || "bounds" in duration ||
+          duration === undefined || "bounds" in duration || "unresolved" in duration ||
           duration.expression.components.some((component) =>
             component.unit !== "days" && component.unit !== "weeks")) break;
       chain.push(edge);
@@ -238,8 +247,8 @@ export function resolveCalendarDurations(
     let complete = true;
     for (const edge of [...chain].reverse()) {
       const duration = durations.get(edge.duration.id);
-      if (duration === undefined || "bounds" in duration) {
-        throw new Error("Inverse chain Duration is missing or bounded.");
+      if (duration === undefined || "bounds" in duration || "unresolved" in duration) {
+        throw new Error("Inverse chain Duration is missing, bounded, or unresolved.");
       }
       try {
         const inverseRange = evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
@@ -304,7 +313,7 @@ export function resolveCalendarDurations(
       target?.range?.lower === undefined || target.range.upper === undefined ||
       target.incompatible || target.relative ||
       invalidAssertions.has(edge.end.id) ||
-      duration === undefined || "bounds" in duration
+      duration === undefined || "bounds" in duration || "unresolved" in duration
     ) {
       continue;
     }
@@ -376,6 +385,10 @@ export function resolveCalendarDurations(
       const anchor = values.get(edge.start.id) ??
         (anchorRange === undefined ? undefined : singleDateInRange(anchorRange));
       const duration = durations.get(edge.duration.id);
+      if (duration !== undefined && "unresolved" in duration) {
+        incomplete = true;
+        continue;
+      }
       if ((anchor === undefined && (anchorRange?.lower === undefined || anchorRange.upper === undefined)) ||
           duration === undefined) {
         incomplete = true;

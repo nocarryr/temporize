@@ -5,6 +5,7 @@ import {
   type CalendarDurationBound,
   type CalendarDurationBounds,
   type DefinedCalendarDuration,
+  type UnresolvedCalendarDuration,
   parseEntityId,
   type MomentConstraint,
   type MomentEntity,
@@ -15,6 +16,7 @@ import {
   stringifyProjectArchive,
   type PortableTimelineV2,
   type PortableTimelineV4,
+  type PortableTimelineV5,
 } from "@temporize/serialization";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
@@ -28,6 +30,10 @@ import {
 import { authoredMomentSpecifications } from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
+
+function isResolvedTimeline(timeline: PortableTimelineV5): timeline is PortableTimelineV4 {
+  return timeline.durations.every((duration) => !("unresolved" in duration));
+}
 
 function isDefinedTimeline(timeline: PortableTimelineV4): timeline is PortableTimelineV2 {
   return timeline.durations.every((duration) => "expression" in duration);
@@ -189,7 +195,7 @@ export const exportArchive = query({
     const momentConstraintsByTimeline = groupByTimeline(momentConstraints);
     const durationsByTimeline = groupByTimeline(durations);
     const durationConstraintsByTimeline = groupByTimeline(durationConstraints);
-    const portableTimelines: PortableTimelineV4[] = timelines.map((timeline) => {
+    const portableTimelines: PortableTimelineV5[] = timelines.map((timeline) => {
       const timelineMoments = momentsByTimeline.get(timeline._id) ?? [];
       const timelineMomentConstraints =
         momentConstraintsByTimeline.get(timeline._id) ?? [];
@@ -222,9 +228,10 @@ export const exportArchive = query({
             provenance: constraint.provenance,
           }),
         ),
-        durations: timelineDurations.map((duration): DefinedCalendarDuration | BoundedCalendarDuration => {
-          if ((duration.components === undefined) === (duration.bounds === undefined)) {
-            throw new Error("Duration must have exactly one expression or bounds.");
+        durations: timelineDurations.map((duration): DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration => {
+          if (Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
+              Number(duration.unresolved === true) !== 1) {
+            throw new Error("Duration must have exactly one specification.");
           }
           const base = {
             id: parseEntityId(duration.entityId),
@@ -232,6 +239,7 @@ export const exportArchive = query({
             name: duration.name,
             provenance: duration.provenance,
           };
+          if (duration.unresolved === true) return { ...base, unresolved: true };
           if (duration.bounds !== undefined) return { ...base, bounds: duration.bounds };
           if (duration.components === undefined) throw new Error("Duration expression is missing.");
           return { ...base, expression: { components: duration.components } };
@@ -257,6 +265,11 @@ export const exportArchive = query({
       };
     });
 
+    if (!portableTimelines.every(isResolvedTimeline)) {
+      return stringifyProjectArchive({
+        format: "temporize-project", version: 5, name: project.name, timelines: portableTimelines,
+      });
+    }
     if (!portableTimelines.every(isDefinedTimeline)) {
       return stringifyProjectArchive({
         format: "temporize-project", version: 4, name: project.name, timelines: portableTimelines,
@@ -377,9 +390,11 @@ export const importArchive = mutation({
             timelineId,
             entityId: duration.id,
             name: duration.name,
-            ...("bounds" in duration
-              ? { bounds: copyDurationBounds(duration.bounds) }
-              : { components: [...duration.expression.components] }),
+            ...("unresolved" in duration
+              ? { unresolved: true as const }
+              : "bounds" in duration
+                ? { bounds: copyDurationBounds(duration.bounds) }
+                : { components: [...duration.expression.components] }),
             provenance: duration.provenance,
             createdAt: now,
             updatedAt: now,

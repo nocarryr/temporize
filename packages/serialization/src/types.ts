@@ -2,6 +2,7 @@ import type {
   CalendarDurationConstraint,
   BoundedCalendarDuration,
   DefinedCalendarDuration,
+  UnresolvedCalendarDuration,
   MomentConstraint,
   MomentEntity,
 } from "@temporize/core";
@@ -23,6 +24,15 @@ export interface PortableTimelineV4 extends PortableTimeline {
   readonly durations: readonly (
     | DefinedCalendarDuration
     | BoundedCalendarDuration
+  )[];
+  readonly durationConstraints: readonly CalendarDurationConstraint[];
+}
+
+export interface PortableTimelineV5 extends PortableTimeline {
+  readonly durations: readonly (
+    | DefinedCalendarDuration
+    | BoundedCalendarDuration
+    | UnresolvedCalendarDuration
   )[];
   readonly durationConstraints: readonly CalendarDurationConstraint[];
 }
@@ -57,8 +67,17 @@ export interface PortableProjectV4 {
   readonly timelines: readonly PortableTimelineV4[];
 }
 
+/** Version 5 adds explicitly unresolved calendar durations while retaining the v4 archive shape. */
+export interface PortableProjectV5 {
+  readonly format: "temporize-project";
+  readonly version: 5;
+  readonly name: string;
+  readonly timelines: readonly PortableTimelineV5[];
+}
+
 export type PortableProjectArchive =
   | PortableProject
   | PortableProjectV2
   | PortableProjectV3
-  | PortableProjectV4;
+  | PortableProjectV4
+  | PortableProjectV5;

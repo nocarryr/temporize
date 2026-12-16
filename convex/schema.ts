@@ -63,6 +63,7 @@ export default defineSchema({
     name: v.string(),
     components: v.optional(v.array(durationComponent)),
     bounds: v.optional(durationBounds),
+    unresolved: v.optional(v.literal(true)),
     provenance: v.object({
       kind: v.literal("authored"),
       source: v.optional(v.string()),

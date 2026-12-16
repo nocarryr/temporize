@@ -37,6 +37,12 @@ export interface BoundedCalendarDuration extends NamedEntity<"duration"> {
   readonly provenance: AuthoredProvenance;
 }
 
+/** An authored duration whose calendar expression or bounds are not yet known. */
+export interface UnresolvedCalendarDuration extends NamedEntity<"duration"> {
+  readonly unresolved: true;
+  readonly provenance: AuthoredProvenance;
+}
+
 export interface CalendarDurationConstraint {
   readonly id: EntityId;
   readonly start: EntityReference<"moment">;

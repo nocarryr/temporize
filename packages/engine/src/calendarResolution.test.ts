@@ -6,6 +6,7 @@ import {
   type DefinedCalendarDuration,
   type MomentEntity,
   type TemporalSpecification,
+  type UnresolvedCalendarDuration,
 } from "@temporize/core";
 import { describe, expect, it } from "vitest";
 import { resolveCalendarDurations } from "./calendarResolution.js";
@@ -47,13 +48,96 @@ const byId = <T extends { readonly id: ReturnType<typeof id> }>(items: readonly 
   new Map(items.map((item) => [item.id, item]));
 const resolve = (
   moments: readonly MomentEntity<Temporal.PlainDate>[],
-  durations: readonly (DefinedCalendarDuration | BoundedCalendarDuration)[],
+  durations: readonly (DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration)[],
   constraints: readonly CalendarDurationConstraint[],
 ) => resolveCalendarDurations(byId(moments), byId(durations), constraints);
 const resultFor = (result: ReturnType<typeof resolve>, name: string) =>
   result.moments.find((entry) => entry.moment.id === id(name))!;
 
 describe("resolveCalendarDurations", () => {
+  const unknown: UnresolvedCalendarDuration = {
+    id: id("unknown"), kind: "duration", name: "Unknown",
+    unresolved: true, provenance: authored,
+  };
+
+  it("does not derive dates in either direction from an unresolved duration", () => {
+    const ab = edge("ab", "a", "b", "unknown");
+    const start = moment("a", [exact("2020-01-01")]);
+    const end = moment("b", [exact("2020-01-02")]);
+    for (const pair of [[start, moment("b")], [moment("a"), end], [start, end], [moment("a"), moment("b")]]) {
+      const result = resolve(pair, [unknown], [ab]);
+      expect(result.status).toBe("unresolved");
+      expect(result.unresolved).toContainEqual({ reason: "unresolved-duration", constraintId: ab.id });
+      expect(result.moments.every((entry) => entry.derived === undefined && entry.bounded === undefined)).toBe(true);
+      expect(resultFor(result, "a").moment).toBe(pair[0]);
+      expect(resultFor(result, "b").moment).toBe(pair[1]);
+    }
+    expect(unknown).toEqual({
+      id: id("unknown"), kind: "duration", name: "Unknown",
+      unresolved: true, provenance: authored,
+    });
+  });
+
+  it("does not use a partial network result as an anchor", () => {
+    const result = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b"), moment("c")],
+      [unknown, duration("one", 1)],
+      [edge("unknown-edge", "a", "b", "unknown"), edge("known-edge", "a", "b", "one"),
+        edge("downstream", "b", "c", "one")],
+    );
+    expect(result.status).toBe("unresolved");
+    expect(result.unresolved).toEqual(expect.arrayContaining([
+      { reason: "unresolved-duration", constraintId: id("unknown-edge") },
+      { reason: "blocked-dependency", constraintId: id("downstream") },
+    ]));
+    expect(resultFor(result, "b").derived).toBeUndefined();
+    expect(resultFor(result, "b").bounded).toBeUndefined();
+    expect(resultFor(result, "c").derived).toBeUndefined();
+  });
+
+  it("blocks dependent derivations while checking independent incoming contradictions", () => {
+    const result = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b", [exact("2020-01-03")]),
+        moment("c"), moment("d")],
+      [unknown, duration("one", 1)],
+      [edge("unknown-edge", "a", "c", "unknown"), edge("ac", "a", "c", "one"),
+        edge("bc", "b", "c", "one"), edge("cd", "c", "d", "one")],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.unresolved).toContainEqual({ reason: "unresolved-duration", constraintId: id("unknown-edge") });
+    expect(result.contradictions).toContainEqual({ reason: "conflicting-candidates", momentId: id("c") });
+    expect(resultFor(result, "c").derived).toBeUndefined();
+    expect(resultFor(result, "d").derived).toBeUndefined();
+  });
+
+  it("retains unresolved duration, missing references and cycle diagnostics together", () => {
+    const result = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b", [exact("2020-01-04")])],
+      [unknown, duration("one", 1)],
+      [edge("ab", "a", "b", "unknown"), edge("ba", "b", "a", "one"),
+        edge("missing", "absent", "a", "unknown")],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.cycles.kind).toBe("cyclic");
+    expect(result.unresolved).toEqual(expect.arrayContaining([
+      { reason: "unresolved-duration", constraintId: id("ab") },
+      { reason: "unresolved-duration", constraintId: id("missing") },
+      { reason: "missing-moment", momentId: id("absent"), constraintId: id("missing") },
+      { reason: "blocked-dependency", momentId: id("a") },
+    ]));
+    expect(result.contradictions).toContainEqual({
+      reason: "asserted-date-mismatch", momentId: id("a"), constraintId: id("ba"),
+    });
+    const cycle = resolve(
+      [moment("a"), moment("b")], [unknown, duration("one", 1)],
+      [edge("ab", "a", "b", "unknown"), edge("ba", "b", "a", "one")],
+    );
+    expect(cycle.status).toBe("unresolved");
+    expect(cycle.cycles.kind).toBe("cyclic");
+    expect(cycle.unresolved).toContainEqual({ reason: "unresolved-duration", constraintId: id("ab") });
+    expect(cycle.moments.every((entry) => entry.derived === undefined)).toBe(true);
+  });
+
   it("resolves unordered forward chains without rewriting authored specifications", () => {
     const a = moment("a", [exact("2020-01-31")]);
     const b = moment("b");

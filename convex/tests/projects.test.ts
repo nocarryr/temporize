@@ -17,6 +17,59 @@ afterEach(() => {
 });
 
 describe("projects", () => {
+  it("round-trips an unresolved Duration and its relationship in a v5 archive", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const provenance = { kind: "authored", source: "notes" };
+    const archive = {
+      format: "temporize-project", version: 5, name: "Unresolved",
+      timelines: [{
+        name: "Timeline",
+        moments: [{
+          kind: "moment", id: "anchor", name: "Anchor",
+          specifications: [{ kind: "exact", id: "date", value: "2024-01-01", provenance }],
+        }, {
+          kind: "moment", id: "end", name: "End",
+          specifications: [{ kind: "unresolved", id: "unknown", provenance }],
+        }],
+        constraints: [],
+        durations: [{ kind: "duration", id: "delay", name: "Delay", unresolved: true, provenance }],
+        durationConstraints: [{
+          id: "edge", start: { kind: "moment", id: "anchor" },
+          end: { kind: "moment", id: "end" },
+          duration: { kind: "duration", id: "delay" }, provenance,
+        }],
+      }],
+    };
+    const projectId = await alice.mutation(api.projects.importArchive, { json: JSON.stringify(archive) });
+    expect(JSON.parse(await alice.query(api.projects.exportArchive, { projectId }))).toEqual(archive);
+    const timeline = (await alice.query(api.timelines.list, {
+      projectId, paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    const duration = (await alice.query(api.durations.list, {
+      projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    await expect(alice.mutation(api.durations.remove, {
+      projectId, timelineId: timeline._id, durationId: duration._id,
+    })).rejects.toThrow("referenced by a constraint");
+    await alice.mutation(api.durations.convert, {
+      projectId, timelineId: timeline._id, durationId: duration._id,
+      specification: { kind: "exact", components: [{ unit: "days", value: 2 }] },
+    });
+    const converted: unknown = JSON.parse(await alice.query(api.projects.exportArchive, { projectId }));
+    expect(converted).toMatchObject({
+      version: 3, timelines: [{
+        durations: [{ id: "delay", expression: { components: [{ unit: "days", value: 2 }] }, provenance }],
+        durationConstraints: archive.timelines[0]!.durationConstraints,
+      }],
+    });
+    await alice.mutation(api.durations.convert, {
+      projectId, timelineId: timeline._id, durationId: duration._id,
+      specification: { kind: "unresolved" },
+    });
+    expect(JSON.parse(await alice.query(api.projects.exportArchive, { projectId }))).toEqual(archive);
+  });
+
   it("round-trips bounded Durations and Moment references in v4 archives", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

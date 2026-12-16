@@ -6,7 +6,7 @@ import {
 } from "@temporize/core";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   mutation,
   query,
@@ -30,6 +30,7 @@ const durationValidator = v.object({
   name: v.string(),
   components: v.optional(v.array(componentValidator)),
   bounds: v.optional(durationBounds),
+  unresolved: v.optional(v.literal(true)),
   provenance: provenanceValidator,
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -93,6 +94,13 @@ function validateComponents(components: readonly CalendarDurationComponent[]) {
 function validateBounds(bounds: Infer<typeof durationBounds>) {
   for (const bound of [bounds.minimum, bounds.maximum]) {
     if (bound !== undefined) validateComponents(bound.expression.components);
+  }
+}
+
+function validateStoredDuration(duration: Doc<"durations">) {
+  if (Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
+      Number(duration.unresolved === true) !== 1) {
+    throw new Error("Duration must have exactly one specification.");
   }
 }
 
@@ -193,7 +201,9 @@ export const update = mutation({
   handler: async (ctx, { projectId, timelineId, durationId, name, components }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
     const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    validateStoredDuration(duration);
     if (duration.bounds !== undefined) throw new Error("Use the bounded Duration editor.");
+    if (duration.components === undefined) throw new Error("Duration is not exact.");
     validateComponents(components);
     await ctx.db.patch(durationId, {
       name: validateDurationName(name),
@@ -224,6 +234,42 @@ export const createBounded = mutation({
   },
 });
 
+export const createUnresolved = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    name: v.string(),
+  },
+  returns: v.id("durations"),
+  handler: async (ctx, { projectId, timelineId, name }) => {
+    const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    const now = Date.now();
+    return await ctx.db.insert("durations", {
+      ownerId, projectId, timelineId, entityId: createEntityId(),
+      name: validateDurationName(name), unresolved: true,
+      provenance: { kind: "authored" }, createdAt: now, updatedAt: now,
+    });
+  },
+});
+
+export const updateUnresolved = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    durationId: v.id("durations"),
+    name: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, timelineId, durationId, name }) => {
+    const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    validateStoredDuration(duration);
+    if (duration.unresolved !== true) throw new Error("Duration is not unresolved.");
+    await ctx.db.patch(durationId, { name: validateDurationName(name), updatedAt: Date.now() });
+    return null;
+  },
+});
+
 export const updateBounded = mutation({
   args: {
     projectId: v.id("projects"),
@@ -236,6 +282,7 @@ export const updateBounded = mutation({
   handler: async (ctx, { projectId, timelineId, durationId, name, bounds }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
     const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    validateStoredDuration(duration);
     if (duration.bounds === undefined) throw new Error("Duration is not bounded.");
     validateBounds(bounds);
     await ctx.db.patch(durationId, {
@@ -253,26 +300,30 @@ export const convert = mutation({
     specification: v.union(
       v.object({ kind: v.literal("exact"), components: v.array(componentValidator) }),
       v.object({ kind: v.literal("bounded"), bounds: durationBounds }),
+      v.object({ kind: v.literal("unresolved") }),
     ),
   },
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, durationId, specification }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
     const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
-    if ((duration.components === undefined) === (duration.bounds === undefined)) {
-      throw new Error("Duration must have exactly one expression or bounds.");
-    }
+    validateStoredDuration(duration);
     if (specification.kind === "exact") {
       if (duration.components !== undefined) throw new Error("Duration is already exact.");
       validateComponents(specification.components);
       await ctx.db.patch(durationId, {
-        components: specification.components, bounds: undefined, updatedAt: Date.now(),
+        components: specification.components, bounds: undefined, unresolved: undefined, updatedAt: Date.now(),
       });
-    } else {
+    } else if (specification.kind === "bounded") {
       if (duration.bounds !== undefined) throw new Error("Duration is already bounded.");
       validateBounds(specification.bounds);
       await ctx.db.patch(durationId, {
-        components: undefined, bounds: specification.bounds, updatedAt: Date.now(),
+        components: undefined, bounds: specification.bounds, unresolved: undefined, updatedAt: Date.now(),
+      });
+    } else {
+      if (duration.unresolved === true) throw new Error("Duration is already unresolved.");
+      await ctx.db.patch(durationId, {
+        components: undefined, bounds: undefined, unresolved: true, updatedAt: Date.now(),
       });
     }
     return null;

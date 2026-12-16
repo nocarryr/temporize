@@ -6,6 +6,7 @@ import {
   type DefinedCalendarDuration,
   type MomentConstraint,
   type MomentEntity,
+  type UnresolvedCalendarDuration,
 } from "@temporize/core";
 import { describe, expect, it } from "vitest";
 import { analyzeCalendarMomentModel } from "./index.js";
@@ -53,6 +54,34 @@ const moments = new Map([[start.id, start], [end.id, end]]);
 const durations = new Map([[duration.id, duration]]);
 
 describe("analyzeCalendarMomentModel", () => {
+  it("reports unresolved durations without hiding independent order contradictions", () => {
+    const unknown: UnresolvedCalendarDuration = {
+      kind: "duration", id: duration.id, name: "Unknown", unresolved: true, provenance: authored,
+    };
+    const exactEnd: MomentEntity<Temporal.PlainDate> = {
+      ...end,
+      specifications: [{
+        kind: "exact", id: id("end-date"),
+        value: Temporal.PlainDate.from("2020-02-01"), provenance: authored,
+      }],
+    };
+    const analyze = (endMoment: MomentEntity<Temporal.PlainDate>, relation: MomentConstraint["relation"]) =>
+      analyzeCalendarMomentModel(
+        new Map([[start.id, start], [endMoment.id, endMoment]]),
+        new Map([[unknown.id, unknown]]), [calendarConstraint], [order(relation)],
+      );
+    const unresolved = analyze(end, "after");
+    expect(unresolved.status).toBe("unresolved");
+    expect(unresolved.calendar.unresolved).toContainEqual({
+      reason: "unresolved-duration", constraintId: calendarConstraint.id,
+    });
+    expect(unresolved.calendar.moments.find((entry) => entry.moment.id === end.id)?.derived).toBeUndefined();
+    const contradiction = analyze(exactEnd, "before");
+    expect(contradiction.status).toBe("contradiction");
+    expect(contradiction.calendar.status).toBe("unresolved");
+    expect(contradiction.exactOrderChecks.kind).toBe("contradiction");
+  });
+
   it("checks ordering against a derived date without rewriting the Moment", () => {
     const result = analyzeCalendarMomentModel(
       moments, durations, [calendarConstraint], [order("after")],

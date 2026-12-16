@@ -8,6 +8,7 @@ import {
   type MomentConstraint,
   type MomentEntity,
   type TemporalSpecification,
+  type UnresolvedCalendarDuration,
 } from "@temporize/core";
 import {
   analyzeCalendarMomentModel,
@@ -67,13 +68,15 @@ export function projectTimeline(
       specifications: authoredMomentSpecifications(moment).map(calendarSpecification),
     }];
   }));
-  const durationMap = new Map<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>(
+  const durationMap = new Map<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>(
     durations.map((duration) => {
       const id = parseEntityId(duration.entityId);
       const base = { id, kind: "duration" as const, name: duration.name, provenance: duration.provenance };
-      if ((duration.components === undefined) === (duration.bounds === undefined)) {
-        throw new Error("Duration must have exactly one expression or bounds.");
+      if (Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
+          Number(duration.unresolved === true) !== 1) {
+        throw new Error("Duration must have exactly one expression, bounds, or unresolved specification.");
       }
+      if (duration.unresolved === true) return [id, { ...base, unresolved: true }];
       if (duration.bounds !== undefined) return [id, { ...base, bounds: duration.bounds }];
       if (duration.components === undefined) throw new Error("Duration expression is missing.");
       return [id, { ...base, expression: { components: duration.components } }];

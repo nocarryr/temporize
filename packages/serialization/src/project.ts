@@ -5,6 +5,7 @@ import {
   type CalendarDurationConstraint,
   type CalendarDurationUnit,
   type DefinedCalendarDuration,
+  type UnresolvedCalendarDuration,
   parseEntityId,
   type AuthoredProvenance,
   type BoundEndpoint,
@@ -43,14 +44,18 @@ const CALENDAR_DURATION_UNITS = new Set<CalendarDurationUnit>([
 ]);
 
 type JsonObject = Record<string, unknown>;
-type ModernVersion = 2 | 3 | 4;
-type DurationParser<T extends DefinedCalendarDuration | BoundedCalendarDuration> = (
+type ModernVersion = 2 | 3 | 4 | 5;
+type ArchiveDuration =
+  | DefinedCalendarDuration
+  | BoundedCalendarDuration
+  | UnresolvedCalendarDuration;
+type DurationParser<T extends ArchiveDuration> = (
   value: unknown,
   path: string,
   domainIds: Set<string>,
   durationIds: Set<string>,
 ) => T;
-type TimelineWithDurations<T extends DefinedCalendarDuration | BoundedCalendarDuration> =
+type TimelineWithDurations<T extends ArchiveDuration> =
   PortableTimeline & {
     readonly durations: readonly T[];
     readonly durationConstraints: readonly CalendarDurationConstraint[];
@@ -110,17 +115,21 @@ function parseArchive(value: unknown): PortableProjectArchive {
     object.version !== 1 &&
     object.version !== 2 &&
     object.version !== 3 &&
-    object.version !== 4
+    object.version !== 4 &&
+    object.version !== 5
   ) {
     fail(
       "$.version",
-      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3 or 4`,
+      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3, 4 or 5`,
     );
   }
 
   if (object.version === 1) return parseArchiveV1(object);
   if (object.version === 4) {
     return parseModernArchive(object, 4, parseDurationV4);
+  }
+  if (object.version === 5) {
+    return parseModernArchive(object, 5, parseDurationV5);
   }
   return parseModernArchive(object, object.version, parseDuration);
 }
@@ -153,7 +162,7 @@ function parseArchiveV1(object: JsonObject): PortableProject {
 
 function parseModernArchive<
   V extends ModernVersion,
-  D extends DefinedCalendarDuration | BoundedCalendarDuration,
+  D extends ArchiveDuration,
 >(
   object: JsonObject,
   version: V,
@@ -239,7 +248,7 @@ function parseTimeline(
 }
 
 function parseModernTimeline<
-  D extends DefinedCalendarDuration | BoundedCalendarDuration,
+  D extends ArchiveDuration,
 >(
   value: unknown,
   path: string,
@@ -599,6 +608,40 @@ function parseDurationV4(
     bounds: parsedBounds,
     provenance,
   };
+}
+
+function parseDurationV5(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  durationIds: Set<string>,
+): ArchiveDuration {
+  const object = expectObject(value, path);
+  if (object.kind !== "duration") {
+    fail(`${path}.kind`, 'expected "duration"');
+  }
+  if (Object.hasOwn(object, "unresolved")) {
+    expectKeys(object, path, [
+      "id",
+      "kind",
+      "name",
+      "unresolved",
+      "provenance",
+    ]);
+    if (object.unresolved !== true) {
+      fail(`${path}.unresolved`, "must be true");
+    }
+    const id = expectUniqueId(object.id, `${path}.id`, domainIds);
+    durationIds.add(id);
+    return {
+      id,
+      kind: "duration",
+      name: expectName(object.name, `${path}.name`),
+      unresolved: true,
+      provenance: parseProvenance(object.provenance, `${path}.provenance`),
+    };
+  }
+  return parseDurationV4(value, path, domainIds, durationIds);
 }
 
 function parseDurationBound(

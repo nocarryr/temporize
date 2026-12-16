@@ -10,6 +10,7 @@ import type {
   PortableProjectV2,
   PortableProjectV3,
   PortableProjectV4,
+  PortableProjectV5,
 } from "./types.js";
 
 function validProject(): PortableProject {
@@ -219,6 +220,36 @@ function validProjectV4(): PortableProjectV4 {
   };
 }
 
+function validProjectV5(): PortableProjectV5 {
+  const project = validProjectV4();
+  const timeline = project.timelines[0]!;
+  const unresolvedDuration = {
+    id: parseEntityId("duration-unresolved"),
+    kind: "duration" as const,
+    name: "Unresolved window",
+    unresolved: true as const,
+    provenance: { kind: "authored" as const, source: "legacy import" },
+  };
+  return {
+    ...project,
+    version: 5,
+    timelines: [{
+      ...timeline,
+      durations: [...timeline.durations, unresolvedDuration],
+      durationConstraints: [
+        ...timeline.durationConstraints,
+        {
+          id: parseEntityId("constraint-unresolved-duration"),
+          start: { id: parseEntityId("moment-start"), kind: "moment" },
+          end: { id: parseEntityId("moment-finish"), kind: "moment" },
+          duration: { id: unresolvedDuration.id, kind: "duration" },
+          provenance: { kind: "authored" },
+        },
+      ],
+    }],
+  };
+}
+
 describe("project archive serialization", () => {
   it("keeps v1 round-tripping IDs, dates, references, and provenance unchanged", () => {
     const project = validProject();
@@ -250,6 +281,11 @@ describe("project archive serialization", () => {
 
   it("round-trips v4 defined and bounded calendar durations", () => {
     const project = validProjectV4();
+    expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(project);
+  });
+
+  it("round-trips v5 defined, bounded, and unresolved calendar durations", () => {
+    const project = validProjectV5();
     expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(project);
   });
 
@@ -418,13 +454,131 @@ describe("project archive serialization", () => {
     );
   });
 
-  it.each([0, 5, "1", "2", "3", "4"])("rejects an unsupported version: %j", (version) => {
+  it.each([0, 6, "1", "2", "3", "4", "5"])("rejects an unsupported version: %j", (version) => {
     const archive = asJsonValue(validProject());
     archive.version = version;
 
     expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
       /unsupported archive version/,
     );
+  });
+
+  it("keeps explicitly unresolved durations exclusive to v5", () => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV5()),
+    ) as Record<string, unknown> & {
+      timelines: { durations: Record<string, unknown>[] }[];
+    };
+    archive.version = 4;
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      ProjectArchiveError,
+    );
+    expect(() =>
+      stringifyProjectArchive(archive as unknown as PortableProjectV5),
+    ).toThrow(ProjectArchiveError);
+  });
+
+  it.each([
+    { unresolved: false },
+    { unresolved: null },
+    { unresolved: "true" },
+    { unresolved: true, expression: { components: [{ unit: "days", value: 1 }] } },
+    { unresolved: true, extra: true },
+    { unresolved: true, provenance: { kind: "derived" } },
+  ])("rejects malformed v5 unresolved durations: $unresolved", (fields) => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV5()),
+    ) as Record<string, unknown> & {
+      timelines: { durations: Record<string, unknown>[] }[];
+    };
+    archive.timelines[0]!.durations = [Object.assign({
+      id: "invalid-unresolved",
+      kind: "duration",
+      name: "Invalid",
+      unresolved: true,
+      provenance: { kind: "authored" },
+    }, fields)];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      ProjectArchiveError,
+    );
+    expect(() =>
+      stringifyProjectArchive(archive as unknown as PortableProjectV5),
+    ).toThrow(ProjectArchiveError);
+  });
+
+  it("counts unresolved durations and validates their constraint references", () => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV5()),
+    ) as Record<string, unknown> & {
+      timelines: {
+        name: string;
+        moments: Record<string, unknown>[];
+        constraints: unknown[];
+        durations: Record<string, unknown>[];
+        durationConstraints: { duration: { id: string } }[];
+      }[];
+    };
+    archive.timelines[0]!.durationConstraints[1]!.duration.id = "missing-duration";
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      /does not reference a Duration in the same timeline/,
+    );
+
+    const limited = archive;
+    limited.timelines = [{
+      name: "Limit",
+      moments: [{
+        id: "only-moment",
+        kind: "moment",
+        name: "Only",
+        specifications: Array.from({ length: 998 }, (_, index) => ({
+          kind: "unresolved",
+          id: `spec-${index}`,
+          provenance: { kind: "authored" },
+        })),
+      }],
+      constraints: [],
+      durations: [{
+        id: "only-duration",
+        kind: "duration",
+        name: "Only",
+        unresolved: true,
+        provenance: { kind: "authored" },
+      }],
+      durationConstraints: [],
+    }] as typeof limited.timelines;
+    expect(() => parseProjectArchive(JSON.stringify(limited))).toThrow(
+      /1000-record limit/,
+    );
+  });
+
+  it("enforces the UTF-8 byte limit for v5 archives", () => {
+    const project = validProjectV5();
+    const timeline = project.timelines[0]!;
+    const unresolved = timeline.durations[2]!;
+    if (!("unresolved" in unresolved)) {
+      throw new Error("expected unresolved duration");
+    }
+    const oversized: PortableProjectV5 = {
+      ...project,
+      timelines: [{
+        ...timeline,
+        durations: timeline.durations.map((duration) =>
+          duration.id === unresolved.id
+            ? {
+                ...duration,
+                provenance: {
+                  kind: "authored",
+                  source: "é".repeat(250_001),
+                },
+              }
+            : duration,
+        ),
+      }],
+    };
+    expect(() => parseProjectArchive(JSON.stringify(oversized))).toThrow(
+      /byte limit/,
+    );
+    expect(() => stringifyProjectArchive(oversized)).toThrow(/byte limit/);
   });
 
   it.each([
