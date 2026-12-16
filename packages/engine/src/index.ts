@@ -19,6 +19,8 @@ export type {
   CalendarResolutionIssue,
   CalendarResolutionMoment,
 } from "./calendarResolution.js";
+export { analyzeCalendarMomentModel } from "./calendarModel.js";
+export type { CalendarMomentModelAnalysis } from "./calendarModel.js";
 export { intersectRanges } from "./ranges.js";
 export type {
   LiteralRange,

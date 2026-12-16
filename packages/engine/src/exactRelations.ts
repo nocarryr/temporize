@@ -40,7 +40,7 @@ export function checkExactMomentConstraintValues<Value>(
   constraints: Iterable<MomentConstraint>,
   compare: RangeComparator<Value>,
 ): ExactMomentConstraintAnalysis<Value> {
-  const exactValues = new Map<EntityId, { readonly value: Value }>();
+  const exactValues = new Map<EntityId, Value>();
   for (const [id, moment] of moments) {
     if (id !== moment.id) {
       throw new Error(`Moment map key does not match entity ID ${moment.id}.`);
@@ -64,27 +64,35 @@ export function checkExactMomentConstraintValues<Value>(
       upper.inclusive &&
       compare(lower.value, upper.value) === 0
     ) {
-      exactValues.set(id, { value: lower.value });
+      exactValues.set(id, lower.value);
     }
   }
 
+  return checkMomentConstraintValueMap(exactValues, constraints, compare);
+}
+
+export function checkMomentConstraintValueMap<Value>(
+  values: ReadonlyMap<EntityId, Value>,
+  constraints: Iterable<MomentConstraint>,
+  compare: RangeComparator<Value>,
+): ExactMomentConstraintAnalysis<Value> {
   const checkedConstraintIds = new Set<EntityId>();
   const unresolvedConstraintIds = new Set<EntityId>();
   const conflicts: ExactMomentConstraintConflict<Value>[] = [];
 
   for (const constraint of constraints) {
-    const subjectValue = exactValues.get(constraint.subject.id);
-    const referenceValue = exactValues.get(constraint.reference.id);
-    if (subjectValue === undefined || referenceValue === undefined) {
+    if (!values.has(constraint.subject.id) || !values.has(constraint.reference.id)) {
       unresolvedConstraintIds.add(constraint.id);
       continue;
     }
+    const subjectValue = values.get(constraint.subject.id)!;
+    const referenceValue = values.get(constraint.reference.id)!;
 
     checkedConstraintIds.add(constraint.id);
     if (
       relationIsSatisfied(
         constraint.relation,
-        compare(subjectValue.value, referenceValue.value),
+        compare(subjectValue, referenceValue),
       )
     ) {
       continue;
@@ -96,8 +104,8 @@ export function checkExactMomentConstraintValues<Value>(
       subject: constraint.subject,
       relation: constraint.relation,
       reference: constraint.reference,
-      subjectValue: subjectValue.value,
-      referenceValue: referenceValue.value,
+      subjectValue,
+      referenceValue,
     });
   }
 

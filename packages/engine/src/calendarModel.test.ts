@@ -1,0 +1,105 @@
+import { Temporal } from "@js-temporal/polyfill";
+import {
+  parseEntityId,
+  type CalendarDurationConstraint,
+  type DefinedCalendarDuration,
+  type MomentConstraint,
+  type MomentEntity,
+} from "@temporize/core";
+import { describe, expect, it } from "vitest";
+import { analyzeCalendarMomentModel } from "./index.js";
+
+const id = parseEntityId;
+const reference = (name: string) => ({ kind: "moment" as const, id: id(name) });
+const authored = { kind: "authored" } as const;
+const start: MomentEntity<Temporal.PlainDate> = {
+  ...reference("start"),
+  name: "Start",
+  specifications: [{
+    kind: "exact",
+    id: id("start-date"),
+    value: Temporal.PlainDate.from("2020-01-31"),
+    provenance: authored,
+  }],
+};
+const end: MomentEntity<Temporal.PlainDate> = {
+  ...reference("end"),
+  name: "End",
+  specifications: [],
+};
+const duration: DefinedCalendarDuration = {
+  kind: "duration",
+  id: id("month"),
+  name: "One month",
+  expression: { components: [{ unit: "months", value: 1 }] },
+  provenance: authored,
+};
+const calendarConstraint: CalendarDurationConstraint = {
+  id: id("calendar"),
+  start: reference("start"),
+  end: reference("end"),
+  duration: { kind: "duration", id: duration.id },
+  provenance: authored,
+};
+const order = (relation: MomentConstraint["relation"]): MomentConstraint => ({
+  id: id("order"),
+  subject: reference("end"),
+  reference: reference("start"),
+  relation,
+  provenance: authored,
+});
+const moments = new Map([[start.id, start], [end.id, end]]);
+const durations = new Map([[duration.id, duration]]);
+
+describe("analyzeCalendarMomentModel", () => {
+  it("checks ordering against a derived date without rewriting the Moment", () => {
+    const result = analyzeCalendarMomentModel(
+      moments, durations, [calendarConstraint], [order("after")],
+    );
+    expect(result.status).toBe("consistent");
+    expect(result.exactOrderChecks).toMatchObject({
+      kind: "consistent",
+      checkedConstraintIds: [id("order")],
+    });
+    expect(result.calendar.moments.find((item) => item.moment.id === end.id)
+      ?.derived?.value.toString()).toBe("2020-02-29");
+    expect(end.specifications).toEqual([]);
+  });
+
+  it("reports contradictions between derived calendar dates and ordering", () => {
+    const result = analyzeCalendarMomentModel(
+      moments, durations, [calendarConstraint], [order("before")],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.exactOrderChecks).toMatchObject({
+      kind: "contradiction",
+      conflicts: [{ constraintId: id("order"), reason: "exact-values-violate-relation" }],
+    });
+  });
+
+  it("does not claim consistency when a date cannot be derived", () => {
+    const result = analyzeCalendarMomentModel(
+      moments, new Map(), [calendarConstraint], [order("after")],
+    );
+    expect(result.status).toBe("unresolved");
+    expect(result.exactOrderChecks).toMatchObject({
+      kind: "unresolved",
+      unresolvedConstraintIds: [id("order")],
+    });
+  });
+
+  it("keeps a dependency cycle distinct from an ordering contradiction", () => {
+    const reverse = {
+      ...calendarConstraint,
+      id: id("reverse"),
+      start: reference("end"),
+      end: reference("start"),
+    };
+    const result = analyzeCalendarMomentModel(
+      moments, durations, [calendarConstraint, reverse], [order("after")],
+    );
+    expect(result.status).toBe("unresolved");
+    expect(result.calendar.cycles.kind).toBe("cyclic");
+    expect(result.orderConsistency.kind).toBe("consistent");
+  });
+});
