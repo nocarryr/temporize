@@ -13,6 +13,12 @@ export type {
 } from "./calendarDurations.js";
 export { deriveCalendarDuration } from "./derivedDurations.js";
 export type { DerivedCalendarDuration } from "./derivedDurations.js";
+export { resolveCalendarDurations } from "./calendarResolution.js";
+export type {
+  CalendarResolution,
+  CalendarResolutionIssue,
+  CalendarResolutionMoment,
+} from "./calendarResolution.js";
 export { intersectRanges } from "./ranges.js";
 export type {
   LiteralRange,

@@ -1,0 +1,292 @@
+import { Temporal } from "@js-temporal/polyfill";
+import type {
+  CalendarDurationConstraint,
+  DefinedCalendarDuration,
+  DerivedProvenance,
+  EntityId,
+  MomentEntity,
+} from "@temporize/core";
+import { evaluateCalendarDurationConstraint } from "./calendarDurations.js";
+import { analyzeCalculationDependencies } from "./dependencies.js";
+import { analyzeMomentSpecifications } from "./specifications.js";
+import type { LiteralRange } from "./ranges.js";
+
+type DateValue = Temporal.PlainDate;
+
+export interface CalendarResolutionIssue {
+  readonly reason:
+    | "incompatible-specifications"
+    | "conflicting-candidates"
+    | "asserted-date-mismatch"
+    | "literal-bound-violation"
+    | "missing-moment"
+    | "missing-duration"
+    | "missing-anchor"
+    | "blocked-dependency"
+    | "relative-bound"
+    | "unsupported-evaluation";
+  readonly momentId?: EntityId;
+  readonly constraintId?: EntityId;
+  readonly message?: string;
+}
+
+export interface CalendarResolutionMoment {
+  /** The original entity, including its unchanged authored specifications. */
+  readonly moment: MomentEntity<DateValue>;
+  /** Checked against the supplied calendar relationships and literal bounds. */
+  readonly derived?: {
+    readonly value: DateValue;
+    readonly provenance: readonly DerivedProvenance[];
+  };
+}
+
+export interface CalendarResolution {
+  /** Status covers only the supplied calendar relationships and Moment specifications. */
+  readonly status: "consistent" | "unresolved" | "contradiction";
+  readonly moments: readonly CalendarResolutionMoment[];
+  readonly contradictions: readonly CalendarResolutionIssue[];
+  readonly unresolved: readonly CalendarResolutionIssue[];
+  /** Cycles are structural dependencies, not necessarily logical contradictions. */
+  readonly cycles: ReturnType<typeof analyzeCalculationDependencies>;
+}
+
+interface MomentState {
+  readonly range: LiteralRange<DateValue> | undefined;
+  readonly asserted: DateValue | undefined;
+  readonly relative: boolean;
+  readonly incompatible: boolean;
+}
+
+interface Candidate {
+  readonly value: DateValue;
+  readonly provenance: DerivedProvenance;
+}
+
+const compareIds = (left: EntityId, right: EntityId): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
+/** Resolves exact forward calendar relationships; it never inverts calendar arithmetic. */
+export function resolveCalendarDurations(
+  moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration>,
+  constraints: readonly CalendarDurationConstraint[],
+): CalendarResolution {
+  for (const [id, moment] of moments) {
+    if (id !== moment.id) throw new Error(`Moment map key does not match entity ID ${moment.id}.`);
+  }
+  for (const [id, duration] of durations) {
+    if (id !== duration.id) throw new Error(`Duration map key does not match entity ID ${duration.id}.`);
+  }
+
+  const orderedMoments = [...moments.values()].sort((a, b) => compareIds(a.id, b.id));
+  const edges = [...constraints].sort((a, b) =>
+    compareIds(a.id, b.id) || compareIds(a.start.id, b.start.id) ||
+    compareIds(a.end.id, b.end.id) || compareIds(a.duration.id, b.duration.id));
+  const contradictions: CalendarResolutionIssue[] = [];
+  const unresolved: CalendarResolutionIssue[] = [];
+  const states = new Map<EntityId, MomentState>();
+  const incoming = new Map<EntityId, CalendarDurationConstraint[]>();
+  const outgoing = new Map<EntityId, EntityId[]>();
+
+  for (const moment of orderedMoments) {
+    const analysis = analyzeMomentSpecifications(
+      moment.specifications,
+      (left, right) => Temporal.PlainDate.compare(left, right),
+    );
+    const range = analysis.kind === "feasible" ? analysis.range :
+      analysis.kind === "unresolved" ? analysis.knownRange : undefined;
+    const incompatible = analysis.kind === "contradiction" || !rangeHasDate(range);
+    const lower = range?.lower;
+    const upper = range?.upper;
+    const asserted = lower !== undefined && upper !== undefined &&
+      lower.inclusive && upper.inclusive && lower.value.equals(upper.value)
+      ? lower.value : undefined;
+    const relative = analysis.kind === "unresolved" && analysis.reason === "relative-reference";
+    states.set(moment.id, { range, asserted, relative, incompatible });
+    incoming.set(moment.id, []);
+    outgoing.set(moment.id, []);
+    if (incompatible) contradictions.push({ reason: "incompatible-specifications", momentId: moment.id });
+    if (relative && analysis.kind === "unresolved") {
+      unresolved.push({ reason: "relative-bound", momentId: moment.id });
+      for (const reference of analysis.references) {
+        if (!moments.has(reference.id)) {
+          unresolved.push({ reason: "missing-moment", momentId: reference.id });
+        }
+      }
+    }
+  }
+
+  for (const edge of edges) {
+    incoming.get(edge.end.id)?.push(edge);
+    if (moments.has(edge.start.id) && moments.has(edge.end.id)) {
+      outgoing.get(edge.start.id)?.push(edge.end.id);
+    }
+    if (!moments.has(edge.start.id)) unresolved.push({ reason: "missing-moment", momentId: edge.start.id, constraintId: edge.id });
+    if (!moments.has(edge.end.id)) unresolved.push({ reason: "missing-moment", momentId: edge.end.id, constraintId: edge.id });
+    if (!durations.has(edge.duration.id)) unresolved.push({ reason: "missing-duration", constraintId: edge.id });
+  }
+
+  const cycles = analyzeCalculationDependencies(edges
+    .filter((edge) => moments.has(edge.start.id) && moments.has(edge.end.id))
+    .map((edge) => ({ result: edge.end, input: edge.start })));
+  const blocked = new Set<EntityId>();
+  const queue: EntityId[] = [];
+  if (cycles.kind === "cyclic") {
+    for (const cycle of cycles.cycles) {
+      for (const entity of cycle.entities) {
+        blocked.add(entity.id);
+        queue.push(entity.id);
+      }
+    }
+  }
+  for (let index = 0; index < queue.length; index += 1) {
+    for (const next of outgoing.get(queue[index]!) ?? []) {
+      if (!blocked.has(next)) {
+        blocked.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  // Asserted endpoints can be checked independently even inside blocked cycles.
+  const checked = new Set<CalendarDurationConstraint>();
+  const failedChecks = new Set<CalendarDurationConstraint>();
+  const invalidAssertions = new Set<EntityId>();
+  for (const edge of edges) {
+    const start = states.get(edge.start.id);
+    const end = states.get(edge.end.id);
+    const duration = durations.get(edge.duration.id);
+    if (start?.asserted === undefined || end?.asserted === undefined || duration === undefined) continue;
+    try {
+      const evaluation = evaluateCalendarDurationConstraint(edge, duration, start.asserted, end.asserted);
+      checked.add(edge);
+      if (evaluation.kind === "contradiction") {
+        invalidAssertions.add(edge.end.id);
+        contradictions.push({ reason: "asserted-date-mismatch", momentId: edge.end.id, constraintId: edge.id });
+      }
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      failedChecks.add(edge);
+      unresolved.push({
+        reason: "unsupported-evaluation",
+        constraintId: edge.id,
+        message: error.message,
+      });
+    }
+  }
+
+  const values = new Map<EntityId, DateValue>();
+  const derived = new Map<EntityId, CalendarResolutionMoment["derived"]>();
+  const indegree = new Map<EntityId, number>();
+  for (const moment of orderedMoments) {
+    if (!blocked.has(moment.id)) {
+      indegree.set(moment.id, (incoming.get(moment.id) ?? []).filter((edge) => moments.has(edge.start.id)).length);
+    }
+  }
+  const ready = orderedMoments.map((moment) => moment.id).filter((id) => indegree.get(id) === 0);
+  while (ready.length > 0) {
+    ready.sort(compareIds);
+    const id = ready.shift()!;
+    const state = states.get(id)!;
+    const candidates: Candidate[] = [];
+    let incomplete = false;
+    let invalid = state.incompatible || invalidAssertions.has(id);
+    for (const edge of incoming.get(id) ?? []) {
+      const anchor = values.get(edge.start.id);
+      const duration = durations.get(edge.duration.id);
+      if (anchor === undefined || duration === undefined) {
+        incomplete = true;
+        if (moments.has(edge.start.id) && duration !== undefined && !checked.has(edge)) {
+          unresolved.push({ reason: "blocked-dependency", constraintId: edge.id });
+        }
+        continue;
+      }
+      try {
+        const evaluation = evaluateCalendarDurationConstraint(edge, duration, anchor, state.asserted);
+        if (evaluation.kind === "unresolved") {
+          incomplete = true;
+          continue;
+        }
+        candidates.push({ value: evaluation.expectedEnd, provenance: evaluation.provenance });
+        if (evaluation.kind === "contradiction") {
+          invalid = true;
+          if (!checked.has(edge)) contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
+        }
+        if (!withinRange(evaluation.expectedEnd, state.range)) {
+          invalid = true;
+          // An exact assertion mismatch is already reported above.
+          if (state.asserted === undefined) contradictions.push({ reason: "literal-bound-violation", momentId: id, constraintId: edge.id });
+        }
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        incomplete = true;
+        if (!failedChecks.has(edge)) {
+          unresolved.push({
+            reason: "unsupported-evaluation",
+            constraintId: edge.id,
+            message: error.message,
+          });
+        }
+      }
+    }
+    if (candidates.some((candidate) => !candidate.value.equals(candidates[0]!.value))) {
+      invalid = true;
+      contradictions.push({ reason: "conflicting-candidates", momentId: id });
+    }
+    if (!invalid && !incomplete && !state.relative) {
+      const value = state.asserted ?? candidates[0]?.value;
+      if (value !== undefined) {
+        values.set(id, value);
+        if (state.asserted === undefined) {
+          derived.set(id, { value, provenance: candidates.map((candidate) => candidate.provenance) });
+        }
+      } else {
+        unresolved.push({ reason: "missing-anchor", momentId: id });
+      }
+    }
+    for (const next of outgoing.get(id) ?? []) {
+      if (blocked.has(next)) continue;
+      const count = indegree.get(next)! - 1;
+      indegree.set(next, count);
+      if (count === 0) ready.push(next);
+    }
+  }
+
+  for (const id of [...blocked].sort(compareIds)) {
+    unresolved.push({ reason: "blocked-dependency", momentId: id });
+  }
+  return {
+    status: contradictions.length > 0 ? "contradiction" : unresolved.length > 0 ? "unresolved" : "consistent",
+    moments: orderedMoments.map((moment) => ({
+      moment,
+      ...(derived.has(moment.id) ? { derived: derived.get(moment.id)! } : {}),
+    })),
+    contradictions,
+    unresolved,
+    cycles,
+  };
+}
+
+function withinRange(value: DateValue, range?: LiteralRange<DateValue>): boolean {
+  const lower = range?.lower;
+  const upper = range?.upper;
+  const lowerOrder = lower === undefined ? 1 : Temporal.PlainDate.compare(value, lower.value);
+  const upperOrder = upper === undefined ? -1 : Temporal.PlainDate.compare(value, upper.value);
+  return (lower === undefined || lowerOrder > 0 || (lowerOrder === 0 && lower.inclusive)) &&
+    (upper === undefined || upperOrder < 0 || (upperOrder === 0 && upper.inclusive));
+}
+
+function rangeHasDate(range?: LiteralRange<DateValue>): boolean {
+  try {
+    const lower = range?.lower;
+    const upper = range?.upper;
+    const first = lower === undefined ? undefined :
+      lower.inclusive ? lower.value : lower.value.add({ days: 1 });
+    const last = upper === undefined ? undefined :
+      upper.inclusive ? upper.value : upper.value.subtract({ days: 1 });
+    return first === undefined || last === undefined || Temporal.PlainDate.compare(first, last) <= 0;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return false;
+  }
+}

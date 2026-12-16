@@ -27,14 +27,20 @@ Accepted for the portable exact-date calculation slice.
 - Given two exact date-only Moments, a derived Duration records the signed
   calendar-day difference, both endpoints, and derived provenance. This does
   not infer a years-and-months expression or replace authored Durations.
+- Portable network resolution follows exact calendar relationships forward
+  from known dates, checks competing candidates and literal Moment bounds, and
+  keeps derived values separate from authored specifications. Dependency cycles
+  and their downstream results remain blocked rather than being treated as
+  contradictions or inverted.
 
 ## Consequences
 
 The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
-per relationship and are not integrated with whole-model cycle and range
-analysis. The bounded Duration type, date-range evaluation, and derived
-calendar-day values are portable core capabilities, not yet persisted or
-exposed in the workspace or archives. Moments still require exact dates in
-persistence. Unresolved Moments, persisted derived Duration entities, mixed
-precision, and cross-timeline relationships remain future work.
+per relationship. Portable network resolution covers supplied exact calendar
+relationships and literal bounds only; it is not integrated with order-only
+constraints or relative Moment bounds. The bounded Duration type, date-range
+evaluation, network resolution, and derived calendar-day values are not yet
+persisted or exposed in the workspace or archives. Moments still require exact
+dates in persistence. Unresolved Moments, persisted derived Duration entities,
+mixed precision, and cross-timeline relationships remain future work.
