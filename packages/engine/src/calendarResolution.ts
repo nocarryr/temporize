@@ -206,7 +206,7 @@ export function resolveCalendarDurations(
     outgoingEdges.set(edge.start.id, list);
   }
 
-  // Only seed an entire isolated chain from its independently asserted terminal date.
+  // Only seed an entire isolated chain from independently asserted terminal bounds.
   for (const root of orderedMoments) {
     if ((incoming.get(root.id)?.length ?? 0) !== 0) continue;
     const chain: CalendarDurationConstraint[] = [];
@@ -228,10 +228,11 @@ export function resolveCalendarDurations(
     }
     const terminal = states.get(current.id)!;
     if (chain.length < 2 || (outgoingEdges.get(current.id)?.length ?? 0) !== 0 ||
-        terminal.asserted === undefined || terminal.incompatible || terminal.relative ||
+        terminal.range?.lower === undefined || terminal.range.upper === undefined ||
+        terminal.incompatible || terminal.relative ||
         invalidAssertions.has(current.id)) continue;
 
-    let end = terminal.asserted;
+    let endRange: LiteralRange<DateValue> = terminal.range;
     const seeds: { id: EntityId; range: LiteralRange<DateValue>; provenance: DerivedProvenance }[] = [];
     let complete = true;
     for (const edge of [...chain].reverse()) {
@@ -240,29 +241,29 @@ export function resolveCalendarDurations(
         throw new Error("Inverse chain Duration is missing or bounded.");
       }
       try {
-        const range = {
-          lower: { value: end, inclusive: true },
-          upper: { value: end, inclusive: true },
-        };
-        const inverseRange = evaluateInverseCalendarDurationRangeConstraint(edge, duration, range);
+        const inverseRange = evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
         if (inverseRange.kind === "contradiction") {
           contradictions.push({ reason: "no-inverse-date", momentId: edge.start.id, constraintId: edge.id });
           complete = false;
           break;
         }
-        const inverse = evaluateInverseCalendarDurationConstraint(edge, duration, end);
-        if (inverse.kind !== "derived") {
+        if (inverseRange.kind !== "derived") {
           complete = false;
           break;
         }
-        end = inverse.expectedStart;
+        const end = singleDateInRange(endRange);
+        const inverse = end === undefined
+          ? undefined
+          : evaluateInverseCalendarDurationConstraint(edge, duration, end);
+        if (inverse !== undefined && inverse.kind !== "derived") {
+          complete = false;
+          break;
+        }
+        endRange = inverseRange.expectedStart;
         seeds.push({
           id: edge.start.id,
-          range: {
-            lower: { value: end, inclusive: true },
-            upper: { value: end, inclusive: true },
-          },
-          provenance: inverse.provenance,
+          range: endRange,
+          provenance: inverse?.kind === "derived" ? inverse.provenance : inverseRange.provenance,
         });
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
@@ -413,7 +414,7 @@ export function resolveCalendarDurations(
               },
             };
             candidateRanges.push(range);
-            provenances.push(first.provenance);
+            if (!inverseChainSources.has(id)) provenances.push(first.provenance);
             if (state.asserted !== undefined && !withinRange(state.asserted, range)) {
               invalid = true;
               contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
@@ -430,7 +431,7 @@ export function resolveCalendarDurations(
               upper: { value: last.expectedEnd, inclusive: upper.inclusive },
             };
             candidateRanges.push(range);
-            provenances.push(first.provenance);
+            if (!inverseChainSources.has(id)) provenances.push(first.provenance);
             if (state.asserted !== undefined && !withinRange(state.asserted, range)) {
               invalid = true;
               contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });

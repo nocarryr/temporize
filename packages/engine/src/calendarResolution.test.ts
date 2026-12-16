@@ -206,7 +206,56 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(result, "b").moment.specifications).toEqual(b.specifications);
   });
 
-  it("does not backward-seed intermediate Moments outside isolated exact chains", () => {
+  it("derives conservative intermediate ranges backward from a finite terminal range", () => {
+    const range: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("terminal-range"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: date("2020-01-03"), inclusive: true },
+        maximum: { kind: "value", value: date("2020-01-05"), inclusive: false },
+      },
+    };
+    const result = resolve(
+      [moment("a"), moment("b"), moment("c", [range])],
+      [duration("one", 1)],
+      [edge("ab", "a", "b", "one"), edge("bc", "b", "c", "one")],
+    );
+    expect(result.status).toBe("unresolved");
+    for (const [name, lower, upper] of [
+      ["a", "2020-01-01", "2020-01-03"],
+      ["b", "2020-01-02", "2020-01-04"],
+    ] as const) {
+      const bounded = resultFor(result, name).bounded;
+      expect(bounded?.range.lower?.value.toString()).toBe(lower);
+      expect(bounded?.range.lower?.inclusive).toBe(true);
+      expect(bounded?.range.upper?.value.toString()).toBe(upper);
+      expect(bounded?.range.upper?.inclusive).toBe(false);
+      expect(bounded?.provenance[0]?.method).toBe("inverse-day-week-duration-range-constraint");
+    }
+  });
+
+  it("does not partially seed a finite-range chain with no representable inverse", () => {
+    const earliest = date("-271821-04-19");
+    const range: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("terminal-range"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: earliest, inclusive: true },
+        maximum: { kind: "value", value: earliest.add({ days: 1 }), inclusive: true },
+      },
+    };
+    const result = resolve(
+      [moment("a"), moment("b"), moment("c", [range])],
+      [duration("two", 2)],
+      [edge("ab", "a", "b", "two"), edge("bc", "b", "c", "two")],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.contradictions).toContainEqual({
+      reason: "no-inverse-date", momentId: id("b"), constraintId: id("bc"),
+    });
+    expect(resultFor(result, "a").bounded).toBeUndefined();
+    expect(resultFor(result, "b").bounded).toBeUndefined();
+  });
+
+  it("does not backward-seed intermediate Moments outside isolated chains", () => {
     const one = duration("one", 1);
     const ab = edge("ab", "a", "b", "one");
     const bc = edge("bc", "b", "c", "one");
@@ -233,7 +282,6 @@ describe("resolveCalendarDurations", () => {
     const cases = [
       resolve([a, b, c, moment("x")], [one], [ab, bc, edge("xb", "x", "b", "one")]),
       resolve([a, b, c, moment("x")], [one], [ab, bc, edge("bx", "b", "x", "one")]),
-      resolve([a, b, moment("c", [range])], [one], [ab, bc]),
       resolve([a, moment("b", [intermediateRange]), c], [one], [ab, bc]),
       resolve([a, b, c], [one, duration("month", 1, "months")],
         [edge("ab", "a", "b", "month"), bc]),

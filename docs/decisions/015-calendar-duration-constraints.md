@@ -52,14 +52,14 @@ Accepted for the portable exact-date calculation slice.
   Exact Moment ordering and relative-bound checks use the same single-date
   interpretation of authored ranges.
 - An isolated acyclic simple chain can also be resolved backward from an
-  independently asserted singleton terminal date when every relationship is a
+  independently asserted finite terminal range when every relationship is a
   defined day/week expression and all preceding Moments have only unresolved
   authored specifications or no specifications. Each intermediate result
   records its successor, Duration, and constraint as inverse inputs. The
   entire chain must be invertible before any seeds are used; forward evaluation
-  then checks the relationships. This
-  does not extend backward propagation to branches, joins, bounded Durations,
-  or non-singleton terminal ranges.
+  then checks the relationships. Non-singleton range chains remain unresolved
+  because their values are correlated. This does not extend backward
+  propagation to branches, joins, or bounded Durations.
 - Date-only ordering propagation also detects an empty finite interval
   between adjacent dates, even when its endpoints differ but are exclusive.
 - From an exact start date, bounded relationships can produce feasible end
@@ -83,7 +83,7 @@ Duration diagnostics are currently
 per relationship. Portable combined analysis projects derived calendar ranges
 through ordering constraints, but does not yet feed projected ranges back into
 calendar resolution, derive intermediate Moments backward outside the isolated
-exact-chain slice, or fully resolve relative Moment bounds. Bounded and
+isolated-chain slice, or fully resolve relative Moment bounds. Bounded and
 unresolved Moment assertions are persisted and editable, subject to the
 limitations in decision 014. Derived calendar-day values are not yet persisted
 or exposed in the workspace or archives. Persisted derived Duration entities,
