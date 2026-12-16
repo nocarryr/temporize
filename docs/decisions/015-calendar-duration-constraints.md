@@ -80,9 +80,10 @@ Accepted for the portable exact-date calculation slice.
   from known inputs remain reportable even if other inputs are unresolved.
 - Combined calendar and Moment analysis checks derived dates against supplied
   Moment ordering constraints and can verify relative bounds when both dates
-  are exact, without rewriting authored assertions. Other missing or blocked
-  inputs remain unresolved. Derived values remain conditional while the
-  combined analysis is unresolved or contradictory.
+  are exact, including singleton ranges established by ordering propagation,
+  without rewriting authored assertions. Other missing or blocked inputs
+  remain unresolved. Derived values remain conditional while the combined
+  analysis is unresolved or contradictory.
 
 ## Consequences
 

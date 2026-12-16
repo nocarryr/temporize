@@ -147,7 +147,26 @@ describe("analyzeCalendarMomentModel", () => {
       }],
     });
     expect(possible.orderRangePropagation.kind).toBe("consistent");
-    expect(possible.status).toBe("unresolved");
+    expect(possible.status).toBe("consistent");
+    expect(possible.exactOrderChecks).toMatchObject({
+      kind: "consistent",
+      checkedConstraintIds: [id("middle-after-start"), id("middle-before-last")],
+    });
+    const withCalendarDependency = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [middle.id, middle], [last.id, {
+        ...last,
+        specifications: [{
+          kind: "exact", id: id("last-date"),
+          value: Temporal.PlainDate.from("2020-02-02"), provenance: authored,
+        }],
+      }], [end.id, end]]),
+      durations, [{ ...calendarConstraint, start: reference("middle") }], constraints,
+    );
+    expect(withCalendarDependency.exactOrderChecks.kind).toBe("consistent");
+    expect(withCalendarDependency.status).toBe("unresolved");
+    expect(withCalendarDependency.calendar.unresolved).toContainEqual({
+      reason: "missing-anchor", momentId: middle.id,
+    });
   });
 
   it("does not claim consistency when a date cannot be derived", () => {

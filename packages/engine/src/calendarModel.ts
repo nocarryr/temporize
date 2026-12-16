@@ -84,11 +84,20 @@ export function analyzeCalendarMomentModel(
     const value = range === undefined ? undefined : singleDateInRange(range);
     if (value !== undefined) values.set(moment.id, value);
   }
-  const exactOrderChecks = checkMomentConstraintValueMap(
-    values, allOrderConstraints, compare,
-  );
   const orderRangePropagation = propagateMomentRanges(
     moments, allOrderConstraints, compare, derivedRanges, rangeHasDate,
+  );
+  const projectedSingletons = new Set<EntityId>();
+  for (const result of orderRangePropagation.momentRanges) {
+    if (result.kind !== "feasible" || values.has(result.moment.id)) continue;
+    const value = singleDateInRange(result.range);
+    if (value !== undefined) {
+      values.set(result.moment.id, value);
+      projectedSingletons.add(result.moment.id);
+    }
+  }
+  const exactOrderChecks = checkMomentConstraintValueMap(
+    values, allOrderConstraints, compare,
   );
   const orderConsistency = checkMomentConstraints(allOrderConstraints);
   const checkedIds = new Set(exactOrderChecks.checkedConstraintIds);
@@ -105,9 +114,18 @@ export function analyzeCalendarMomentModel(
       checkedIds.has(bound.id) && !unresolvedIds.has(bound.id),
     );
   };
-  const calendarUnresolved = calendar.unresolved.some((issue) =>
-    issue.reason !== "relative-bound" || !relativeBoundsAreChecked(issue.momentId),
-  );
+  const calendarUnresolved = calendar.unresolved.some((issue) => {
+    if (issue.reason === "relative-bound" && relativeBoundsAreChecked(issue.momentId)) {
+      return false;
+    }
+    if (issue.reason === "missing-anchor" && issue.momentId !== undefined &&
+        projectedSingletons.has(issue.momentId) &&
+        !calendarConstraints.some((edge) =>
+          edge.start.id === issue.momentId || edge.end.id === issue.momentId)) {
+      return false;
+    }
+    return true;
+  });
   const contradiction = calendar.status === "contradiction" ||
     orderConsistency.kind === "contradiction" ||
     orderRangePropagation.kind === "contradiction" ||
