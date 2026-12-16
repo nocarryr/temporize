@@ -49,10 +49,11 @@ Accepted for the portable exact-date calculation slice.
   interpretation of authored ranges.
 - An isolated acyclic simple chain can also be resolved backward from an
   independently asserted singleton terminal date when every relationship is a
-  defined day/week expression and all preceding Moments have no authored
-  specifications. Each intermediate result records its successor, Duration,
-  and constraint as inverse inputs. The entire chain must be invertible before
-  any seeds are used; forward evaluation then checks the relationships. This
+  defined day/week expression and all preceding Moments have only unresolved
+  authored specifications or no specifications. Each intermediate result
+  records its successor, Duration, and constraint as inverse inputs. The
+  entire chain must be invertible before any seeds are used; forward evaluation
+  then checks the relationships. This
   does not extend backward propagation to branches, joins, bounded Durations,
   or non-singleton terminal ranges.
 - Date-only ordering propagation also detects an empty finite interval

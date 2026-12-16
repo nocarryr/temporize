@@ -211,7 +211,8 @@ export function resolveCalendarDurations(
     if ((incoming.get(root.id)?.length ?? 0) !== 0) continue;
     const chain: CalendarDurationConstraint[] = [];
     let current = root;
-    while (current.specifications.length === 0 && !blocked.has(current.id)) {
+    while (current.specifications.every((specification) => specification.kind === "unresolved") &&
+        !blocked.has(current.id)) {
       const next = outgoingEdges.get(current.id) ?? [];
       if (next.length !== 1) break;
       const edge = next[0]!;

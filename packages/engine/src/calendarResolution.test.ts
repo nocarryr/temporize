@@ -188,6 +188,24 @@ describe("resolveCalendarDurations", () => {
     expect(resolve([a, b, c, d], [offset, duration("one", 1), minusTwo], [ab, bc, cd])).toEqual(result);
   });
 
+  it("resolves backward through explicitly unresolved Moment assertions", () => {
+    const unresolved = (name: string): TemporalSpecification<Temporal.PlainDate, "moment"> => ({
+      kind: "unresolved", id: id(`unknown-${name}`), provenance: authored,
+    });
+    const a = moment("a", [unresolved("a")]);
+    const b = moment("b", [unresolved("b")]);
+    const result = resolve(
+      [a, b, moment("c", [exact("2020-01-03")])],
+      [duration("one", 1)],
+      [edge("ab", "a", "b", "one"), edge("bc", "b", "c", "one")],
+    );
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "a").derived?.value.toString()).toBe("2020-01-01");
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2020-01-02");
+    expect(resultFor(result, "a").moment.specifications).toEqual(a.specifications);
+    expect(resultFor(result, "b").moment.specifications).toEqual(b.specifications);
+  });
+
   it("does not backward-seed intermediate Moments outside isolated exact chains", () => {
     const one = duration("one", 1);
     const ab = edge("ab", "a", "b", "one");
