@@ -4,13 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import App, { MomentManager, TimelineManager } from "./App";
 
-vi.mock("./DurationManager", () => ({
-  DurationManager: () => null,
-}));
-
 const queryState = vi.hoisted(() => ({
   results: [] as Array<Record<string, unknown>>,
   status: "Exhausted",
+  calls: 0,
   pages: [] as Array<{
     results: Array<Record<string, unknown>>;
     status: string;
@@ -39,6 +36,7 @@ vi.mock("convex/react", () => ({
   useConvex: () => ({ query: vi.fn() }),
   useMutation: () => vi.fn(),
   usePaginatedQuery: () => {
+    queryState.calls++;
     const page = queryState.pages.shift();
     return {
       results: page?.results ?? queryState.results,
@@ -52,6 +50,7 @@ describe("App", () => {
   beforeEach(() => {
     queryState.results = [];
     queryState.status = "Exhausted";
+    queryState.calls = 0;
     queryState.pages = [];
   });
 
@@ -406,6 +405,39 @@ describe("App", () => {
     expect(markup).toContain('aria-label="Select Start, 2020-01-31" aria-pressed="true"');
     expect(markup).toContain('aria-label="Update Start"');
     expect(markup).toContain("Duration: Month (month)");
+  });
+
+  it("links each loaded relationship to its shared-page editor while more pages remain", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    moments[1] = {
+      ...moments[1]!,
+      specifications: [{
+        id: "bound/1", kind: "bounded", provenance: { kind: "authored" },
+        range: { minimum: { kind: "reference", reference: { kind: "moment", id: "start" }, inclusive: true } },
+      }],
+    } as typeof moments[number];
+    const orders = [{
+      _id: "order-2", constraintId: "order-2", subjectEntityId: "start",
+      referenceEntityId: "end", relation: "before", provenance: { kind: "authored" },
+    }];
+    queryState.pages = [
+      { results: moments, status: "CanLoadMore" },
+      { results: orders, status: "CanLoadMore" },
+      { results: durations, status: "CanLoadMore" },
+      { results: edges, status: "CanLoadMore" },
+    ];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(queryState.calls).toBe(4);
+    for (const id of ["edit-order-7-order-2", "edit-duration-6-edge-2", "edit-bound-3-end-7-bound%2F1"]) {
+      expect(markup).toContain(`href="#${encodeURIComponent(id)}"`);
+      expect(markup).toContain(`id="${id}" tabindex="-1"`);
+    }
+    expect(markup).toContain("Load more duration relationships");
+    expect(markup).toContain("Load more relationships");
   });
 
   it.each(["CanLoadMore", "LoadingMore", "LoadingFirstPage"])(

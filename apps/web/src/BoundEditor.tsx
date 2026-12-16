@@ -3,6 +3,7 @@ import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { describeMomentSpecification, momentDateLabel } from "./momentDisplay";
+import { relationshipTarget } from "./relationshipNavigation";
 
 type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
 type Endpoint = NonNullable<Extract<Specification, { kind: "bounded" }>["range"]["minimum"]>;
@@ -130,7 +131,9 @@ export function BoundEditor({
     <li>
       <details>
         <summary>Assertion {index + 1}: {describeMomentSpecification(specification, momentMap)}</summary>
-        <form className="bound-editor" onSubmit={(event) => void submit(event)}>
+        <form className="bound-editor" id={relationshipTarget("bound", moment._id, specification.id)}
+          tabIndex={-1} aria-label={`Edit assertion ${specification.id} for ${moment.name}`}
+          onSubmit={(event) => void submit(event)}>
           <p className="muted">Edit this assertion as a bounded date or Moment reference. Choose at least one endpoint.</p>
           {momentStatus !== "Exhausted" ? (
             <p className="muted">Moment choices may be incomplete. Load more moments to see other references.</p>

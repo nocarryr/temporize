@@ -1,0 +1,53 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EditRelationshipLink, relationshipTarget } from "./relationshipNavigation";
+
+const state = vi.hoisted(() => ({ value: false }));
+vi.mock("react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("react")>(),
+  useState: () => [state.value, (value: boolean) => { state.value = value; }],
+}));
+
+function link(tree: ReactNode): ReactElement<Record<string, unknown>> {
+  if (!isValidElement<{ children: ReactNode[] }>(tree)) throw new Error("Missing link container");
+  const anchor = tree.props.children.find((child) =>
+    isValidElement(child) && child.type === "a");
+  if (!isValidElement<Record<string, unknown>>(anchor)) throw new Error("Missing link");
+  return anchor;
+}
+
+describe("relationship navigation", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    state.value = false;
+  });
+
+  it("opens a collapsed bound editor and moves focus to the form", () => {
+    const details = { open: false };
+    const form = { closest: vi.fn(() => details), focus: vi.fn(), scrollIntoView: vi.fn() };
+    const getElementById = vi.fn(() => form);
+    vi.stubGlobal("document", { getElementById });
+    const target = relationshipTarget("bound", "moment", "assertion /1");
+    const anchor = link(EditRelationshipLink({ target, label: "Edit bound" }));
+    expect(anchor.props.href).toBe(`#${encodeURIComponent(target)}`);
+    const preventDefault = vi.fn();
+    (anchor.props.onClick as (event: unknown) => void)({ preventDefault });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(getElementById).toHaveBeenCalledWith(target);
+    expect(details.open).toBe(true);
+    expect(form.focus).toHaveBeenCalled();
+    expect(form.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("reports an unavailable form rather than silently navigating", () => {
+    vi.stubGlobal("document", { getElementById: () => null });
+    const props = { target: "gone", label: "Edit relationship" };
+    const anchor = link(EditRelationshipLink(props));
+    (anchor.props.onClick as (event: unknown) => void)({ preventDefault() {} });
+    const tree = EditRelationshipLink(props);
+    if (!isValidElement<{ children: ReactNode[] }>(tree)) throw new Error("Missing link container");
+    const status = tree.props.children.find((child) =>
+      isValidElement<{ role?: string }>(child) && child.props.role === "status");
+    expect(status).toBeDefined();
+  });
+});

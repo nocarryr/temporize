@@ -1,9 +1,9 @@
 import { getFunctionName } from "convex/server";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import { DurationManager } from "./DurationManager";
+import { DurationManager as DurationManagerWithPages } from "./DurationManager";
 
 const queryState = vi.hoisted(() => ({
   pages: [] as { results: unknown[]; status: string }[],
@@ -41,6 +41,23 @@ vi.mock("convex/react", () => ({
     loadMore: vi.fn(),
   }),
 }));
+
+function DurationManager(props: Omit<ComponentProps<typeof DurationManagerWithPages>, "durationPage" | "constraintPage">) {
+  const durations = queryState.pages.shift() ?? { results: [], status: "Exhausted" };
+  const constraints = queryState.pages.shift() ?? { results: [], status: "Exhausted" };
+  return DurationManagerWithPages({
+    ...props,
+    durationPage: { ...durations, results: durations.results as Doc<"durations">[], loadMore: vi.fn() },
+    constraintPage: {
+      ...constraints,
+      results: constraints.results.map((item) => {
+        const constraint = item as Doc<"durationConstraints">;
+        return { ...constraint, _id: constraint._id ?? constraint.constraintId as Id<"durationConstraints"> };
+      }),
+      loadMore: vi.fn(),
+    },
+  });
+}
 
 type Element = ReactElement<Record<string, unknown>>;
 

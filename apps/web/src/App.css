@@ -460,6 +460,11 @@ select:focus {
   margin-bottom: 0.5rem;
 }
 
+form[id^="edit-"]:focus {
+  outline: 3px solid #32856c;
+  outline-offset: 4px;
+}
+
 .create-constraint {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) auto;

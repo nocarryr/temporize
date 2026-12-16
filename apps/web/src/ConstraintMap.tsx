@@ -1,6 +1,7 @@
 import { parseEntityId } from "@temporize/core";
 import { analyzeCalculationDependencies } from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
+import { EditRelationshipLink, relationshipTarget } from "./relationshipNavigation";
 
 type Props = {
   moments: readonly Doc<"moments">[];
@@ -35,13 +36,6 @@ export function ConstraintMap({
     ["Durations", durationStatus],
     ["Duration relationships", durationConstraintStatus],
   ].filter(([, status]) => status !== "Exhausted").map(([name]) => name);
-  const cycles = analyzeCalculationDependencies(durationConstraints
-    .filter((edge) => momentById.has(edge.startEntityId) && momentById.has(edge.endEntityId))
-    .map((edge) => ({
-      input: { kind: "moment" as const, id: parseEntityId(edge.startEntityId) },
-      result: { kind: "moment" as const, id: parseEntityId(edge.endEntityId) },
-    })));
-
   function momentRef(id: string) {
     const moment = momentById.get(id);
     if (!moment) {
@@ -72,6 +66,18 @@ export function ConstraintMap({
         return [{ moment, specification, side, endpoint }];
       });
     }));
+  const dependencies = [
+    ...durationConstraints
+      .filter((edge) => momentById.has(edge.startEntityId) && momentById.has(edge.endEntityId))
+      .map((edge) => ({ input: edge.startEntityId, result: edge.endEntityId })),
+    ...bounds
+      .filter(({ endpoint }) => momentById.has(endpoint.reference.id))
+      .map(({ moment, endpoint }) => ({ input: endpoint.reference.id, result: moment.entityId })),
+  ];
+  const cycles = analyzeCalculationDependencies(dependencies.map(({ input, result }) => ({
+    input: { kind: "moment" as const, id: parseEntityId(input) },
+    result: { kind: "moment" as const, id: parseEntityId(result) },
+  })));
 
   return (
     <section className="constraint-map" aria-labelledby="constraint-map-heading">
@@ -83,8 +89,8 @@ export function ConstraintMap({
         : "All map pages loaded. References absent from their loaded type are missing."}</p>
       {cycles.kind === "cyclic" ? (
         <div className="map-warning">
-          <p>Dependency cycle warning: these Duration relationships form calculation cycles,
-            not necessarily contradictions.</p>
+          <p>Dependency cycle warning: these are structural dependencies, not necessarily
+            contradictions.</p>
           <ul>{cycles.cycles.map((cycle) => (
             <li key={cycle.entities.map((entity) => entity.id).join("|")}>
               {cycle.entities.map((entity, index) => (
@@ -94,8 +100,8 @@ export function ConstraintMap({
           ))}</ul>
         </div>
       ) : null}
-      <p className="muted">Cycle warnings cover loaded Duration start → end dependencies;
-        order relationships and reference bounds are not included in cycle analysis.</p>
+      <p className="muted">Cycle warnings cover loaded Duration start → end and authored
+        Moment-reference bound dependencies. Order relationships are not included in cycle analysis.</p>
       {orders.length + durationConstraints.length + bounds.length === 0 ? (
         <p>No relationships in the loaded pages.</p>
       ) : (
@@ -104,12 +110,16 @@ export function ConstraintMap({
             <li key={`order-${order._id}`}>
               <strong>Order:</strong> {momentRef(order.subjectEntityId)}{" "}
               {relationLabels[order.relation]} → {momentRef(order.referenceEntityId)}
+              <EditRelationshipLink target={relationshipTarget("order", order._id)}
+                label={`Edit Moment relationship ${order.constraintId}`} />
             </li>
           ))}
           {durationConstraints.map((edge) => (
             <li key={`duration-${edge._id}`}>
               <strong>Duration relationship:</strong> start {momentRef(edge.startEntityId)} → end{" "}
               {momentRef(edge.endEntityId)}; using {durationRef(edge.durationEntityId)}
+              <EditRelationshipLink target={relationshipTarget("duration", edge._id)}
+                label={`Edit Duration relationship ${edge.constraintId}`} />
             </li>
           ))}
           {bounds.map(({ moment, specification, side, endpoint }) => (
@@ -119,6 +129,8 @@ export function ConstraintMap({
                 ? (endpoint.inclusive ? "is on or after" : "is after")
                 : (endpoint.inclusive ? "is on or before" : "is before")} →{" "}
               {momentRef(endpoint.reference.id)} ({endpoint.inclusive ? "inclusive" : "exclusive"})
+              <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
+                label={`Edit ${side} bound for Moment ${moment.name}, assertion ${specification.id}`} />
             </li>
           ))}
         </ul>

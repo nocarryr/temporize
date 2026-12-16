@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import {
   parseEntityId,
   type CalendarDurationBounds,
@@ -14,6 +14,7 @@ import {
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { momentDateLabel } from "./momentDisplay";
+import { relationshipTarget } from "./relationshipNavigation";
 
 const units: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
 
@@ -137,11 +138,15 @@ export function DurationManager({
   timeline,
   moments,
   momentStatus,
+  durationPage,
+  constraintPage,
 }: {
   project: Doc<"projects">;
   timeline: Doc<"timelines">;
   moments: readonly Doc<"moments">[];
   momentStatus: string;
+  durationPage: { results: readonly Doc<"durations">[]; status: string; loadMore: (count: number) => void };
+  constraintPage: { results: readonly Doc<"durationConstraints">[]; status: string; loadMore: (count: number) => void };
 }) {
   const [name, setName] = useState("");
   const [durationKind, setDurationKind] = useState<"exact" | "bounded">("exact");
@@ -169,20 +174,12 @@ export function DurationManager({
   >({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { results: durations, status, loadMore } = usePaginatedQuery(
-    api.durations.list,
-    { projectId: project._id, timelineId: timeline._id },
-    { initialNumItems: 25 },
-  );
+  const { results: durations, status, loadMore } = durationPage;
   const {
     results: constraints,
     status: constraintStatus,
     loadMore: loadMoreConstraints,
-  } = usePaginatedQuery(
-    api.durations.listConstraints,
-    { projectId: project._id, timelineId: timeline._id },
-    { initialNumItems: 25 },
-  );
+  } = constraintPage;
   const createDuration = useMutation(api.durations.create);
   const updateDuration = useMutation(api.durations.update);
   const createBounded = useMutation(api.durations.createBounded);
@@ -717,6 +714,9 @@ export function DurationManager({
             return (
               <li className="project-item" key={constraint.constraintId}>
                 <form
+                  id={relationshipTarget("duration", constraint._id)}
+                  tabIndex={-1}
+                  aria-label={`Edit Duration relationship ${constraint.constraintId}`}
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(

@@ -33,6 +33,7 @@ import { ConstraintMap } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
 import { momentDateLabel } from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
+import { relationshipTarget } from "./relationshipNavigation";
 import "./App.css";
 
 const momentRelations: readonly MomentRelation[] = [
@@ -931,7 +932,7 @@ export function MomentManager({
         onSelectMoment={setSelectedEntityId}
       />
       <ol className="project-list moment-list" aria-live="polite">
-        {status === "LoadingFirstPage" ? (
+        {status === "LoadingFirstPage" && orderedMoments.length === 0 ? (
           <li className="empty-state">Loading moments...</li>
         ) : orderedMoments.length === 0 ? (
           <li className="empty-state">No moments yet. Add the first date.</li>
@@ -1187,7 +1188,7 @@ export function MomentManager({
             </button>
           </form>
         )}
-        {constraintStatus === "LoadingFirstPage" ? (
+        {constraintStatus === "LoadingFirstPage" && orderedConstraints.length === 0 ? (
           <p className="empty-state">Loading relationships...</p>
         ) : orderedConstraints.length === 0 ? (
           <p className="empty-state">No relationships yet.</p>
@@ -1218,6 +1219,9 @@ export function MomentManager({
                 >
                   <form
                     className="constraint-row"
+                    id={relationshipTarget("order", constraint._id)}
+                    tabIndex={-1}
+                    aria-label={`Edit Moment relationship ${constraint.constraintId}`}
                     onSubmit={(event) => {
                       event.preventDefault();
                       void runAction(
@@ -1346,6 +1350,8 @@ export function MomentManager({
         timeline={timeline}
         moments={orderedMoments}
         momentStatus={status}
+        durationPage={{ results: durations, status: durationStatus, loadMore: loadMoreDurations }}
+        constraintPage={{ results: durationConstraints, status: durationConstraintStatus, loadMore: loadMoreDurationConstraints }}
       />
       <section className="analysis-panel" aria-labelledby="analysis-heading">
         <h3 id="analysis-heading">Order-only constraint analysis</h3>

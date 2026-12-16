@@ -67,10 +67,31 @@ describe("ConstraintMap", () => {
     const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
     expect(markup).toContain("Dependency cycle warning");
     expect(markup).toContain("not necessarily contradictions");
-    expect(markup).toContain("order relationships and reference bounds are not included");
-    expect(renderToStaticMarkup(<ConstraintMap {...props()} />)).not.toContain("Dependency cycle warning");
+    expect(markup).toContain("Order relationships are not included");
+    expect(renderToStaticMarkup(<ConstraintMap {...props()}
+      moments={[moment("a"), moment("b")]} />)).not.toContain("Dependency cycle warning");
     expect(renderToStaticMarkup(<ConstraintMap {...props()}
       durationConstraints={[edge("self", "a", "a")]} />)).toContain("Dependency cycle warning");
+  });
+
+  it("finds bound-only and mixed structural cycles, but excludes order relationships", () => {
+    const bounded = (referenceId: string) => [{
+      id: "bound", kind: "bounded", provenance: { kind: "authored" },
+      range: { minimum: reference(referenceId, true) },
+    }];
+    const common = { ...props(), moments: [moment("a", bounded("b")), moment("b", bounded("a"))],
+      durationConstraints: [] };
+    const boundCycle = renderToStaticMarkup(<ConstraintMap {...common} />);
+    expect(boundCycle).toContain("Dependency cycle warning");
+    expect(boundCycle).toContain("structural dependencies, not necessarily");
+    const mixed = renderToStaticMarkup(<ConstraintMap {...common}
+      moments={[moment("a", bounded("b")), moment("b")]}
+      durationConstraints={[edge("ab", "a", "b")]} />);
+    expect(mixed).toContain("Dependency cycle warning");
+    const orderOnly = renderToStaticMarkup(<ConstraintMap {...common}
+      moments={[moment("a", bounded("b")), moment("b")]}
+      orders={[order("a", "b"), { ...order("b", "a"), _id: "other" as Doc<"momentConstraints">["_id"] }]} />);
+    expect(orderOnly).not.toContain("Dependency cycle warning");
   });
 
   it("selects relation endpoints and reflects the selection supplied by the workspace", () => {

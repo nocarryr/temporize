@@ -12,9 +12,15 @@ Accepted for the initial connected constraint workspace.
 - Distinguish references absent from fully loaded pages from those that may
   simply be unloaded. Report incomplete pages rather than presenting the map
   or its cycle warnings as complete.
-- Warn about cycles in the loaded Duration start-to-end calculation
-  dependencies without calling them contradictions. Ordering and reference
-  bounds are not included in this initial cycle view.
+- Warn about cycles in loaded Duration start-to-end and authored
+  Moment-reference bound dependencies. These cycles are structural, not
+  necessarily contradictions; order-only relationships are excluded.
+- Provide edit links from loaded relationships to their existing forms, including
+  Moment-reference bounds. Navigation opens collapsed bound editors and moves
+  focus to the form. If a target is no longer available, report that explicitly.
+- Share the Duration and Duration-relationship pages between the map and
+  DurationManager so every displayed Duration relationship has a loaded form,
+  even when more pages remain.
 
 ## Consequences
 
