@@ -368,6 +368,9 @@ export function DurationManager({
             return (
               <li className="project-item" key={duration.entityId}>
                 <form
+                  id={relationshipTarget("duration-entity", duration._id)}
+                  tabIndex={-1}
+                  aria-label={`Edit Duration ${duration.name}`}
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(

@@ -304,6 +304,8 @@ describe("DurationManager", () => {
     ];
 
     const forward = render(leapDates);
+    expect(forward).toContain('id="edit-duration-entity-8-duration"');
+    expect(forward).toContain('aria-label="Edit Duration One day"');
     expect(forward).toContain(
       "Derived signed elapsed calendar days (start to end): +2 days.",
     );

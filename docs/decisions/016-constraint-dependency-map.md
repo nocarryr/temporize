@@ -18,6 +18,8 @@ Accepted for the initial connected constraint workspace.
 - Provide edit links from loaded relationships to their existing forms, including
   Moment-reference bounds. Navigation opens collapsed bound editors and moves
   focus to the form. If a target is no longer available, report that explicitly.
+- Link each loaded, valid Duration in a relationship to its existing entity
+  editor; missing, unloaded, or invalid Durations cannot be edited from the map.
 - Share the Duration and Duration-relationship pages between the map and
   DurationManager so every displayed Duration relationship has a loaded form,
   even when more pages remain.

@@ -52,9 +52,17 @@ export function ConstraintMap({
 
   function durationRef(id: string) {
     const duration = durationById.get(id);
-    return <span className="map-duration">Duration: {duration
-      ? `${duration.name} (${id})`
-      : `${durationStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`}</span>;
+    if (!duration) {
+      return <span className="map-duration">Duration: {durationStatus === "Exhausted"
+        ? "missing" : "not loaded (or missing)"} ({id})</span>;
+    }
+    const editable = Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
+      Number(duration.unresolved === true) === 1;
+    return <>
+      <span className="map-duration">Duration: {duration.name} ({id})</span>
+      {editable ? <EditRelationshipLink target={relationshipTarget("duration-entity", duration._id)}
+        label={`Edit Duration ${duration.name} (${id})`} /> : <span> (invalid specification)</span>}
+    </>;
   }
 
   const bounds = moments.flatMap((moment) =>

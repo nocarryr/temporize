@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from "react";
 
-export function relationshipTarget(kind: "order" | "duration" | "bound", ...ids: string[]) {
+export function relationshipTarget(kind: "order" | "duration" | "duration-entity" | "bound", ...ids: string[]) {
   return `edit-${kind}-${ids.map((id) => `${id.length}-${encodeURIComponent(id)}`).join("-")}`;
 }
 

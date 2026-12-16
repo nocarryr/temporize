@@ -13,7 +13,9 @@ const order = (subject: string, reference: string) => ({
 const edge = (id: string, start: string, end: string, duration = "d") => ({
   _id: id, startEntityId: start, endEntityId: end, durationEntityId: duration,
 }) as Doc<"durationConstraints">;
-const duration = { _id: "d", entityId: "d", name: "Delay" } as Doc<"durations">;
+const duration = {
+  _id: "d", entityId: "d", name: "Delay", components: [{ unit: "days", value: 1 }],
+} as Doc<"durations">;
 const reference = (id: string, inclusive: boolean) => ({
   kind: "reference", reference: { kind: "moment", id }, inclusive,
 });
@@ -37,11 +39,24 @@ describe("ConstraintMap", () => {
     expect(markup).toContain("start ");
     expect(markup).toContain("→ end");
     expect(markup).toContain("Duration: Delay (d)");
+    expect(markup).toContain('aria-label="Edit Duration Delay (d)"');
+    expect(markup).toContain('href="#edit-duration-entity-1-d"');
     expect(markup).toContain("Authored minimum bound:");
     expect(markup).toContain("(exclusive)");
     expect(markup).toContain("Authored maximum bound:");
     expect(markup).toContain("Moment missing (c)");
     expect(markup).toContain("(inclusive)");
+  });
+
+  it("does not offer an entity editor for missing or invalid Durations", () => {
+    const invalid = renderToStaticMarkup(<ConstraintMap {...props()}
+      durations={[{ ...duration, unresolved: true }]} />);
+    expect(invalid).toContain("Duration: Delay (d)");
+    expect(invalid).toContain("(invalid specification)");
+    expect(invalid).not.toContain('aria-label="Edit Duration Delay (d)"');
+    const missing = renderToStaticMarkup(<ConstraintMap {...props()} durations={[]} />);
+    expect(missing).toContain("Duration: missing (d)");
+    expect(missing).not.toContain('aria-label="Edit Duration Delay (d)"');
   });
 
   it("distinguishes incomplete pages from missing references by type", () => {
