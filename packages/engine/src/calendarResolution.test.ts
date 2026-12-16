@@ -292,6 +292,38 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(impossibleRoot, "b").bounded).toBeUndefined();
   });
 
+  it("matches forward date arithmetic for bounded intermediate inverse chains", () => {
+    for (const start of ["2020-02-26", "2021-12-29"]) {
+      for (const first of [-3, 0, 4]) {
+        for (const second of [-2, 1, 5]) {
+          const lower = date(start);
+          const upper = lower.add({ days: 7 });
+          const middleLower = lower.add({ days: first + 2 });
+          const middleUpper = lower.add({ days: first + 5 });
+          const bound = (name: string, from: Temporal.PlainDate, to: Temporal.PlainDate):
+            TemporalSpecification<Temporal.PlainDate, "moment"> => ({
+              kind: "bounded", id: id(name), provenance: authored,
+              range: {
+                minimum: { kind: "value", value: from, inclusive: true },
+                maximum: { kind: "value", value: to, inclusive: true },
+              },
+            });
+          const result = resolve([
+            moment("a"),
+            moment("b", [bound("middle", middleLower, middleUpper)]),
+            moment("c", [bound("end", lower.add({ days: first + second }),
+              upper.add({ days: first + second }))]),
+          ], [duration("first", first), duration("second", second)],
+          [edge("ab", "a", "b", "first"), edge("bc", "b", "c", "second")]);
+          const range = resultFor(result, "a").bounded?.range;
+          expect(result.status).toBe("unresolved");
+          expect(range?.lower?.value.toString()).toBe(lower.add({ days: 2 }).toString());
+          expect(range?.upper?.value.toString()).toBe(lower.add({ days: 5 }).toString());
+        }
+      }
+    }
+  });
+
   it("does not backward-seed intermediate Moments outside isolated chains", () => {
     const one = duration("one", 1);
     const ab = edge("ab", "a", "b", "one");
