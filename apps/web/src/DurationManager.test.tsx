@@ -152,6 +152,30 @@ describe("DurationManager", () => {
     queryState.hookIndex = 0;
   });
 
+  it("reports invalid stored Duration specifications rather than displaying editable bounds", () => {
+    queryState.pages = [
+      { results: [{
+        _id: "invalid", entityId: "invalid", name: "Invalid",
+        components: [{ unit: "days", value: 1 }],
+        bounds: {
+          minimum: { expression: { components: [{ unit: "days", value: 2 }] }, inclusive: true },
+        },
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint", startEntityId: "start", endEntityId: "end",
+        durationEntityId: "invalid", provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const markup = renderToStaticMarkup(
+      <DurationManager project={project} timeline={timeline}
+        moments={moments} momentStatus="Exhausted" />,
+    );
+    expect(markup).toContain("Duration Invalid has an invalid specification");
+    expect(markup).toContain("Cannot calculate relationship because the Duration has an invalid specification.");
+    expect(markup).not.toContain('aria-label="Update Invalid"');
+  });
+
   it("renders ordered duration authoring and an anchored relationship result", () => {
     queryState.pages = [
       {
