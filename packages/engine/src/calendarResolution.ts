@@ -216,16 +216,14 @@ export function resolveCalendarDurations(
     }
     try {
       let candidate: { range: LiteralRange<DateValue>; provenance: DerivedProvenance } | undefined;
-      let impossible = false;
+      const rangeEvaluation = evaluateInverseCalendarDurationRangeConstraint(edge, duration, target.range);
+      const impossible = rangeEvaluation.kind === "contradiction";
       if (target.asserted === undefined) {
-        const evaluation = evaluateInverseCalendarDurationRangeConstraint(edge, duration, target.range);
-        impossible = evaluation.kind === "contradiction";
-        if (evaluation.kind === "derived") {
-          candidate = { range: evaluation.expectedStart, provenance: evaluation.provenance };
+        if (rangeEvaluation.kind === "derived") {
+          candidate = { range: rangeEvaluation.expectedStart, provenance: rangeEvaluation.provenance };
         }
-      } else {
+      } else if (rangeEvaluation.kind === "derived") {
         const evaluation = evaluateInverseCalendarDurationConstraint(edge, duration, target.asserted);
-        impossible = evaluation.kind === "contradiction";
         if (evaluation.kind === "derived") {
           candidate = {
             range: {

@@ -237,8 +237,27 @@ describe("resolveCalendarDurations", () => {
     expect(result.contradictions).toContainEqual({
       reason: "no-inverse-date", momentId: id("a"), constraintId: id("ab"),
     });
+
     expect(resultFor(result, "a").derived).toBeUndefined();
     expect(resultFor(result, "a").bounded).toBeUndefined();
+  });
+
+  it("reports impossible inverse dates at Temporal limits for exact ends", () => {
+    for (const [end, days] of [
+      ["-271821-04-19", 1],
+      ["+275760-09-13", -1],
+    ] as const) {
+      const result = resolve(
+        [moment("a"), moment("b", [exact(end)])],
+        [duration("offset", days)],
+        [edge("ab", "a", "b", "offset")],
+      );
+      expect(result.status).toBe("contradiction");
+      expect(result.contradictions).toContainEqual({
+        reason: "no-inverse-date", momentId: id("a"), constraintId: id("ab"),
+      });
+      expect(resultFor(result, "a").derived).toBeUndefined();
+    }
   });
 
   it("does not seed a root from an end already known to contradict another assertion", () => {

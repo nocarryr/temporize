@@ -39,7 +39,9 @@ Accepted for the portable exact-date calculation slice.
 - For root Moments without incoming relationships, an independently asserted
   end can also supply a backward day/week-only candidate, including a finite
   authored range. Endpoints preserve their inclusivity; representable-date
-  limits are applied at each reversed component. Ends blocked by dependency
+  limits are applied at each reversed component, including exact ends. An
+  empty inverse interval is a contradiction, not an unsupported calculation.
+  Ends blocked by dependency
   cycles or already known to contradict another assertion are not used as
   inverse anchors. Competing candidates are checked before propagation;
   non-singleton correlations and month/year inversion remain unresolved.
@@ -67,9 +69,8 @@ version-2 project archives preserve them. Duration diagnostics are currently
 per relationship. Portable combined analysis projects derived calendar ranges
 through ordering constraints, but does not yet feed projected ranges back into
 calendar resolution, derive arbitrary intermediate Moments backward, or fully
-resolve relative Moment bounds. The bounded
-Duration type, date-range evaluation, network resolution, and derived
+resolve relative Moment bounds. Bounded and unresolved Moment assertions are persisted and editable, subject
+to the limitations in decision 014. The bounded Duration type and derived
 calendar-day values are not yet persisted or exposed in the workspace or
-archives. Moments still require exact dates in persistence. Unresolved Moments,
-persisted derived Duration entities, mixed precision, and cross-timeline
-relationships remain future work.
+archives. Persisted derived Duration entities, mixed precision, and
+cross-timeline relationships remain future work.
