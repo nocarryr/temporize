@@ -18,12 +18,23 @@ Accepted for the portable exact-date calculation slice.
 - Without a sufficiently precise anchor, retain the assertion as unresolved;
   never infer an anchor or invert calendar arithmetic. The derived provenance
   records the start, duration, and constraint as inputs.
+- Portable bounded Durations retain separately authored minimum and maximum
+  expressions and inclusive or exclusive endpoints. With an exact date anchor,
+  evaluate each expression independently in its authored order; compare only
+  the resulting dates, never unanchored calendar quantities. A bounded
+  relationship can derive a date range or check an asserted end. The resulting
+  date-only range is contradictory if it contains no representable day.
+- Given two exact date-only Moments, a derived Duration records the signed
+  calendar-day difference, both endpoints, and derived provenance. This does
+  not infer a years-and-months expression or replace authored Durations.
 
 ## Consequences
 
 The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
 per relationship and are not integrated with whole-model cycle and range
-analysis. Moments still require exact dates. Unresolved Moments, bounded and
-derived Duration entities, mixed precision, and cross-timeline relationships
-remain future work.
+analysis. The bounded Duration type, date-range evaluation, and derived
+calendar-day values are portable core capabilities, not yet persisted or
+exposed in the workspace or archives. Moments still require exact dates in
+persistence. Unresolved Moments, persisted derived Duration entities, mixed
+precision, and cross-timeline relationships remain future work.

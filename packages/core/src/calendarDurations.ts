@@ -12,8 +12,28 @@ export interface CalendarDurationExpression {
   readonly components: readonly CalendarDurationComponent[];
 }
 
+export interface CalendarDurationBound {
+  readonly expression: CalendarDurationExpression;
+  readonly inclusive: boolean;
+}
+
+export type CalendarDurationBounds =
+  | {
+      readonly minimum: CalendarDurationBound;
+      readonly maximum?: CalendarDurationBound;
+    }
+  | {
+      readonly minimum?: CalendarDurationBound;
+      readonly maximum: CalendarDurationBound;
+    };
+
 export interface DefinedCalendarDuration extends NamedEntity<"duration"> {
   readonly expression: CalendarDurationExpression;
+  readonly provenance: AuthoredProvenance;
+}
+
+export interface BoundedCalendarDuration extends NamedEntity<"duration"> {
+  readonly bounds: CalendarDurationBounds;
   readonly provenance: AuthoredProvenance;
 }
 

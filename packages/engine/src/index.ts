@@ -1,12 +1,18 @@
 export {
+  evaluateBoundedCalendarDurationConstraint,
+  evaluateCalendarDurationBounds,
   evaluateCalendarDurationConstraint,
   evaluateCalendarDurationExpressions,
 } from "./calendarDurations.js";
 export type {
+  BoundedCalendarDurationConstraintEvaluation,
+  CalendarDurationBoundsEvaluation,
   CalendarDurationConstraintEvaluation,
   CalendarDurationEvaluation,
   CalendarDurationEvaluationStep,
 } from "./calendarDurations.js";
+export { deriveCalendarDuration } from "./derivedDurations.js";
+export type { DerivedCalendarDuration } from "./derivedDurations.js";
 export { intersectRanges } from "./ranges.js";
 export type {
   LiteralRange,
