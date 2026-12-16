@@ -60,26 +60,63 @@ export function analyzeCalendarMomentModel(
   const anchors = new Map<EntityId, CalendarOrderAnchor>();
   if (orderConsistency.kind === "consistent" && independentOrder.kind === "consistent" &&
       baseline.status !== "contradiction" && baseline.cycles.kind !== "cyclic") {
+    const singletonRanges = new Map(independentOrder.momentRanges.flatMap((result) => {
+      if (result.kind !== "feasible") return [];
+      const value = singleDateInRange(result.range);
+      return value === undefined ? [] : [[result.moment.id, { value, result }] as const];
+    }));
+    const independentValues = new Map(
+      [...singletonRanges].map(([id, entry]) => [id, entry.value]),
+    );
+    const specificationIds = new Set(
+      [...moments.values()].flatMap((moment) => moment.specifications.map((specification) => specification.id)),
+    );
     for (const result of independentOrder.momentRanges) {
       if (result.kind !== "feasible" ||
           calendarConstraints.some((edge) => edge.end.id === result.moment.id) ||
           !calendarConstraints.some((edge) => edge.start.id === result.moment.id)) continue;
       const moment = moments.get(result.moment.id)!;
       const analysis = analyzeMomentSpecifications(moment.specifications, compare);
-      if (analysis.kind === "contradiction" ||
-          (analysis.kind === "unresolved" && analysis.reason === "relative-reference")) continue;
+      if (analysis.kind === "contradiction") continue;
       const authoredRange = analysis.kind === "feasible" ? analysis.range : analysis.knownRange;
       if (authoredRange !== undefined && singleDateInRange(authoredRange) !== undefined) continue;
       const value = singleDateInRange(result.range);
       if (value === undefined) continue;
+      const relativeConstraints = extractMomentReferenceConstraints(moment);
+      if (checkMomentConstraintValueMap(independentValues, relativeConstraints, compare).kind !== "consistent") {
+        continue;
+      }
+      const relativeReferences = analysis.kind === "unresolved" ? analysis.references : [];
+      const referenceRanges = relativeReferences.map((reference) => singletonRanges.get(reference.id));
+      if (referenceRanges.some((entry) => entry === undefined)) continue;
+      const assertionIds = new Set(result.assertionIds);
+      const constraintIds = new Set(result.constraintIds);
+      for (const constraint of relativeConstraints) {
+        assertionIds.add(constraint.id);
+        constraintIds.add(constraint.id);
+      }
+      for (const entry of referenceRanges) {
+        for (const id of entry!.result.assertionIds) assertionIds.add(id);
+        for (const id of entry!.result.constraintIds) constraintIds.add(id);
+      }
+      if (relativeReferences.length > 0) {
+        for (const id of constraintIds) {
+          if (specificationIds.has(id)) assertionIds.add(id);
+        }
+      }
       anchors.set(moment.id, {
         value,
+        ...(relativeReferences.length === 0 ? {} : {
+          verifiedRelativeValues: new Map(relativeReferences.map((reference) =>
+            [reference.id, independentValues.get(reference.id)!] as const)),
+        }),
         provenance: {
           kind: "derived",
           method: "independent-order-projection",
           inputs: [
-            ...result.assertionIds.map((id) => ({ kind: "assertion", id })),
-            ...result.constraintIds.map((id) => ({ kind: "constraint", id })),
+            ...[...assertionIds].sort().map((id) => ({ kind: "assertion", id })),
+            ...[...constraintIds].sort().map((id) => ({ kind: "constraint", id })),
+            ...relativeReferences,
           ],
         },
       });

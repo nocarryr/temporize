@@ -6,6 +6,7 @@ import {
   type DefinedCalendarDuration,
   type MomentConstraint,
   type MomentEntity,
+  type TemporalSpecification,
   type UnresolvedCalendarDuration,
 } from "@temporize/core";
 import { describe, expect, it } from "vitest";
@@ -49,6 +50,194 @@ const order = (relation: MomentConstraint["relation"]): MomentConstraint => ({
   reference: reference("start"),
   relation,
   provenance: authored,
+});
+
+describe("relative order-derived calendar roots", () => {
+  const exactMoment = (name: string, value: string): MomentEntity<Temporal.PlainDate> => ({
+    ...reference(name), name,
+    specifications: [{
+      kind: "exact", id: id(`${name}-date`), value: Temporal.PlainDate.from(value), provenance: authored,
+    }],
+  });
+  const lower = exactMoment("lower", "2020-01-30");
+  const upper = exactMoment("upper", "2020-02-01");
+  const prior = exactMoment("prior", "2020-01-01");
+  const loose: MomentEntity<Temporal.PlainDate> = { ...reference("loose"), name: "Loose", specifications: [] };
+  const rootBounds: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+    kind: "bounded", id: id("root-window"), provenance: authored,
+    range: {
+      minimum: { kind: "reference", reference: reference("lower"), inclusive: false },
+      maximum: { kind: "reference", reference: reference("upper"), inclusive: false },
+    },
+  };
+  const looseBound: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+    kind: "bounded", id: id("loose-bound"), provenance: authored,
+    range: { minimum: { kind: "reference", reference: reference("loose"), inclusive: true } },
+  };
+  const root: MomentEntity<Temporal.PlainDate> = {
+    ...reference("root"), name: "Root", specifications: [rootBounds, looseBound],
+  };
+  const next = { ...end, ...reference("next") };
+  const last = { ...end, ...reference("last") };
+  const oneDay: DefinedCalendarDuration = {
+    ...duration, id: id("day"), expression: { components: [{ unit: "days", value: 1 }] },
+  };
+  const first = { ...calendarConstraint, id: id("root-next"), start: reference("root"), end: reference("next") };
+  const second = {
+    ...calendarConstraint, id: id("next-last"), start: reference("next"), end: reference("last"),
+    duration: { kind: "duration" as const, id: oneDay.id },
+  };
+  const referenceOrder: MomentConstraint = {
+    ...order("at"), id: id("loose-at-prior"), subject: reference("loose"), reference: reference("prior"),
+  };
+  const all = [lower, upper, prior, loose, root, next, last];
+  const calendarDurations = new Map([[duration.id, duration], [oneDay.id, oneDay]]);
+  const analyze = (
+    items = all,
+    edges = [first, second],
+    constraints = [referenceOrder],
+    durationMap: ReadonlyMap<ReturnType<typeof id>, DefinedCalendarDuration | UnresolvedCalendarDuration> = calendarDurations,
+  ) => analyzeCalendarMomentModel(
+    new Map(items.map((item) => [item.id, item])), durationMap, edges, constraints,
+  );
+  const derived = (result: ReturnType<typeof analyze>, name: string) =>
+    result.calendar.moments.find((entry) => entry.moment.id === id(name))?.derived;
+
+  it("verifies all relative bounds against order-only singletons and preserves provenance", () => {
+    const result = analyze();
+    expect(result.status).toBe("consistent");
+    const rootResult = result.calendar.moments.find((entry) => entry.moment.id === root.id)!;
+    expect(rootResult.moment).toBe(root);
+    expect(root.specifications).toEqual([rootBounds, looseBound]);
+    expect(rootResult.derived?.value.toString()).toBe("2020-01-31");
+    expect(derived(result, "next")?.value.toString()).toBe("2020-02-29");
+    expect(derived(result, "last")?.value.toString()).toBe("2020-03-01");
+    const provenance = rootResult.derived?.provenance[0];
+    expect(provenance?.inputs).toEqual(expect.arrayContaining([
+      { kind: "assertion", id: id("lower-date") },
+      { kind: "assertion", id: id("upper-date") },
+      { kind: "assertion", id: id("prior-date") },
+      { kind: "assertion", id: id("root-window") },
+      { kind: "assertion", id: id("loose-bound") },
+      { kind: "constraint", id: id("root-window") },
+      { kind: "constraint", id: id("loose-bound") },
+      { kind: "constraint", id: id("loose-at-prior") },
+      reference("lower"), reference("upper"), reference("loose"),
+    ]));
+    expect(derived(result, "last")?.provenance).toEqual(expect.arrayContaining([
+      provenance,
+      expect.objectContaining({ inputs: [first.start, first.duration, { kind: "constraint", id: first.id }] }),
+      expect.objectContaining({ inputs: [second.start, second.duration, { kind: "constraint", id: second.id }] }),
+    ]));
+    expect(result.exactOrderChecks.kind).toBe("consistent");
+    expect(result.exactOrderChecks.checkedConstraintIds).toEqual(
+      expect.arrayContaining([id("root-window"), id("loose-bound")]),
+    );
+  });
+
+  it("does not anchor when even a non-binding reference is unresolved or missing", () => {
+    const unresolved = analyze(all, [first, second], []);
+    expect(unresolved.status).toBe("unresolved");
+    expect(derived(unresolved, "root")).toBeUndefined();
+    expect(derived(unresolved, "next")).toBeUndefined();
+    expect(unresolved.calendar.unresolved).toContainEqual({ reason: "relative-bound", momentId: root.id });
+    expect(unresolved.exactOrderChecks.kind).toBe("unresolved");
+    if (unresolved.exactOrderChecks.kind !== "unresolved") throw new Error("Expected unresolved order checks.");
+    expect(unresolved.exactOrderChecks.unresolvedConstraintIds).toContain(id("loose-bound"));
+    const missing = analyze(all.filter((item) => item !== loose), [first, second], []);
+    expect(missing.status).toBe("unresolved");
+    expect(derived(missing, "root")).toBeUndefined();
+    expect(derived(missing, "next")).toBeUndefined();
+    expect(missing.calendar.unresolved).toContainEqual({ reason: "missing-moment", momentId: loose.id });
+  });
+
+  it("does not confuse a checked endpoint with another unresolved endpoint sharing its assertion ID", () => {
+    const partialRoot: MomentEntity<Temporal.PlainDate> = {
+      ...root, specifications: [{
+        kind: "bounded", id: id("partial-window"), provenance: authored,
+        range: {
+          minimum: { kind: "reference", reference: reference("lower"), inclusive: false },
+          maximum: { kind: "reference", reference: reference("loose"), inclusive: true },
+        },
+      }],
+    };
+    const result = analyze(all.map((item) => item === root ? partialRoot : item), [first, second], [{
+      ...order("before"), id: id("root-before-upper"),
+      subject: reference("root"), reference: reference("upper"),
+    }]);
+    expect(result.status).toBe("unresolved");
+    expect(derived(result, "root")).toBeUndefined();
+    expect(derived(result, "next")).toBeUndefined();
+    expect(result.calendar.unresolved).toContainEqual({ reason: "relative-bound", momentId: root.id });
+    expect(result.exactOrderChecks.kind).toBe("unresolved");
+    if (result.exactOrderChecks.kind !== "unresolved") throw new Error("Expected unresolved order checks.");
+    expect(result.exactOrderChecks.checkedConstraintIds).toContain(id("partial-window"));
+    expect(result.exactOrderChecks.unresolvedConstraintIds).toContain(id("partial-window"));
+  });
+
+  it("does not use a calendar-derived reference singleton or an authored singleton root as a new anchor", () => {
+    const calendarReference = analyze(all, [first, second, {
+      ...first, id: id("prior-loose"), start: reference("prior"), end: reference("loose"),
+      duration: { kind: "duration", id: oneDay.id },
+    }], []);
+    expect(calendarReference.status).toBe("unresolved");
+    expect(derived(calendarReference, "loose")?.value.toString()).toBe("2020-01-02");
+    expect(derived(calendarReference, "root")).toBeUndefined();
+    expect(derived(calendarReference, "next")).toBeUndefined();
+    const fixedRoot: MomentEntity<Temporal.PlainDate> = {
+      ...root, specifications: [...root.specifications, {
+        kind: "exact", id: id("root-date"),
+        value: Temporal.PlainDate.from("2020-01-31"), provenance: authored,
+      }],
+    };
+    const fixed = analyze(all.map((item) => item === root ? fixedRoot : item));
+    expect(fixed.status).toBe("unresolved");
+    expect(derived(fixed, "root")).toBeUndefined();
+    expect(derived(fixed, "next")).toBeUndefined();
+  });
+
+  it("rejects competing bounds, calendar cycles and incoming edges", () => {
+    const incompatible = { ...prior, specifications: [{
+      kind: "exact" as const, id: id("prior-date"),
+      value: Temporal.PlainDate.from("2020-02-02"), provenance: authored,
+    }] };
+    const conflict = analyze(all.map((item) => item === prior ? incompatible : item));
+    expect(conflict.status).toBe("contradiction");
+    expect(derived(conflict, "root")).toBeUndefined();
+    expect(derived(conflict, "next")).toBeUndefined();
+    const cycle = analyze(all, [first, second, {
+      ...first, id: id("reverse"), start: reference("last"), end: reference("root"),
+    }]);
+    expect(cycle.status).toBe("unresolved");
+    expect(cycle.calendar.cycles.kind).toBe("cyclic");
+    expect(derived(cycle, "root")).toBeUndefined();
+    expect(derived(cycle, "next")).toBeUndefined();
+    const incoming = analyze(all, [first, second, {
+      ...first, id: id("incoming"), start: reference("missing"), end: reference("root"),
+    }]);
+    expect(incoming.status).toBe("unresolved");
+    expect(derived(incoming, "root")).toBeUndefined();
+    expect(derived(incoming, "next")).toBeUndefined();
+  });
+
+  it("retains forward calendar contradictions and unsupported evaluation", () => {
+    const fixedLast = exactMoment("last", "2020-03-02");
+    const conflict = analyze(all.map((item) => item === last ? fixedLast : item));
+    expect(conflict.status).toBe("contradiction");
+    expect(conflict.calendar.contradictions).toContainEqual({
+      reason: "asserted-date-mismatch", momentId: last.id, constraintId: second.id,
+    });
+    const bad: DefinedCalendarDuration = {
+      ...duration, expression: { components: [{ unit: "days", value: 1.5 }] },
+    };
+    const unsupported = analyze(all, [first, second], [referenceOrder], new Map([[bad.id, bad], [oneDay.id, oneDay]]));
+    expect(unsupported.status).toBe("unresolved");
+    expect(unsupported.calendar.unresolved).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: "unsupported-evaluation", constraintId: first.id }),
+    ]));
+    expect(derived(unsupported, "next")).toBeUndefined();
+    expect(derived(unsupported, "last")).toBeUndefined();
+  });
 });
 const moments = new Map([[start.id, start], [end.id, end]]);
 const durations = new Map([[duration.id, duration]]);
@@ -516,8 +705,9 @@ describe("analyzeCalendarMomentModel", () => {
       new Map([lower, relativeRoot, upper, end].map((item) => [item.id, item])),
       durations, [rootEdge], orders,
     );
-    expect(relative.status).toBe("unresolved");
-    expect(relative.calendar.moments.find((item) => item.moment.id === end.id)?.derived).toBeUndefined();
+    expect(relative.status).toBe("consistent");
+    expect(relative.calendar.moments.find((item) => item.moment.id === end.id)
+      ?.derived?.value.toString()).toBe("2020-03-01");
 
     const conflictingRoot: MomentEntity<Temporal.PlainDate> = {
       ...root, specifications: [

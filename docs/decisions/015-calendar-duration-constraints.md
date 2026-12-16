@@ -89,9 +89,15 @@ Accepted for the portable exact-date calculation slice.
   uses authored Moment specifications and supplied order/reference constraints
   only, never calendar-derived ranges. It must have no order contradiction or
   missing references; the calendar network must have no cycle or previously
-  known contradiction. Roots with incoming calendar edges, relative bounds,
-  conflicting literal assertions, or an authored singleton are excluded.
+  known contradiction. Roots with incoming calendar edges, conflicting literal
+  assertions, or an authored singleton are excluded. A root with relative
+  bounds can be used only if every bound is explicitly checked against a
+  singleton reference date from that same independent order projection,
+  including bounds that do not determine the root's projected endpoints.
+  The calendar-only resolver retains its relative-bound diagnostic; combined
+  checks resolve it only when the bounds are actually checked.
   Order-derived provenance records assertion and ordering constraint IDs, and
+  includes the checked relative assertions and their reference projections;
   forward calendar results retain that provenance and the relationship chain.
   Original Moments and their authored assertions are never rewritten. Missing
   and unsupported calendar dependencies remain unresolved.

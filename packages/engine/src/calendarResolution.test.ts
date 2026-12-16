@@ -192,6 +192,52 @@ describe("resolveCalendarDurations", () => {
     )).toThrow("Invalid order-derived calendar anchor");
   });
 
+  it("requires complete, satisfied relative-bound evidence for an order anchor", () => {
+    const relative: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("window"), provenance: authored,
+      range: {
+        minimum: { kind: "reference", reference: ref("lower"), inclusive: false },
+        maximum: { kind: "reference", reference: ref("upper"), inclusive: true },
+      },
+    };
+    const root = moment("a", [relative]);
+    const lower = moment("lower", [exact("2020-01-01")]);
+    const upper = moment("upper", [exact("2020-01-02")]);
+    const target = moment("b");
+    const one = duration("one", 1);
+    const ab = edge("ab", "a", "b", "one");
+    const anchor = {
+      value: date("2020-01-02"),
+      provenance: { kind: "derived" as const, inputs: [{ kind: "assertion", id: relative.id }] },
+    };
+    const run = (references?: ReadonlyMap<ReturnType<typeof id>, Temporal.PlainDate>) =>
+      resolveCalendarDurationsWithOrderAnchors(
+        byId([root, lower, upper, target]), byId([one]), [ab],
+        new Map([[root.id, {
+          ...anchor, ...(references === undefined ? {} : { verifiedRelativeValues: references }),
+        }]]),
+      );
+    expect(() => run()).toThrow("Invalid order-derived calendar anchor");
+    expect(() => run(new Map([[lower.id, date("2020-01-01")]])))
+      .toThrow("Invalid order-derived calendar anchor");
+    expect(() => run(new Map([[lower.id, date("2020-01-02")], [upper.id, date("2020-01-02")]])))
+      .toThrow("Invalid order-derived calendar anchor");
+    expect(() => run(new Map([[lower.id, date("2020-01-01")], [upper.id, date("2020-01-01")]])))
+      .toThrow("Invalid order-derived calendar anchor");
+    expect(() => resolveCalendarDurationsWithOrderAnchors(
+      byId([root, lower, target]), byId([one]), [ab],
+      new Map([[root.id, {
+        ...anchor,
+        verifiedRelativeValues: new Map([[lower.id, date("2020-01-01")], [upper.id, date("2020-01-02")]]),
+      }]]),
+    )).toThrow("Invalid order-derived calendar anchor");
+    const valid = run(new Map([[lower.id, date("2020-01-01")], [upper.id, date("2020-01-02")]]));
+    expect(resultFor(valid, "a").moment).toBe(root);
+    expect(resultFor(valid, "a").derived?.value.toString()).toBe("2020-01-02");
+    expect(resultFor(valid, "b").derived?.value.toString()).toBe("2020-01-03");
+    expect(valid.unresolved).toContainEqual({ reason: "relative-bound", momentId: root.id });
+  });
+
   it("does not propagate conflicting incoming candidates or asserted mismatches", () => {
     const a = moment("a", [exact("2020-01-01")]);
     const b = moment("b", [exact("2020-01-03")]);

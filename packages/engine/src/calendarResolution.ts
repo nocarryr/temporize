@@ -85,6 +85,8 @@ interface Candidate {
 export interface CalendarOrderAnchor {
   readonly value: DateValue;
   readonly provenance: DerivedProvenance;
+  /** Singleton reference dates established by the independent order projection. */
+  readonly verifiedRelativeValues?: ReadonlyMap<EntityId, DateValue>;
 }
 
 const compareIds = (left: EntityId, right: EntityId): number =>
@@ -169,8 +171,24 @@ export function resolveCalendarDurationsWithOrderAnchors(
     const state = states.get(id);
     if (state === undefined || cycles.kind === "cyclic" ||
         (incoming.get(id)?.length ?? 0) !== 0 ||
-        state.asserted !== undefined || state.relative || state.incompatible) {
+        state.asserted !== undefined || state.incompatible) {
       throw new Error(`Invalid order-derived calendar anchor for Moment ${id}.`);
+    }
+    if (state.relative) {
+      const anchor = orderAnchors.get(id)!;
+      const analysis = analyzeMomentSpecifications(
+        moments.get(id)!.specifications, (left, right) => Temporal.PlainDate.compare(left, right),
+      );
+      if (analysis.kind !== "unresolved" || analysis.relativeBounds.some((bound) => {
+        const reference = anchor.verifiedRelativeValues?.get(bound.reference.id);
+        if (reference === undefined || !moments.has(bound.reference.id)) return true;
+        const order = Temporal.PlainDate.compare(anchor.value, reference);
+        return bound.direction === "minimum"
+          ? order < 0 || (order === 0 && !bound.inclusive)
+          : order > 0 || (order === 0 && !bound.inclusive);
+      })) {
+        throw new Error(`Invalid order-derived calendar anchor for Moment ${id}.`);
+      }
     }
   }
   const blocked = new Set<EntityId>();
@@ -579,7 +597,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
         }
       }
     }
-    if (!invalid && !incomplete && !state.relative) {
+    if (!invalid && !incomplete && (!state.relative || orderAnchor !== undefined)) {
       for (const provenance of inheritedOrderProvenance) {
         if (!provenances.includes(provenance)) provenances.push(provenance);
       }
