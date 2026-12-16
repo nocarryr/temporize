@@ -78,7 +78,7 @@ interface Candidate {
 const compareIds = (left: EntityId, right: EntityId): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-/** Resolves forward calendar relationships; it never inverts calendar arithmetic. */
+/** Resolves forward relationships and conservative day/week inverse root seeds. */
 export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
   durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>,
@@ -109,11 +109,7 @@ export function resolveCalendarDurations(
     const range = analysis.kind === "feasible" ? analysis.range :
       analysis.kind === "unresolved" ? analysis.knownRange : undefined;
     const incompatible = analysis.kind === "contradiction" || !rangeHasDate(range);
-    const lower = range?.lower;
-    const upper = range?.upper;
-    const asserted = lower !== undefined && upper !== undefined &&
-      lower.inclusive && upper.inclusive && lower.value.equals(upper.value)
-      ? lower.value : undefined;
+    const asserted = range === undefined ? undefined : singleDate(range);
     const relative = analysis.kind === "unresolved" && analysis.reason === "relative-reference";
     states.set(moment.id, { range, asserted, relative, incompatible });
     incoming.set(moment.id, []);
@@ -203,19 +199,21 @@ export function resolveCalendarDurations(
     const source = states.get(edge.start.id);
     const target = states.get(edge.end.id);
     const duration = durations.get(edge.duration.id);
+    const end = target?.asserted;
     if (
       source === undefined || source.asserted !== undefined ||
       source.incompatible || source.relative ||
       (incoming.get(edge.start.id)?.length ?? 0) > 0 ||
       blocked.has(edge.start.id) ||
-      target?.asserted === undefined || target.incompatible || target.relative ||
+      end === undefined || target?.incompatible || target?.relative ||
+      invalidAssertions.has(edge.end.id) ||
       duration === undefined || "bounds" in duration
     ) {
       continue;
     }
     try {
       const evaluation = evaluateInverseCalendarDurationConstraint(
-        edge, duration, target.asserted,
+        edge, duration, end,
       );
       if (evaluation.kind === "derived") {
         const seeds = inverseSeeds.get(edge.start.id) ?? [];

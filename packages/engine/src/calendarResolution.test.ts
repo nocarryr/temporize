@@ -157,6 +157,49 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(month, "a").derived).toBeUndefined();
   });
 
+  it("uses an authored singleton end range but not a wider range as an inverse anchor", () => {
+    const range = (maximum: string): TemporalSpecification<Temporal.PlainDate, "moment"> => ({
+      kind: "bounded", id: id("end-range"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: date("2020-01-01"), inclusive: false },
+        maximum: { kind: "value", value: date(maximum), inclusive: false },
+      },
+    });
+    const relationship = edge("ab", "a", "b", "one");
+    const singleton = resolve(
+      [moment("a"), moment("b", [range("2020-01-03")])],
+      [duration("one", 1)], [relationship],
+    );
+    expect(singleton.status).toBe("consistent");
+    expect(resultFor(singleton, "a").derived?.value.toString()).toBe("2020-01-01");
+    expect(resultFor(singleton, "a").derived?.provenance[0]?.inputs)
+      .toContainEqual(relationship.end);
+    expect(resultFor(singleton, "b").derived).toBeUndefined();
+
+    const wider = resolve(
+      [moment("a"), moment("b", [range("2020-01-04")])],
+      [duration("one", 1)], [relationship],
+    );
+    expect(wider.status).toBe("unresolved");
+    expect(resultFor(wider, "a").derived).toBeUndefined();
+  });
+
+  it("does not seed a root from an end already known to contradict another assertion", () => {
+    const result = resolve(
+      [moment("a"), moment("b", [exact("2020-01-05")]),
+        moment("c", [exact("2020-01-01")]), moment("d")],
+      [duration("one", 1)],
+      [edge("ab", "a", "b", "one"), edge("cb", "c", "b", "one"),
+        edge("ad", "a", "d", "one")],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.contradictions).toContainEqual({
+      reason: "asserted-date-mismatch", momentId: id("b"), constraintId: id("cb"),
+    });
+    expect(resultFor(result, "a").derived).toBeUndefined();
+    expect(resultFor(result, "d").derived).toBeUndefined();
+  });
+
   it("reports cycles separately, blocks downstream, and checks independent assertions", () => {
     const one = duration("one", 1);
     const zero = duration("zero", 0);
