@@ -14,6 +14,8 @@ Accepted for the initial date-only timeline projection.
   Separately selecting a loaded order or Duration relationship identifies each
   loaded endpoint on the rail, with subject/reference or start/end labels.
   Relationship selection does not replace the independently selected Moment.
+- Allow relationship selection from the timeline as well as the constraint map,
+  using the same transient selection and only loaded relationships.
 - Derive relationship endpoints from the current pages. Identify unavailable
   endpoints and stale or unloaded relationships instead of inventing markers;
   allow relationship selection to be cleared.

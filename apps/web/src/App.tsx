@@ -726,6 +726,26 @@ export function MomentManager({
       ? [{ id: selectedDuration.startEntityId, role: "Start" },
         { id: selectedDuration.endEntityId, role: "End" }]
       : [];
+  const relationshipKey = (selection: RelationshipSelection) =>
+    JSON.stringify([selection.kind, selection.id]);
+  const endpointLabel = (id: string) => {
+    const moment = momentByEntityId.get(id);
+    return moment ? `${moment.name} (${id})`
+      : `Moment ${status === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`;
+  };
+  const selectableRelationships: { selection: RelationshipSelection; label: string }[] = [
+    ...orderedConstraints.map((order) => ({
+      selection: { kind: "order" as const, id: order._id },
+      label: `Moment: ${endpointLabel(order.subjectEntityId)} ${momentRelationLabels[order.relation]} ${endpointLabel(order.referenceEntityId)} (${order.constraintId})`,
+    })),
+    ...durationConstraints.map((edge) => ({
+      selection: { kind: "duration" as const, id: edge._id },
+      label: `Duration: ${endpointLabel(edge.startEntityId)} → ${endpointLabel(edge.endEntityId)} (${edge.constraintId})`,
+    })),
+  ];
+  const selectedRelationshipKey = selectedRelationship === null ? "" : relationshipKey(selectedRelationship);
+  const selectedRelationshipIsLoaded = selectableRelationships.some(({ selection }) =>
+    relationshipKey(selection) === selectedRelationshipKey);
   const selectedSubjectEntityId = momentByEntityId.has(subjectEntityId)
     ? subjectEntityId
     : activeEntityId;
@@ -889,6 +909,31 @@ export function MomentManager({
                 label={`Edit selected Moment ${activeMoment.name}`} />
             </p>
           )}
+          <label className="field">
+            <span>Timeline relationship</span>
+            <select value={selectedRelationshipKey}
+              onChange={(event) => {
+                if (event.target.value === "") {
+                  setSelectedRelationship(null);
+                  return;
+                }
+                const selected = selectableRelationships.find(({ selection }) =>
+                  relationshipKey(selection) === event.target.value);
+                if (selected === undefined) throw new Error("Selected relationship is not loaded.");
+                setSelectedRelationship(selected.selection);
+              }}>
+              <option value="">No relationship selected</option>
+              {selectedRelationship !== null && !selectedRelationshipIsLoaded ? (
+                <option value={selectedRelationshipKey}>Selected relationship unavailable</option>
+              ) : null}
+              {selectableRelationships.map(({ selection, label }) => (
+                <option key={relationshipKey(selection)} value={relationshipKey(selection)}>{label}</option>
+              ))}
+            </select>
+          </label>
+          {constraintStatus !== "Exhausted" || durationConstraintStatus !== "Exhausted" ? (
+            <p className="muted">Only loaded relationships are available to select.</p>
+          ) : null}
           {selectedRelationship ? (
             <div role="status" className="relationship-selection-summary">
               {selectedOrder || selectedDuration ? (

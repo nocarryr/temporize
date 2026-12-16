@@ -593,7 +593,7 @@ describe("App", () => {
       const markup = renderToStaticMarkup(tree);
       queryState.manualHooks = false;
       queryState.statefulHooks = true;
-      return { markup, map: map! };
+      return { markup, map: map!, tree };
     }
 
     let result = render();
@@ -629,6 +629,8 @@ describe("App", () => {
     expect(result.markup).toContain("Selected relationship: End endpoint");
     result = render("CanLoadMore", orders, moments, []);
     expect(result.markup).toContain("is not loaded (or missing). No endpoints are highlighted.");
+    expect(result.markup).toContain("Selected relationship unavailable");
+    expect(result.markup).toContain("Only loaded relationships are available to select.");
     expect(result.markup).not.toContain("Selected relationship: Start endpoint");
     result = render("Exhausted", orders, moments, [
       { ...edges[0]!, endEntityId: "start" },
@@ -647,6 +649,32 @@ describe("App", () => {
     expect(result.markup).not.toContain("Selected relationship:");
     expect(result.markup).not.toContain("Clear relationship selection");
     expect(result.markup).toContain("Selected Moment: Range");
+
+    function findRelationshipSelect(node: ReactNode): { onChange: (event: unknown) => void } | undefined {
+      for (const child of Children.toArray(node)) {
+        if (!isValidElement<{ children?: ReactNode; onChange?: (event: unknown) => void }>(child)) continue;
+        if (child.type === "label" && renderToStaticMarkup(child).includes("Timeline relationship")) {
+          for (const nested of Children.toArray(child.props.children)) {
+            if (isValidElement<{ onChange: (event: unknown) => void }>(nested) && nested.type === "select") {
+              return nested.props;
+            }
+          }
+        }
+        const found = findRelationshipSelect(child.props.children);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    const select = findRelationshipSelect(result.tree);
+    expect(select).toBeDefined();
+    select?.onChange({ target: { value: JSON.stringify(["order", "edge-1"]) } });
+    result = render();
+    expect(result.markup).toContain("Selected Moment relationship: order-id");
+    expect(result.markup).toContain('aria-pressed="true" aria-label="Select Moment relationship order-id');
+    expect(result.markup).toContain("Selected relationship: Subject endpoint");
+    findRelationshipSelect(result.tree)?.onChange({ target: { value: "" } });
+    result = render();
+    expect(result.markup).not.toContain("Selected Moment relationship: order-id");
   });
 
   it("links each loaded relationship to its shared-page editor while more pages remain", () => {
