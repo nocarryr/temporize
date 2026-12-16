@@ -255,6 +255,34 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(result, "b").bounded).toBeUndefined();
   });
 
+  it("intersects authored intermediate bounds during backward chain resolution", () => {
+    const literalRange = (name: string, minimum: string, maximum: string):
+      TemporalSpecification<Temporal.PlainDate, "moment"> => ({
+        kind: "bounded", id: id(name), provenance: authored,
+        range: {
+          minimum: { kind: "value", value: date(minimum), inclusive: true },
+          maximum: { kind: "value", value: date(maximum), inclusive: true },
+        },
+      });
+    const one = duration("one", 1);
+    const edges = [edge("ab", "a", "b", "one"), edge("bc", "b", "c", "one")];
+    const middle = literalRange("middle", "2020-01-03", "2020-01-05");
+    const end = literalRange("end", "2020-01-05", "2020-01-10");
+    const result = resolve([moment("a"), moment("b", [middle]), moment("c", [end])], [one], edges);
+    expect(result.status).toBe("unresolved");
+    expect(resultFor(result, "a").bounded?.range.lower?.value.toString()).toBe("2020-01-03");
+    expect(resultFor(result, "a").bounded?.range.upper?.value.toString()).toBe("2020-01-04");
+    const impossible = resolve([
+      moment("a"), moment("b", [literalRange("middle", "2020-02-01", "2020-02-02")]),
+      moment("c", [end]),
+    ], [one], edges);
+    expect(impossible.status).toBe("contradiction");
+    expect(impossible.contradictions).toContainEqual({
+      reason: "literal-bound-violation", momentId: id("b"), constraintId: id("bc"),
+    });
+    expect(resultFor(impossible, "a").bounded).toBeUndefined();
+  });
+
   it("does not backward-seed intermediate Moments outside isolated chains", () => {
     const one = duration("one", 1);
     const ab = edge("ab", "a", "b", "one");
@@ -262,27 +290,12 @@ describe("resolveCalendarDurations", () => {
     const a = moment("a");
     const b = moment("b");
     const c = moment("c", [exact("2020-01-03")]);
-    const range: TemporalSpecification<Temporal.PlainDate, "moment"> = {
-      kind: "bounded", id: id("range"), provenance: authored,
-      range: {
-        minimum: { kind: "value", value: date("2020-01-03"), inclusive: true },
-        maximum: { kind: "value", value: date("2020-01-04"), inclusive: true },
-      },
-    };
     const year: DefinedCalendarDuration = {
       ...one, id: id("year"), expression: { components: [{ unit: "years", value: 1 }] },
-    };
-    const intermediateRange: typeof range = {
-      ...range,
-      range: {
-        minimum: { kind: "value", value: date("2020-01-01"), inclusive: true },
-        maximum: { kind: "value", value: date("2020-01-03"), inclusive: true },
-      },
     };
     const cases = [
       resolve([a, b, c, moment("x")], [one], [ab, bc, edge("xb", "x", "b", "one")]),
       resolve([a, b, c, moment("x")], [one], [ab, bc, edge("bx", "b", "x", "one")]),
-      resolve([a, moment("b", [intermediateRange]), c], [one], [ab, bc]),
       resolve([a, b, c], [one, duration("month", 1, "months")],
         [edge("ab", "a", "b", "month"), bc]),
       resolve([a, b, c], [one, year], [edge("ab", "a", "b", "year"), bc]),

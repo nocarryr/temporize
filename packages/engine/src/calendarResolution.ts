@@ -211,8 +211,9 @@ export function resolveCalendarDurations(
     if ((incoming.get(root.id)?.length ?? 0) !== 0) continue;
     const chain: CalendarDurationConstraint[] = [];
     let current = root;
-    while (current.specifications.every((specification) => specification.kind === "unresolved") &&
-        !blocked.has(current.id)) {
+    while (!blocked.has(current.id)) {
+      const currentState = states.get(current.id)!;
+      if (currentState.asserted !== undefined || currentState.relative || currentState.incompatible) break;
       const next = outgoingEdges.get(current.id) ?? [];
       if (next.length !== 1) break;
       const edge = next[0]!;
@@ -244,6 +245,7 @@ export function resolveCalendarDurations(
         const inverseRange = evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
         if (inverseRange.kind === "contradiction") {
           contradictions.push({ reason: "no-inverse-date", momentId: edge.start.id, constraintId: edge.id });
+          for (const link of chain) invalidInverseSeeds.add(link.start.id);
           complete = false;
           break;
         }
@@ -259,7 +261,18 @@ export function resolveCalendarDurations(
           complete = false;
           break;
         }
-        endRange = inverseRange.expectedStart;
+        const sourceRange = states.get(edge.start.id)!.range;
+        const intersection = intersectRanges(
+          [inverseRange.expectedStart, ...(sourceRange === undefined ? [] : [sourceRange])],
+          (left, right) => Temporal.PlainDate.compare(left, right),
+        );
+        if (intersection.kind === "contradiction" || !rangeHasDate(intersection.range)) {
+          contradictions.push({ reason: "literal-bound-violation", momentId: edge.start.id, constraintId: edge.id });
+          for (const link of chain) invalidInverseSeeds.add(link.start.id);
+          complete = false;
+          break;
+        }
+        endRange = intersection.range;
         seeds.push({
           id: edge.start.id,
           range: endRange,
