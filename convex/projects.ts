@@ -1,6 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
   type CalendarDurationConstraint,
+  type BoundedCalendarDuration,
+  type CalendarDurationBound,
+  type CalendarDurationBounds,
   type DefinedCalendarDuration,
   parseEntityId,
   type MomentConstraint,
@@ -11,6 +14,7 @@ import {
   parseProjectArchive,
   stringifyProjectArchive,
   type PortableTimelineV2,
+  type PortableTimelineV4,
 } from "@temporize/serialization";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
@@ -24,6 +28,25 @@ import {
 import { authoredMomentSpecifications } from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
+
+function isDefinedTimeline(timeline: PortableTimelineV4): timeline is PortableTimelineV2 {
+  return timeline.durations.every((duration) => "expression" in duration);
+}
+
+function copyDurationBound(bound: CalendarDurationBound) {
+  return { inclusive: bound.inclusive, expression: { components: [...bound.expression.components] } };
+}
+
+function copyDurationBounds(bounds: CalendarDurationBounds) {
+  if (bounds.minimum === undefined) {
+    if (bounds.maximum === undefined) throw new Error("Duration bounds are empty.");
+    return { maximum: copyDurationBound(bounds.maximum) };
+  }
+  return {
+    minimum: copyDurationBound(bounds.minimum),
+    ...(bounds.maximum === undefined ? {} : { maximum: copyDurationBound(bounds.maximum) }),
+  };
+}
 
 function normalizeProjectName(name: string) {
   const normalized = name.trim();
@@ -166,7 +189,7 @@ export const exportArchive = query({
     const momentConstraintsByTimeline = groupByTimeline(momentConstraints);
     const durationsByTimeline = groupByTimeline(durations);
     const durationConstraintsByTimeline = groupByTimeline(durationConstraints);
-    const portableTimelines: PortableTimelineV2[] = timelines.map((timeline) => {
+    const portableTimelines: PortableTimelineV4[] = timelines.map((timeline) => {
       const timelineMoments = momentsByTimeline.get(timeline._id) ?? [];
       const timelineMomentConstraints =
         momentConstraintsByTimeline.get(timeline._id) ?? [];
@@ -199,15 +222,20 @@ export const exportArchive = query({
             provenance: constraint.provenance,
           }),
         ),
-        durations: timelineDurations.map(
-          (duration): DefinedCalendarDuration => ({
+        durations: timelineDurations.map((duration): DefinedCalendarDuration | BoundedCalendarDuration => {
+          if ((duration.components === undefined) === (duration.bounds === undefined)) {
+            throw new Error("Duration must have exactly one expression or bounds.");
+          }
+          const base = {
             id: parseEntityId(duration.entityId),
-            kind: "duration",
+            kind: "duration" as const,
             name: duration.name,
-            expression: { components: duration.components },
             provenance: duration.provenance,
-          }),
-        ),
+          };
+          if (duration.bounds !== undefined) return { ...base, bounds: duration.bounds };
+          if (duration.components === undefined) throw new Error("Duration expression is missing.");
+          return { ...base, expression: { components: duration.components } };
+        }),
         durationConstraints: timelineDurationConstraints.map(
           (constraint): CalendarDurationConstraint => ({
             id: parseEntityId(constraint.constraintId),
@@ -229,6 +257,11 @@ export const exportArchive = query({
       };
     });
 
+    if (!portableTimelines.every(isDefinedTimeline)) {
+      return stringifyProjectArchive({
+        format: "temporize-project", version: 4, name: project.name, timelines: portableTimelines,
+      });
+    }
     const version = moments.some((moment) => moment.specifications !== undefined) ? 3 : 2;
     return stringifyProjectArchive({
       format: "temporize-project",
@@ -268,7 +301,7 @@ export const importArchive = mutation({
 
       for (const moment of timeline.moments) {
         const specification = moment.specifications[0];
-        if (archive.version !== 3 && specification?.kind !== "exact") {
+        if (archive.version < 3 && specification?.kind !== "exact") {
           throw new Error("Legacy project archive contains a non-exact Moment.");
         }
         await ctx.db.insert("moments", {
@@ -277,7 +310,7 @@ export const importArchive = mutation({
           timelineId,
           entityId: moment.id,
           name: moment.name,
-          ...(archive.version === 3
+          ...(archive.version >= 3
             ? {
                 specifications: [...moment.specifications],
                 ...(moment.specifications.length === 1 && specification?.kind === "exact"
@@ -298,7 +331,7 @@ export const importArchive = mutation({
         });
       }
 
-      if (archive.version === 3) {
+      if (archive.version >= 3) {
         for (const moment of timeline.moments) {
           const targets = new Set<string>();
           for (const specification of moment.specifications) {
@@ -344,7 +377,9 @@ export const importArchive = mutation({
             timelineId,
             entityId: duration.id,
             name: duration.name,
-            components: [...duration.expression.components],
+            ...("bounds" in duration
+              ? { bounds: copyDurationBounds(duration.bounds) }
+              : { components: [...duration.expression.components] }),
             provenance: duration.provenance,
             createdAt: now,
             updatedAt: now,

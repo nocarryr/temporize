@@ -17,6 +17,54 @@ afterEach(() => {
 });
 
 describe("projects", () => {
+  it("round-trips bounded Durations and Moment references in v4 archives", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const authored = { kind: "authored", source: "notes" } as const;
+    const archive = {
+      format: "temporize-project", version: 4, name: "Bounds",
+      timelines: [{
+        name: "Timeline",
+        moments: [{
+          kind: "moment", id: "anchor", name: "Anchor",
+          specifications: [{ kind: "exact", id: "date", value: "2024-01-01", provenance: authored }],
+        }, {
+          kind: "moment", id: "end", name: "End",
+          specifications: [{
+            kind: "bounded", id: "bound", provenance: authored,
+            range: {
+              minimum: { kind: "reference", reference: { kind: "moment", id: "anchor" }, inclusive: true },
+            },
+          }],
+        }],
+        constraints: [],
+        durations: [{
+          kind: "duration", id: "duration", name: "Bounded duration", provenance: authored,
+          bounds: {
+            minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: false },
+            maximum: { expression: { components: [{ unit: "days", value: 45 }] }, inclusive: true },
+          },
+        }],
+        durationConstraints: [{
+          id: "constraint", start: { kind: "moment", id: "anchor" },
+          end: { kind: "moment", id: "end" },
+          duration: { kind: "duration", id: "duration" }, provenance: authored,
+        }],
+      }],
+    };
+    const projectId = await alice.mutation(api.projects.importArchive, { json: JSON.stringify(archive) });
+    expect(JSON.parse(await alice.query(api.projects.exportArchive, { projectId }))).toEqual(archive);
+    const timeline = (await alice.query(api.timelines.list, {
+      projectId, paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    const anchor = (await alice.query(api.moments.list, {
+      projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
+    })).page.find((moment) => moment.entityId === "anchor")!;
+    await expect(alice.mutation(api.moments.remove, {
+      projectId, timelineId: timeline._id, momentId: anchor._id,
+    })).rejects.toThrow("referenced");
+  });
+
   it("round-trips v3 Moment bounds and protects referenced Moments", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

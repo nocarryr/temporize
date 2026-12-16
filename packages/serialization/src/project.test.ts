@@ -1,4 +1,4 @@
-import { parseEntityId } from "@temporize/core";
+import { parseEntityId, type BoundedCalendarDuration } from "@temporize/core";
 import { describe, expect, it } from "vitest";
 import {
   parseProjectArchive,
@@ -9,6 +9,7 @@ import type {
   PortableProject,
   PortableProjectV2,
   PortableProjectV3,
+  PortableProjectV4,
 } from "./types.js";
 
 function validProject(): PortableProject {
@@ -185,6 +186,39 @@ function mutableV3(): MutableV3 {
   return JSON.parse(JSON.stringify(validProjectV3())) as MutableV3;
 }
 
+function validProjectV4(): PortableProjectV4 {
+  const project = validProjectV2();
+  const boundedDuration: BoundedCalendarDuration = {
+    id: parseEntityId("duration-bounded"),
+    kind: "duration",
+    name: "Bounded window",
+    bounds: {
+      minimum: {
+        expression: { components: [{ unit: "days", value: 3 }] },
+        inclusive: true,
+      },
+      maximum: {
+        expression: {
+          components: [
+            { unit: "months", value: 2 },
+            { unit: "days", value: -1 },
+          ],
+        },
+        inclusive: false,
+      },
+    },
+    provenance: { kind: "authored", source: "project-owner" },
+  };
+  return {
+    ...project,
+    version: 4,
+    timelines: project.timelines.map((timeline) => ({
+      ...timeline,
+      durations: [...timeline.durations, boundedDuration],
+    })),
+  };
+}
+
 describe("project archive serialization", () => {
   it("keeps v1 round-tripping IDs, dates, references, and provenance unchanged", () => {
     const project = validProject();
@@ -212,6 +246,35 @@ describe("project archive serialization", () => {
   it("round-trips v3 specifications, including forward and self references", () => {
     const project = validProjectV3();
     expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(project);
+  });
+
+  it("round-trips v4 defined and bounded calendar durations", () => {
+    const project = validProjectV4();
+    expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(project);
+  });
+
+  it("preserves v3 Moment specification behavior in v4", () => {
+    const project = validProjectV4();
+    const timeline = project.timelines[0]!;
+    const withV3Moments: PortableProjectV4 = {
+      ...project,
+      timelines: [{ ...timeline, moments: validProjectV3().timelines[0]!.moments }],
+    };
+
+    expect(parseProjectArchive(stringifyProjectArchive(withV3Moments))).toEqual(
+      withV3Moments,
+    );
+  });
+
+  it.each([2, 3])("rejects bounded durations in version %i", (version) => {
+    const archive = { ...validProjectV4(), version };
+
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      ProjectArchiveError,
+    );
+    expect(() =>
+      stringifyProjectArchive(archive as unknown as PortableProjectV4),
+    ).toThrow(ProjectArchiveError);
   });
 
   it.each([
@@ -355,12 +418,198 @@ describe("project archive serialization", () => {
     );
   });
 
-  it.each([0, 4, "1", "2", "3"])("rejects an unsupported version: %j", (version) => {
+  it.each([0, 5, "1", "2", "3", "4"])("rejects an unsupported version: %j", (version) => {
     const archive = asJsonValue(validProject());
     archive.version = version;
 
     expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
       /unsupported archive version/,
+    );
+  });
+
+  it.each([
+    {
+      bounds: {},
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [] },
+          inclusive: true,
+        },
+      },
+    },
+    {
+      bounds: {
+        maximum: {
+          expression: { components: [{ unit: "hours", value: 1 }] },
+          inclusive: true,
+        },
+      },
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: 1,
+        },
+      },
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+          extra: true,
+        },
+      },
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: {
+            components: [{ unit: "days", value: 1, extra: true }],
+          },
+          inclusive: true,
+        },
+      },
+    },
+  ])("rejects malformed v4 bounded durations: $bounds", (durationFields) => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV4()),
+    ) as Record<string, unknown> & {
+      timelines: { durations: Record<string, unknown>[] }[];
+    };
+    const duration = {
+      id: "invalid-bounded",
+      kind: "duration",
+      name: "Invalid",
+      ...durationFields,
+      provenance: { kind: "authored" },
+    };
+    archive.timelines[0]!.durations = [duration];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      ProjectArchiveError,
+    );
+  });
+
+  it.each([
+    {
+      expression: { components: [{ unit: "days", value: 1 }] },
+      bounds: { minimum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true } },
+    },
+    {},
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+        other: true,
+      },
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+      },
+      ownerId: "owner-1",
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+      },
+      id: "",
+    },
+    {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+      },
+      provenance: { kind: "derived" },
+    },
+  ])("rejects v4 durations with ambiguous or unsupported fields", (durationFields) => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV4()),
+    ) as Record<string, unknown> & {
+      timelines: { durations: Record<string, unknown>[] }[];
+    };
+    archive.timelines[0]!.durations = [{
+      id: "invalid-bounded",
+      kind: "duration",
+      name: "Invalid",
+      ...durationFields,
+      provenance: durationFields.provenance ?? { kind: "authored" },
+    }];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(ProjectArchiveError);
+  });
+
+  it("counts v4 bounded durations and specifications toward the record limit", () => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV4()),
+    ) as Record<string, unknown> & {
+      timelines: {
+        name: string;
+        moments: Record<string, unknown>[];
+        constraints: unknown[];
+        durations: Record<string, unknown>[];
+        durationConstraints: unknown[];
+      }[];
+    };
+    archive.timelines = [{
+      name: "Limit",
+      moments: [{
+        id: "only-moment",
+        kind: "moment",
+        name: "Only",
+        specifications: Array.from({ length: 998 }, (_, index) => ({
+          kind: "unresolved",
+          id: `spec-${index}`,
+          provenance: { kind: "authored" },
+        })),
+      }],
+      constraints: [],
+      durations: [],
+      durationConstraints: [],
+    }];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).not.toThrow();
+
+    archive.timelines[0]!.durations = [{
+      id: "bounded-duration",
+      kind: "duration",
+      name: "Bounded",
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+      },
+      provenance: { kind: "authored" },
+    }];
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      /1000-record limit/,
+    );
+  });
+
+  it("rejects v4 duration constraints with references outside the timeline", () => {
+    const archive = JSON.parse(
+      JSON.stringify(validProjectV4()),
+    ) as {
+      timelines: {
+        durationConstraints: { duration: { id: string } }[];
+      }[];
+    };
+    archive.timelines[0]!.durationConstraints[0]!.duration.id =
+      "missing-duration";
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      /does not reference a Duration in the same timeline/,
     );
   });
 

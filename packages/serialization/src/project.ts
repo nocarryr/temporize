@@ -1,4 +1,7 @@
 import {
+  type BoundedCalendarDuration,
+  type CalendarDurationBound,
+  type CalendarDurationBounds,
   type CalendarDurationConstraint,
   type CalendarDurationUnit,
   type DefinedCalendarDuration,
@@ -16,10 +19,7 @@ import { parseIsoPlainDate } from "@temporize/engine";
 import type {
   PortableProject,
   PortableProjectArchive,
-  PortableProjectV2,
-  PortableProjectV3,
   PortableTimeline,
-  PortableTimelineV2,
 } from "./types.js";
 
 const PROJECT_FORMAT = "temporize-project";
@@ -43,6 +43,18 @@ const CALENDAR_DURATION_UNITS = new Set<CalendarDurationUnit>([
 ]);
 
 type JsonObject = Record<string, unknown>;
+type ModernVersion = 2 | 3 | 4;
+type DurationParser<T extends DefinedCalendarDuration | BoundedCalendarDuration> = (
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  durationIds: Set<string>,
+) => T;
+type TimelineWithDurations<T extends DefinedCalendarDuration | BoundedCalendarDuration> =
+  PortableTimeline & {
+    readonly durations: readonly T[];
+    readonly durationConstraints: readonly CalendarDurationConstraint[];
+  };
 
 export class ProjectArchiveError extends Error {
   override name = "ProjectArchiveError";
@@ -94,15 +106,23 @@ function parseArchive(value: unknown): PortableProjectArchive {
       `expected "${PROJECT_FORMAT}", received ${describeValue(object.format)}`,
     );
   }
-  if (object.version !== 1 && object.version !== 2 && object.version !== 3) {
+  if (
+    object.version !== 1 &&
+    object.version !== 2 &&
+    object.version !== 3 &&
+    object.version !== 4
+  ) {
     fail(
       "$.version",
-      `unsupported archive version ${describeValue(object.version)}; expected 1, 2 or 3`,
+      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3 or 4`,
     );
   }
 
   if (object.version === 1) return parseArchiveV1(object);
-  return parseArchiveV2OrV3(object, object.version);
+  if (object.version === 4) {
+    return parseModernArchive(object, 4, parseDurationV4);
+  }
+  return parseModernArchive(object, object.version, parseDuration);
 }
 
 function parseArchiveV1(object: JsonObject): PortableProject {
@@ -131,14 +151,29 @@ function parseArchiveV1(object: JsonObject): PortableProject {
   };
 }
 
-function parseArchiveV2OrV3(
+function parseModernArchive<
+  V extends ModernVersion,
+  D extends DefinedCalendarDuration | BoundedCalendarDuration,
+>(
   object: JsonObject,
-  version: 2 | 3,
-): PortableProjectV2 | PortableProjectV3 {
+  version: V,
+  parseArchiveDuration: DurationParser<D>,
+): {
+  readonly format: typeof PROJECT_FORMAT;
+  readonly version: V;
+  readonly name: string;
+  readonly timelines: readonly TimelineWithDurations<D>[];
+} {
   const domainIds = new Set<string>();
   const timelines = expectArray(object.timelines, "$.timelines").map(
     (timeline, index) =>
-      parseTimelineV2OrV3(timeline, `$.timelines[${index}]`, domainIds, version),
+      parseModernTimeline(
+        timeline,
+        `$.timelines[${index}]`,
+        domainIds,
+        version,
+        parseArchiveDuration,
+      ),
   );
   const recordCount = timelines.reduce(
     (total, timeline) =>
@@ -148,7 +183,7 @@ function parseArchiveV2OrV3(
       timeline.constraints.length +
       timeline.durations.length +
       timeline.durationConstraints.length +
-      (version === 3
+      (version >= 3
         ? timeline.moments.reduce(
             (count, moment) => count + moment.specifications.length,
             0,
@@ -203,12 +238,15 @@ function parseTimeline(
   };
 }
 
-function parseTimelineV2OrV3(
+function parseModernTimeline<
+  D extends DefinedCalendarDuration | BoundedCalendarDuration,
+>(
   value: unknown,
   path: string,
   domainIds: Set<string>,
-  version: 2 | 3,
-): PortableTimelineV2 {
+  version: ModernVersion,
+  parseArchiveDuration: DurationParser<D>,
+): TimelineWithDurations<D> {
   const object = expectObject(value, path);
   expectKeys(object, path, [
     "name",
@@ -221,7 +259,7 @@ function parseTimelineV2OrV3(
   const momentIds = new Set<string>();
   const durationIds = new Set<string>();
   const momentValues = expectArray(object.moments, `${path}.moments`);
-  if (version === 3) {
+  if (version >= 3) {
     momentValues.forEach((value, index) => {
       const momentPath = `${path}.moments[${index}]`;
       const moment = expectObject(value, momentPath);
@@ -234,7 +272,7 @@ function parseTimelineV2OrV3(
   );
   const durations = expectArray(object.durations, `${path}.durations`).map(
     (duration, index) =>
-      parseDuration(
+      parseArchiveDuration(
         duration,
         `${path}.durations[${index}]`,
         domainIds,
@@ -279,7 +317,7 @@ function parseMoment(
   path: string,
   domainIds: Set<string>,
   momentIds: Set<string>,
-  version: 1 | 2 | 3 = 1,
+  version: 1 | ModernVersion = 1,
 ): MomentEntity<string> {
   const object = expectObject(value, path);
   expectKeys(object, path, ["id", "kind", "name", "specifications"]);
@@ -295,7 +333,7 @@ function parseMoment(
     object.specifications,
     `${path}.specifications`,
   );
-  if (version !== 3 && specifications.length !== 1) {
+  if (version < 3 && specifications.length !== 1) {
     fail(`${path}.specifications`, "must contain exactly one exact date");
   }
 
@@ -304,7 +342,7 @@ function parseMoment(
     kind: "moment",
     name: expectName(object.name, `${path}.name`),
     specifications: specifications.map((specification, index) =>
-      version === 3
+      version >= 3
         ? parseSpecificationV3(
             specification,
             `${path}.specifications[${index}]`,
@@ -494,6 +532,87 @@ function parseDuration(
       `${path}.expression`,
     ),
     provenance: parseProvenance(object.provenance, `${path}.provenance`),
+  };
+}
+
+function parseDurationV4(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  durationIds: Set<string>,
+): DefinedCalendarDuration | BoundedCalendarDuration {
+  const object = expectObject(value, path);
+  if (object.kind !== "duration") {
+    fail(`${path}.kind`, 'expected "duration"');
+  }
+  const hasExpression = Object.hasOwn(object, "expression");
+  const hasBounds = Object.hasOwn(object, "bounds");
+  if (hasExpression === hasBounds) {
+    fail(path, "must contain exactly one of expression or bounds");
+  }
+  expectKeys(
+    object,
+    path,
+    ["id", "kind", "name", hasExpression ? "expression" : "bounds", "provenance"],
+  );
+  const id = expectUniqueId(object.id, `${path}.id`, domainIds);
+  durationIds.add(id);
+  const name = expectName(object.name, `${path}.name`);
+  const provenance = parseProvenance(object.provenance, `${path}.provenance`);
+
+  if (hasExpression) {
+    return {
+      id,
+      kind: "duration",
+      name,
+      expression: parseDurationExpression(
+        object.expression,
+        `${path}.expression`,
+      ),
+      provenance,
+    };
+  }
+
+  const boundsPath = `${path}.bounds`;
+  const bounds = expectObject(object.bounds, boundsPath);
+  expectKeys(bounds, boundsPath, [], ["minimum", "maximum"]);
+  const minimum = Object.hasOwn(bounds, "minimum")
+    ? parseDurationBound(bounds.minimum, `${boundsPath}.minimum`)
+    : undefined;
+  const maximum = Object.hasOwn(bounds, "maximum")
+    ? parseDurationBound(bounds.maximum, `${boundsPath}.maximum`)
+    : undefined;
+  if (minimum === undefined && maximum === undefined) {
+    fail(boundsPath, "must contain at least one bound");
+  }
+
+  const parsedBounds: CalendarDurationBounds =
+    minimum === undefined
+      ? { maximum: maximum! }
+      : maximum === undefined
+        ? { minimum }
+        : { minimum, maximum };
+  return {
+    id,
+    kind: "duration",
+    name,
+    bounds: parsedBounds,
+    provenance,
+  };
+}
+
+function parseDurationBound(
+  value: unknown,
+  path: string,
+): CalendarDurationBound {
+  const object = expectObject(value, path);
+  expectKeys(object, path, ["expression", "inclusive"]);
+  return {
+    expression: parseDurationExpression(
+      object.expression,
+      `${path}.expression`,
+    ),
+    inclusive: expectBoolean(object.inclusive, `${path}.inclusive`),
   };
 }
 

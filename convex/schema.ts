@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { momentSpecification } from "./momentSpecifications";
+import { durationBounds, durationComponent } from "./durationSpecifications";
 
 export default defineSchema({
   users: defineTable({}),
@@ -60,15 +61,8 @@ export default defineSchema({
     timelineId: v.id("timelines"),
     entityId: v.string(),
     name: v.string(),
-    components: v.array(v.object({
-      unit: v.union(
-        v.literal("years"),
-        v.literal("months"),
-        v.literal("weeks"),
-        v.literal("days"),
-      ),
-      value: v.number(),
-    })),
+    components: v.optional(v.array(durationComponent)),
+    bounds: v.optional(durationBounds),
     provenance: v.object({
       kind: v.literal("authored"),
       source: v.optional(v.string()),

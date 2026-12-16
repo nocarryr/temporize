@@ -17,6 +17,82 @@ afterEach(() => {
 });
 
 describe("calendar durations", () => {
+  it("persists and updates bounded durations without allowing accidental conversion", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const alice = await createAuthenticatedClient(t);
+    const bob = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Project" });
+    const timelineId = await alice.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const minimum = {
+      expression: { components: [{ unit: "months" as const, value: 1 }] },
+      inclusive: false,
+    };
+    const maximum = {
+      expression: { components: [{ unit: "days" as const, value: 45 }] },
+      inclusive: true,
+    };
+    const args = { projectId, timelineId, name: "Range", bounds: { minimum, maximum } };
+    await expect(bob.mutation(api.durations.createBounded, args)).rejects.toThrow("Project not found.");
+    await expect(alice.mutation(api.durations.createBounded, {
+      ...args,
+      bounds: { minimum: { ...minimum, expression: { components: [] } } },
+    })).rejects.toThrow("at least one component");
+    await expect(alice.mutation(api.durations.createBounded, {
+      ...args,
+      bounds: { maximum: {
+        ...maximum, expression: { components: [{ unit: "days", value: 0.5 }] },
+      } },
+    })).rejects.toThrow("safe integers");
+    const durationId = await alice.mutation(api.durations.createBounded, args);
+    await expect(alice.mutation(api.durations.update, {
+      projectId, timelineId, durationId, name: "Accidental",
+      components: [{ unit: "days", value: 1 }],
+    })).rejects.toThrow("bounded Duration editor");
+    await expect(bob.mutation(api.durations.updateBounded, {
+      ...args, durationId,
+    })).rejects.toThrow("Project not found.");
+    await alice.mutation(api.durations.updateBounded, {
+      ...args, durationId, name: "Updated", bounds: { maximum },
+    });
+    const duration = (await alice.query(api.durations.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page[0];
+    expect(duration).toMatchObject({
+      name: "Updated", bounds: { maximum }, provenance: { kind: "authored" },
+    });
+    expect(duration?.components).toBeUndefined();
+    const archive: unknown = JSON.parse(await alice.query(api.projects.exportArchive, { projectId }));
+    expect(archive).toMatchObject({
+      version: 4,
+      timelines: [{ durations: [{ name: "Updated", bounds: { maximum } }] }],
+    });
+    const definedId = await alice.mutation(api.durations.create, {
+      projectId, timelineId, name: "Exact", components: [{ unit: "days", value: 1 }],
+    });
+    await expect(alice.mutation(api.durations.updateBounded, {
+      ...args, durationId: definedId,
+    })).rejects.toThrow("not bounded");
+  });
+
+  it("rejects malformed stored Duration shapes on export instead of dropping data", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const client = await createAuthenticatedClient(t);
+    const projectId = await client.mutation(api.projects.create, { name: "Project" });
+    const timelineId = await client.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const durationId = await client.mutation(api.durations.create, {
+      projectId, timelineId, name: "Duration", components: [{ unit: "days", value: 1 }],
+    });
+    await t.run(async (ctx) => ctx.db.patch(durationId, {
+      bounds: {
+        minimum: { expression: { components: [{ unit: "days", value: 2 }] }, inclusive: true },
+      },
+    }));
+    await expect(client.query(api.projects.exportArchive, { projectId }))
+      .rejects.toThrow("exactly one expression or bounds");
+  });
+
   it("enforces ownership, valid components, references, and deletion safety", async () => {
     const t = convexTest(schema, modules);
     registerCore(t);

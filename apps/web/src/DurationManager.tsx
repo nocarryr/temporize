@@ -2,10 +2,12 @@ import { useState, type FormEvent } from "react";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import {
   parseEntityId,
+  type CalendarDurationBounds,
   type CalendarDurationComponent,
   type CalendarDurationUnit,
 } from "@temporize/core";
 import {
+  evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
   parseIsoPlainDate,
 } from "@temporize/engine";
@@ -14,6 +16,121 @@ import type { Doc } from "../../../convex/_generated/dataModel";
 import { momentDateLabel } from "./momentDisplay";
 
 const units: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
+
+type BoundDraft = {
+  expression: { components: CalendarDurationComponent[] };
+  inclusive: boolean;
+};
+type BoundsDraft = { minimum?: BoundDraft; maximum?: BoundDraft };
+
+function checkedBounds(bounds: BoundsDraft): CalendarDurationBounds & BoundsDraft {
+  if (!bounds.minimum && !bounds.maximum) {
+    throw new RangeError("Add at least one minimum or maximum bound.");
+  }
+  for (const bound of [bounds.minimum, bounds.maximum]) {
+    if (bound && (bound.expression.components.length === 0 ||
+      bound.expression.components.some((component) => !Number.isSafeInteger(component.value)))) {
+      throw new RangeError("Bound components must contain safe integers.");
+    }
+  }
+  if (bounds.minimum !== undefined) {
+    return {
+      minimum: bounds.minimum,
+      ...(bounds.maximum === undefined ? {} : { maximum: bounds.maximum }),
+    };
+  }
+  if (bounds.maximum === undefined) throw new RangeError("Add at least one minimum or maximum bound.");
+  return { maximum: bounds.maximum };
+}
+
+function BoundsFields({
+  bounds,
+  onChange,
+  disabled,
+  suffix = "",
+}: {
+  bounds: BoundsDraft;
+  onChange: (bounds: BoundsDraft) => void;
+  disabled: boolean;
+  suffix?: string;
+}) {
+  return (
+    <fieldset disabled={disabled}>
+      <legend>Duration bounds{suffix}</legend>
+      {(["minimum", "maximum"] as const).map((key) => {
+        const label = key === "minimum" ? "Minimum" : "Maximum";
+        const bound = bounds[key];
+        const setBound = (next: BoundDraft | undefined) => {
+          const updated = { ...bounds };
+          if (next) updated[key] = next;
+          else delete updated[key];
+          onChange(updated);
+        };
+        return (
+          <div key={key}>
+            <label>
+              <input type="checkbox" checked={bound !== undefined}
+                onChange={(event) => setBound(event.target.checked
+                  ? { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true }
+                  : undefined)} />
+              {label} bound{suffix}
+            </label>
+            {bound ? (
+              <fieldset>
+                <legend>{label} components{suffix}</legend>
+                {bound.expression.components.map((component, index) => (
+                  <div className="duration-component" key={index}>
+                    <label className="field">
+                      <span>{label} component {index + 1} value{suffix}</span>
+                      <input type="number" step="1" required
+                        value={Number.isNaN(component.value) ? "" : component.value}
+                        onChange={(event) => {
+                          const value = event.currentTarget.valueAsNumber;
+                          setBound({ ...bound, expression: { components: bound.expression.components.map(
+                            (item, position) => position === index ? { ...item, value } : item,
+                          ) } });
+                        }} />
+                    </label>
+                    <label className="field">
+                      <span>{label} component {index + 1} unit{suffix}</span>
+                      <select value={component.unit} onChange={(event) => {
+                        const unit = units.find((item) => item === event.target.value);
+                        if (unit) setBound({ ...bound, expression: { components: bound.expression.components.map(
+                          (item, position) => position === index ? { ...item, unit } : item,
+                        ) } });
+                      }}>
+                        {units.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" className="secondary-button"
+                      disabled={bound.expression.components.length === 1}
+                      aria-label={`Remove ${key} component ${index + 1}${suffix}`}
+                      onClick={() => setBound({ ...bound, expression: { components:
+                        bound.expression.components.filter((_, position) => position !== index),
+                      } })}>Remove</button>
+                  </div>
+                ))}
+                <button type="button" className="secondary-button"
+                  aria-label={`Add ${key} component${suffix}`}
+                  onClick={() => setBound({ ...bound, expression: { components: [
+                    ...bound.expression.components, { unit: "days", value: 1 },
+                  ] } })}>Add component</button>
+                <label className="field">
+                  <span>{label} boundary{suffix}</span>
+                  <select value={bound.inclusive ? "inclusive" : "exclusive"}
+                    onChange={(event) => setBound({ ...bound, inclusive: event.target.value === "inclusive" })}>
+                    <option value="inclusive">Inclusive</option>
+                    <option value="exclusive">Exclusive</option>
+                  </select>
+                </label>
+              </fieldset>
+            ) : null}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
 
 export function DurationManager({
   project,
@@ -27,6 +144,8 @@ export function DurationManager({
   momentStatus: string;
 }) {
   const [name, setName] = useState("");
+  const [durationKind, setDurationKind] = useState<"exact" | "bounded">("exact");
+  const [bounds, setBounds] = useState<BoundsDraft>({});
   const [components, setComponents] = useState<CalendarDurationComponent[]>([
     { unit: "days", value: 1 },
   ]);
@@ -37,6 +156,7 @@ export function DurationManager({
   const [durationComponents, setDurationComponents] = useState<
     Record<string, CalendarDurationComponent[]>
   >({});
+  const [durationBounds, setDurationBounds] = useState<Record<string, BoundsDraft>>({});
   const [constraintDrafts, setConstraintDrafts] = useState<
     Record<
       string,
@@ -65,6 +185,8 @@ export function DurationManager({
   );
   const createDuration = useMutation(api.durations.create);
   const updateDuration = useMutation(api.durations.update);
+  const createBounded = useMutation(api.durations.createBounded);
+  const updateBounded = useMutation(api.durations.updateBounded);
   const removeDuration = useMutation(api.durations.remove);
   const createConstraint = useMutation(api.durations.createConstraint);
   const updateConstraintMutation = useMutation(api.durations.updateConstraint);
@@ -101,15 +223,15 @@ export function DurationManager({
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void runAction(
-      () => createDuration({
-        projectId: project._id,
-        timelineId: timeline._id,
-        name,
-        components,
-      }),
+      async () => durationKind === "bounded"
+        ? createBounded({ projectId: project._id, timelineId: timeline._id,
+          name, bounds: checkedBounds(bounds) })
+        : createDuration({ projectId: project._id, timelineId: timeline._id,
+          name, components }),
       () => {
         setName("");
         setComponents([{ unit: "days", value: 1 }]);
+        setBounds({});
       },
     );
   }
@@ -129,6 +251,17 @@ export function DurationManager({
           <input value={name} onChange={(event) => setName(event.target.value)}
             maxLength={100} required disabled={pending} />
         </label>
+        <label className="field">
+          <span>Duration type</span>
+          <select value={durationKind} disabled={pending}
+            onChange={(event) => setDurationKind(event.target.value === "bounded" ? "bounded" : "exact")}>
+            <option value="exact">Exact</option>
+            <option value="bounded">Bounded</option>
+          </select>
+        </label>
+        {durationKind === "bounded" ? (
+          <BoundsFields bounds={bounds} onChange={setBounds} disabled={pending} />
+        ) : <>
         {components.map((component, index) => (
           <div className="duration-component" key={index}>
             <label className="field">
@@ -171,6 +304,7 @@ export function DurationManager({
           onClick={() => setComponents((current) => [...current, { unit: "days", value: 1 }])}>
           Add component
         </button>{" "}
+        </>}
         <button type="submit" className="primary-button" disabled={pending}>
           Create Duration
         </button>
@@ -188,17 +322,35 @@ export function DurationManager({
       ) : (
         <ul className="project-list">
           {durations.map((duration) => {
+            if ((duration.components === undefined) === (duration.bounds === undefined)) {
+              return (
+                <li className="project-item" key={duration.entityId}>
+                  <p className="error-message" role="alert">
+                    Duration {duration.name} has an invalid specification and cannot be edited.
+                  </p>
+                </li>
+              );
+            }
             const editedName = durationNames[duration._id] ?? duration.name;
             const editedComponents =
-              durationComponents[duration._id] ?? duration.components;
+              durationComponents[duration._id] ?? duration.components ?? [];
+            const editedBounds = durationBounds[duration._id] ?? duration.bounds;
             return (
               <li className="project-item" key={duration.entityId}>
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(
-                      () =>
-                        updateDuration({
+                      async () =>
+                        editedBounds !== undefined
+                        ? updateBounded({
+                          projectId: project._id,
+                          timelineId: timeline._id,
+                          durationId: duration._id,
+                          name: editedName,
+                          bounds: checkedBounds(editedBounds),
+                        })
+                        : updateDuration({
                           projectId: project._id,
                           timelineId: timeline._id,
                           durationId: duration._id,
@@ -212,6 +364,11 @@ export function DurationManager({
                           return next;
                         });
                         setDurationComponents((current) => {
+                          const next = { ...current };
+                          delete next[duration._id];
+                          return next;
+                        });
+                        setDurationBounds((current) => {
                           const next = { ...current };
                           delete next[duration._id];
                           return next;
@@ -235,6 +392,13 @@ export function DurationManager({
                       disabled={pending}
                     />
                   </label>
+                  {editedBounds !== undefined ? (
+                    <BoundsFields bounds={editedBounds} disabled={pending}
+                      suffix={` for ${duration.name}`}
+                      onChange={(next) => setDurationBounds((current) => ({
+                        ...current, [duration._id]: next,
+                      }))} />
+                  ) : <>
                   {editedComponents.map((component, index) => (
                     <div className="duration-component" key={index}>
                       <label className="field">
@@ -327,6 +491,7 @@ export function DurationManager({
                   >
                     Add component
                   </button>{" "}
+                  </>}
                   <button
                     type="submit"
                     className="secondary-button"
@@ -434,28 +599,60 @@ export function DurationManager({
             let result = "Load referenced items to calculate this relationship.";
             if (!diagnosticsAreComplete) {
               result = "Load all Moments, Durations, and duration relationships to calculate complete diagnostics.";
-            } else if (start && end && duration && (start.date === undefined || end.date === undefined)) {
+            } else if (duration &&
+              (duration.components === undefined) === (duration.bounds === undefined)) {
+              result = "Cannot calculate relationship because the Duration has an invalid specification.";
+            } else if (start && end && duration &&
+              (start.date === undefined || (end.date === undefined && !duration.bounds))) {
               result = "This relationship is unresolved until both Moments have exact dates.";
-            } else if (start && end && duration && start.date !== undefined && end.date !== undefined) {
+            } else if (start && end && duration && start.date !== undefined) {
               try {
-                const evaluation = evaluateCalendarDurationConstraint({
+                const relationship = {
                   id: parseEntityId(constraint.constraintId),
-                  start: { kind: "moment", id: parseEntityId(start.entityId) },
-                  end: { kind: "moment", id: parseEntityId(end.entityId) },
-                  duration: { kind: "duration", id: parseEntityId(duration.entityId) },
+                  start: { kind: "moment" as const, id: parseEntityId(start.entityId) },
+                  end: { kind: "moment" as const, id: parseEntityId(end.entityId) },
+                  duration: { kind: "duration" as const, id: parseEntityId(duration.entityId) },
                   provenance: constraint.provenance,
-                }, {
+                };
+                const base = {
                   id: parseEntityId(duration.entityId),
-                  kind: "duration",
+                  kind: "duration" as const,
                   name: duration.name,
-                  expression: { components: duration.components },
                   provenance: duration.provenance,
-                }, parseIsoPlainDate(start.date), parseIsoPlainDate(end.date));
-                result = evaluation.kind === "unresolved"
-                  ? "This relationship is unresolved."
-                  : `${evaluation.kind === "consistent"
-                    ? "This relationship is consistent"
-                    : "This relationship conflicts"}: expected ${evaluation.expectedEnd.toString()}.`;
+                };
+                if (duration.bounds) {
+                  const evaluation = evaluateBoundedCalendarDurationConstraint(
+                    relationship, { ...base, bounds: checkedBounds(duration.bounds) },
+                    parseIsoPlainDate(start.date),
+                    end.date === undefined ? undefined : parseIsoPlainDate(end.date),
+                  );
+                  if (evaluation.kind === "unresolved") {
+                    result = "This relationship is unresolved.";
+                  } else {
+                    const { lower, upper } = evaluation.evaluation.range;
+                    const range = [
+                      lower ? `${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}` : "",
+                      upper ? `${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}` : "",
+                    ].filter(Boolean).join(" and ");
+                    result = `${evaluation.kind === "consistent"
+                      ? "This relationship is consistent"
+                      : evaluation.kind === "derived"
+                        ? "This relationship has a derived end range"
+                        : "This relationship conflicts"}: expected ${range}.`;
+                  }
+                } else if (duration.components && end.date !== undefined) {
+                  const evaluation = evaluateCalendarDurationConstraint(
+                    relationship, { ...base, expression: { components: duration.components } },
+                    parseIsoPlainDate(start.date), parseIsoPlainDate(end.date),
+                  );
+                  result = evaluation.kind === "unresolved"
+                    ? "This relationship is unresolved."
+                    : `${evaluation.kind === "consistent"
+                      ? "This relationship is consistent"
+                      : "This relationship conflicts"}: expected ${evaluation.expectedEnd.toString()}.`;
+                } else {
+                  result = "Cannot calculate relationship because the Duration has no specification.";
+                }
               } catch (cause) {
                 if (!(cause instanceof RangeError)) {
                   throw cause;

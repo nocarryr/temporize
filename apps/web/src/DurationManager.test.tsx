@@ -1,3 +1,5 @@
+import { getFunctionName } from "convex/server";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
@@ -5,15 +7,95 @@ import { DurationManager } from "./DurationManager";
 
 const queryState = vi.hoisted(() => ({
   pages: [] as { results: unknown[]; status: string }[],
+  mutations: {} as Record<string, ReturnType<typeof vi.fn>>,
+  manual: false,
+  hooks: [] as unknown[],
+  hookIndex: 0,
 }));
 
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) => {
+      if (!queryState.manual) return react.useState(initial);
+      const index = queryState.hookIndex++;
+      if (!(index in queryState.hooks)) {
+        queryState.hooks[index] = typeof initial === "function"
+          ? (initial as () => unknown)() : initial;
+      }
+      return [queryState.hooks[index], (value: unknown) => {
+        queryState.hooks[index] = typeof value === "function"
+          ? (value as (previous: unknown) => unknown)(queryState.hooks[index])
+          : value;
+      }];
+    },
+  };
+});
+
 vi.mock("convex/react", () => ({
-  useMutation: () => vi.fn(),
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
+    queryState.mutations[getFunctionName(reference)] ?? vi.fn(),
   usePaginatedQuery: () => ({
     ...(queryState.pages.shift() ?? { results: [], status: "Exhausted" }),
     loadMore: vi.fn(),
   }),
 }));
+
+type Element = ReactElement<Record<string, unknown>>;
+
+function elements(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Record<string, unknown>>(node)) return [];
+  if (typeof node.type === "function") {
+    return elements((node.type as (props: Record<string, unknown>) => ReactNode)(node.props));
+  }
+  return [node, ...elements(node.props.children as ReactNode)];
+}
+
+function text(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(text).join("");
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (isValidElement<Record<string, unknown>>(node)) return text(node.props.children as ReactNode);
+  return "";
+}
+
+function control(tree: ReactNode, label: string): Element {
+  const field = elements(tree).find((element) =>
+    element.type === "label" && text(element.props.children as ReactNode).startsWith(label),
+  );
+  const input = field && elements(field).find((element) =>
+    element.type === "input" || element.type === "select",
+  );
+  if (!input) throw new Error(`Missing control: ${label}`);
+  return input;
+}
+
+function button(tree: ReactNode, label: string): Element {
+  const result = elements(tree).find((element) => element.type === "button" &&
+    (element.props["aria-label"] === label || text(element.props.children as ReactNode) === label));
+  if (!result) throw new Error(`Missing button: ${label}`);
+  return result;
+}
+
+function change(element: Element, value: string | number | boolean) {
+  (element.props.onChange as (event: unknown) => void)({
+    target: { value, checked: value },
+    currentTarget: { valueAsNumber: value },
+  });
+}
+
+function click(element: Element) {
+  (element.props.onClick as () => void)();
+}
+
+function submitContaining(tree: ReactNode, label: string) {
+  const form = elements(tree).find((element) => element.type === "form" &&
+    elements(element).some((child) => child.type === "button" &&
+      (child.props["aria-label"] === label || text(child.props.children as ReactNode) === label)));
+  if (!form) throw new Error(`Missing form: ${label}`);
+  (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} });
+}
 
 const project: Doc<"projects"> = {
   _id: "project" as Id<"projects">,
@@ -64,6 +146,10 @@ const moments: Doc<"moments">[] = [
 describe("DurationManager", () => {
   beforeEach(() => {
     queryState.pages = [];
+    queryState.mutations = {};
+    queryState.manual = false;
+    queryState.hooks = [];
+    queryState.hookIndex = 0;
   });
 
   it("renders ordered duration authoring and an anchored relationship result", () => {
@@ -311,5 +397,161 @@ describe("DurationManager", () => {
 
     expect(markup).toContain("Cannot calculate relationship:");
     expect(markup).toMatch(/out of range|exceed|too large|too high/i);
+  });
+
+  it("creates and edits ordered bounds without using exact mutations", async () => {
+    const createBounded = vi.fn().mockResolvedValue(undefined);
+    const updateBounded = vi.fn().mockResolvedValue(undefined);
+    const exactCreate = vi.fn();
+    const exactUpdate = vi.fn();
+    queryState.mutations = {
+      "durations:createBounded": createBounded,
+      "durations:updateBounded": updateBounded,
+      "durations:create": exactCreate,
+      "durations:update": exactUpdate,
+    };
+    const existing = {
+      _id: "bounded",
+      entityId: "bounded-domain",
+      name: "Bounded",
+      bounds: {
+        maximum: { expression: { components: [{ unit: "months", value: 2 }] }, inclusive: false },
+      },
+      provenance: { kind: "authored" },
+    };
+    queryState.manual = true;
+    const render = () => {
+      queryState.hookIndex = 0;
+      queryState.pages = [
+        { results: [existing], status: "Exhausted" },
+        { results: [], status: "Exhausted" },
+      ];
+      return DurationManager({ project, timeline, moments, momentStatus: "Exhausted" });
+    };
+    let tree = render();
+    change(control(tree, "Duration name"), "Window");
+    change(control(tree, "Duration type"), "bounded");
+    tree = render();
+    change(control(tree, "Minimum bound"), true);
+    tree = render();
+    change(control(tree, "Minimum component 1 unit"), "months");
+    tree = render();
+    click(button(tree, "Add minimum component"));
+    tree = render();
+    change(control(tree, "Minimum component 2 value"), 3);
+    tree = render();
+    change(control(tree, "Minimum boundary"), "exclusive");
+    tree = render();
+    change(control(tree, "Maximum bound"), true);
+    tree = render();
+    change(control(tree, "Maximum component 1 value"), 40);
+    tree = render();
+    submitContaining(tree, "Create Duration");
+    expect(createBounded).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, name: "Window",
+      bounds: {
+        minimum: { expression: { components: [
+          { unit: "months", value: 1 }, { unit: "days", value: 3 },
+        ] }, inclusive: false },
+        maximum: { expression: { components: [{ unit: "days", value: 40 }] }, inclusive: true },
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    tree = render();
+    change(control(tree, "Maximum component 1 value for Bounded"), 4);
+    tree = render();
+    change(control(tree, "Maximum boundary for Bounded"), "inclusive");
+    tree = render();
+    submitContaining(tree, "Update Bounded");
+    expect(updateBounded).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "bounded",
+      name: "Bounded",
+      bounds: { maximum: { expression: { components: [{ unit: "months", value: 4 }] }, inclusive: true } },
+    });
+    expect(exactCreate).not.toHaveBeenCalled();
+    expect(exactUpdate).not.toHaveBeenCalled();
+    await Promise.resolve();
+    await Promise.resolve();
+    queryState.manual = false;
+  });
+
+  it("validates missing bounds and reports mutation errors while preserving drafts", async () => {
+    const createBounded = vi.fn().mockRejectedValue(new Error("Cannot save"));
+    queryState.mutations = { "durations:createBounded": createBounded };
+    queryState.manual = true;
+    const render = () => {
+      queryState.hookIndex = 0;
+      queryState.pages = [];
+      return DurationManager({ project, timeline, moments, momentStatus: "Exhausted" });
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let tree = render();
+    change(control(tree, "Duration name"), "Window");
+    change(control(tree, "Duration type"), "bounded");
+    tree = render();
+    submitContaining(tree, "Create Duration");
+    await Promise.resolve();
+    await Promise.resolve();
+    tree = render();
+    expect(text(tree)).toContain("Add at least one minimum or maximum bound.");
+    expect(createBounded).not.toHaveBeenCalled();
+    change(control(tree, "Maximum bound"), true);
+    tree = render();
+    change(control(tree, "Maximum component 1 value"), Number.MAX_SAFE_INTEGER + 1);
+    tree = render();
+    submitContaining(tree, "Create Duration");
+    await Promise.resolve();
+    await Promise.resolve();
+    tree = render();
+    expect(text(tree)).toContain("Bound components must contain safe integers.");
+    expect(createBounded).not.toHaveBeenCalled();
+    change(control(tree, "Maximum component 1 value"), 2);
+    tree = render();
+    submitContaining(tree, "Create Duration");
+    tree = render();
+    expect(button(tree, "Create Duration").props.disabled).toBe(true);
+    await vi.waitFor(() => {
+      tree = render();
+      expect(text(tree)).toContain("Cannot save");
+    });
+    expect(control(tree, "Duration name").props.value).toBe("Window");
+    expect(control(tree, "Maximum bound").props.checked).toBe(true);
+    expect(button(tree, "Create Duration").props.disabled).toBe(false);
+    log.mockRestore();
+    queryState.manual = false;
+  });
+
+  it("renders bounded relationship diagnostics and endpoint editors", () => {
+    const pages = [
+      { results: [{
+        _id: "duration", entityId: "duration-domain", name: "Window",
+        bounds: {
+          minimum: { expression: { components: [{ unit: "days", value: 30 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "months", value: 1 }, { unit: "days", value: 1 }] }, inclusive: false },
+        },
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint", startEntityId: "start", endEntityId: "end",
+        durationEntityId: "duration-domain", provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const render = (items: Doc<"moments">[]) => {
+      queryState.pages = [...pages];
+      return renderToStaticMarkup(
+        <DurationManager project={project} timeline={timeline} moments={items} momentStatus="Exhausted" />,
+      );
+    };
+    const conflict = render(moments);
+    expect(conflict).toContain("Minimum component 1 value for Window");
+    expect(conflict).toContain("Maximum component 2 unit for Window");
+    expect(conflict).toContain("Maximum boundary for Window");
+    expect(conflict).toContain("This relationship conflicts: expected on or after 2020-02-29 and before 2020-03-01.");
+    expect(render([moments[0]!, { ...moments[1]!, date: "2020-02-29" }]))
+      .toContain("This relationship is consistent:");
+    const { date, ...undated } = moments[1]!;
+    expect(date).toBe("2020-03-01");
+    expect(render([moments[0]!, undated])).toContain("This relationship has a derived end range:");
   });
 });

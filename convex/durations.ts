@@ -5,7 +5,7 @@ import {
   type CalendarDurationComponent,
 } from "@temporize/core";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import {
   mutation,
@@ -13,16 +13,9 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { durationBounds, durationComponent } from "./durationSpecifications";
 
-const componentValidator = v.object({
-  unit: v.union(
-    v.literal("years"),
-    v.literal("months"),
-    v.literal("weeks"),
-    v.literal("days"),
-  ),
-  value: v.number(),
-});
+const componentValidator = durationComponent;
 const provenanceValidator = v.object({
   kind: v.literal("authored"),
   source: v.optional(v.string()),
@@ -35,7 +28,8 @@ const durationValidator = v.object({
   timelineId: v.id("timelines"),
   entityId: v.string(),
   name: v.string(),
-  components: v.array(componentValidator),
+  components: v.optional(v.array(componentValidator)),
+  bounds: v.optional(durationBounds),
   provenance: provenanceValidator,
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -79,18 +73,46 @@ async function getOwnerAndTimeline(
   return ownerId;
 }
 
-function validateDuration(name: string, components: CalendarDurationComponent[]) {
+function validateDurationName(name: string) {
   const normalized = name.trim();
   if (normalized.length === 0 || normalized.length > 100) {
     throw new Error("Duration name must be between 1 and 100 characters.");
   }
+  return normalized;
+}
+
+function validateComponents(components: readonly CalendarDurationComponent[]) {
   if (components.length === 0) {
     throw new Error("Duration must contain at least one component.");
   }
   if (components.some(({ value }) => !Number.isSafeInteger(value))) {
     throw new Error("Duration components must be safe integers.");
   }
-  return normalized;
+}
+
+function validateBounds(bounds: Infer<typeof durationBounds>) {
+  for (const bound of [bounds.minimum, bounds.maximum]) {
+    if (bound !== undefined) validateComponents(bound.expression.components);
+  }
+}
+
+async function getOwnedDuration(
+  ctx: QueryCtx | MutationCtx,
+  projectId: Id<"projects">,
+  timelineId: Id<"timelines">,
+  durationId: Id<"durations">,
+  ownerId: Id<"users">,
+) {
+  const duration = await ctx.db.get(durationId);
+  if (
+    duration === null ||
+    duration.ownerId !== ownerId ||
+    duration.projectId !== projectId ||
+    duration.timelineId !== timelineId
+  ) {
+    throw new Error("Duration not found.");
+  }
+  return duration;
 }
 
 export const list = query({
@@ -143,13 +165,14 @@ export const create = mutation({
   returns: v.id("durations"),
   handler: async (ctx, { projectId, timelineId, name, components }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    validateComponents(components);
     const now = Date.now();
     return await ctx.db.insert("durations", {
       ownerId,
       projectId,
       timelineId,
       entityId: createEntityId(),
-      name: validateDuration(name, components),
+      name: validateDurationName(name),
       components,
       provenance: { kind: "authored" },
       createdAt: now,
@@ -169,19 +192,54 @@ export const update = mutation({
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, durationId, name, components }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
-    const duration = await ctx.db.get(durationId);
-    if (
-      duration === null ||
-      duration.ownerId !== ownerId ||
-      duration.projectId !== projectId ||
-      duration.timelineId !== timelineId
-    ) {
-      throw new Error("Duration not found.");
-    }
+    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    if (duration.bounds !== undefined) throw new Error("Use the bounded Duration editor.");
+    validateComponents(components);
     await ctx.db.patch(durationId, {
-      name: validateDuration(name, components),
+      name: validateDurationName(name),
       components,
       updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const createBounded = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    name: v.string(),
+    bounds: durationBounds,
+  },
+  returns: v.id("durations"),
+  handler: async (ctx, { projectId, timelineId, name, bounds }) => {
+    const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    validateBounds(bounds);
+    const now = Date.now();
+    return await ctx.db.insert("durations", {
+      ownerId, projectId, timelineId, entityId: createEntityId(),
+      name: validateDurationName(name), bounds,
+      provenance: { kind: "authored" }, createdAt: now, updatedAt: now,
+    });
+  },
+});
+
+export const updateBounded = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    durationId: v.id("durations"),
+    name: v.string(),
+    bounds: durationBounds,
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, timelineId, durationId, name, bounds }) => {
+    const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    if (duration.bounds === undefined) throw new Error("Duration is not bounded.");
+    validateBounds(bounds);
+    await ctx.db.patch(durationId, {
+      name: validateDurationName(name), bounds, updatedAt: Date.now(),
     });
     return null;
   },
@@ -196,15 +254,7 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, durationId }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
-    const duration = await ctx.db.get(durationId);
-    if (
-      duration === null ||
-      duration.ownerId !== ownerId ||
-      duration.projectId !== projectId ||
-      duration.timelineId !== timelineId
-    ) {
-      throw new Error("Duration not found.");
-    }
+    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
     const reference = await ctx.db
       .query("durationConstraints")
       .withIndex("by_timeline_duration_entity", (q) =>
