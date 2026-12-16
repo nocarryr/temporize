@@ -103,6 +103,22 @@ describe("evaluateCalendarDurationExpressions", () => {
         }),
       ).toThrow("Duration does not match the constraint reference.");
     });
+
+    it("checks a relationship from a Moment to itself against the anchor", () => {
+      const selfConstraint = { ...constraint, end: constraint.start };
+      const anchor = Temporal.PlainDate.from("2020-01-30");
+      expect(
+        evaluateCalendarDurationConstraint(selfConstraint, duration, anchor).kind,
+      ).toBe("contradiction");
+      expect(() =>
+        evaluateCalendarDurationConstraint(
+          selfConstraint,
+          duration,
+          anchor,
+          Temporal.PlainDate.from("2020-03-01"),
+        ),
+      ).toThrow("The same Moment cannot have two different exact dates.");
+    });
   });
 
   it("applies expressions sequentially at a month end", () => {

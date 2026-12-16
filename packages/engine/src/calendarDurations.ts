@@ -54,6 +54,14 @@ export function evaluateCalendarDurationConstraint(
   if (constraint.duration.id !== duration.id) {
     throw new Error("Duration does not match the constraint reference.");
   }
+  if (
+    constraint.start.id === constraint.end.id &&
+    anchor !== undefined &&
+    assertedEnd !== undefined &&
+    !anchor.equals(assertedEnd)
+  ) {
+    throw new Error("The same Moment cannot have two different exact dates.");
+  }
 
   const evaluation = evaluateCalendarDurationExpressions(
     [duration.expression],
@@ -62,12 +70,14 @@ export function evaluateCalendarDurationConstraint(
   if (evaluation.kind === "unresolved") {
     return { kind: "unresolved", reason: evaluation.reason };
   }
+  const end = assertedEnd ??
+    (constraint.start.id === constraint.end.id ? anchor : undefined);
 
   return {
     kind:
-      assertedEnd === undefined
+      end === undefined
         ? "derived"
-        : evaluation.end.equals(assertedEnd)
+        : evaluation.end.equals(end)
           ? "consistent"
           : "contradiction",
     expectedEnd: evaluation.end,
