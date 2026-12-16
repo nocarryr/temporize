@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import App, { MomentManager, TimelineManager } from "./App";
 
+vi.mock("./DurationManager", () => ({
+  DurationManager: () => null,
+}));
+
 const queryState = vi.hoisted(() => ({
   results: [] as Array<Record<string, unknown>>,
   status: "Exhausted",
@@ -178,7 +182,7 @@ describe("App", () => {
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain("Moment relationships");
     expect(markup).toContain("Earlier is after Later");
-    expect(markup).toContain("The authored temporal assertions are contradictory.");
+    expect(markup).toContain("The order-only temporal assertions are contradictory.");
     expect(markup).toContain("Update relationship between Earlier and Later");
     expect(markup).toContain('aria-label="Update Earlier"');
     expect(markup).toContain('aria-label="Delete Earlier"');
@@ -211,10 +215,10 @@ describe("App", () => {
     );
 
     expect(markup).toContain(
-      "Load all moments and relationships to calculate complete timeline diagnostics.",
+      "Load all moments and order-only relationships to calculate order-only diagnostics.",
     );
     expect(markup).not.toContain(
-      "All authored relationships are consistent with the exact dates.",
+      "All order-only relationships are consistent with the exact dates.",
     );
   });
 

@@ -127,6 +127,30 @@ export const remove = mutation({
     await getOwnedTimeline(ctx, timelineId, ownerId);
     while (true) {
       const constraints = await ctx.db
+        .query("durationConstraints")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (constraints.length === 0) {
+        break;
+      }
+      for (const constraint of constraints) {
+        await ctx.db.delete(constraint._id);
+      }
+    }
+    while (true) {
+      const durations = await ctx.db
+        .query("durations")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (durations.length === 0) {
+        break;
+      }
+      for (const duration of durations) {
+        await ctx.db.delete(duration._id);
+      }
+    }
+    while (true) {
+      const constraints = await ctx.db
         .query("momentConstraints")
         .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
         .take(100);

@@ -27,6 +27,7 @@ import {
 import { analyzeMomentModel } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
+import { DurationManager } from "./DurationManager";
 import "./App.css";
 
 const momentRelations: readonly MomentRelation[] = [
@@ -1246,21 +1247,27 @@ export function MomentManager({
           </button>
         ) : null}
       </section>
+      <DurationManager
+        project={project}
+        timeline={timeline}
+        moments={orderedMoments}
+        momentStatus={status}
+      />
       <section className="analysis-panel" aria-labelledby="analysis-heading">
-        <h3 id="analysis-heading">Constraint analysis</h3>
+        <h3 id="analysis-heading">Order-only constraint analysis</h3>
         {modelAnalysis === null ? (
           <p className="muted" role="status">
-            Load all moments and relationships to calculate complete timeline
-            diagnostics.
+            Load all moments and order-only relationships to calculate
+            order-only diagnostics.
           </p>
         ) : (
           <>
             <p className={`analysis-status analysis-${modelAnalysis.status}`} role="status">
               {modelAnalysis.status === "consistent"
-                ? "All authored relationships are consistent with the exact dates."
+                ? "All order-only relationships are consistent with the exact dates."
                 : modelAnalysis.status === "unresolved"
-                  ? "Some relationships or references remain unresolved."
-                  : "The authored temporal assertions are contradictory."}
+                  ? "Some order-only relationships or references remain unresolved."
+                  : "The order-only temporal assertions are contradictory."}
             </p>
             <ul className="analysis-details">
               {modelAnalysis.relationConsistency.kind === "contradiction"

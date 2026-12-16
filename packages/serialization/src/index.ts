@@ -4,4 +4,10 @@ export {
   ProjectArchiveError,
   stringifyProjectArchive,
 } from "./project.js";
-export type { PortableProject, PortableTimeline } from "./types.js";
+export type {
+  PortableProject,
+  PortableProjectArchive,
+  PortableProjectV2,
+  PortableTimeline,
+  PortableTimelineV2,
+} from "./types.js";

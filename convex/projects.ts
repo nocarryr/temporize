@@ -1,5 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
+  type CalendarDurationConstraint,
+  type DefinedCalendarDuration,
   parseEntityId,
   type MomentConstraint,
   type MomentEntity,
@@ -8,7 +10,7 @@ import {
   PROJECT_ARCHIVE_LIMITS,
   parseProjectArchive,
   stringifyProjectArchive,
-  type PortableTimeline,
+  type PortableTimelineV2,
 } from "@temporize/serialization";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
@@ -86,9 +88,7 @@ export const exportArchive = query({
 
     const moments = await ctx.db
       .query("moments")
-      .withIndex("by_owner_project_timeline_date", (q) =>
-        q.eq("ownerId", ownerId).eq("projectId", projectId),
-      )
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .take(PROJECT_ARCHIVE_LIMITS.maxRecords - recordCount + 1);
     recordCount += moments.length;
     if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
@@ -97,11 +97,33 @@ export const exportArchive = query({
       );
     }
 
-    const constraints = await ctx.db
+    const momentConstraints = await ctx.db
       .query("momentConstraints")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .take(PROJECT_ARCHIVE_LIMITS.maxRecords - recordCount + 1);
-    recordCount += constraints.length;
+    recordCount += momentConstraints.length;
+    if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
+      throw new Error(
+        `Project archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit.`,
+      );
+    }
+
+    const durations = await ctx.db
+      .query("durations")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords - recordCount + 1);
+    recordCount += durations.length;
+    if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
+      throw new Error(
+        `Project archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit.`,
+      );
+    }
+
+    const durationConstraints = await ctx.db
+      .query("durationConstraints")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords - recordCount + 1);
+    recordCount += durationConstraints.length;
     if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
       throw new Error(
         `Project archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit.`,
@@ -110,18 +132,46 @@ export const exportArchive = query({
 
     const timelineIds = new Set(timelines.map(({ _id }) => _id));
     if (
+      timelines.some(({ ownerId: recordOwnerId }) => recordOwnerId !== ownerId) ||
+      moments.some(
+        ({ ownerId: recordOwnerId, projectId: recordProjectId }) =>
+          recordOwnerId !== ownerId || recordProjectId !== projectId,
+      ) ||
+      momentConstraints.some(
+        ({ ownerId: recordOwnerId, projectId: recordProjectId }) =>
+          recordOwnerId !== ownerId || recordProjectId !== projectId,
+      ) ||
+      durations.some(
+        ({ ownerId: recordOwnerId, projectId: recordProjectId }) =>
+          recordOwnerId !== ownerId || recordProjectId !== projectId,
+      ) ||
+      durationConstraints.some(
+        ({ ownerId: recordOwnerId, projectId: recordProjectId }) =>
+          recordOwnerId !== ownerId || recordProjectId !== projectId,
+      )
+    ) {
+      throw new Error("Project archive contains records owned by another user.");
+    }
+    if (
       moments.some(({ timelineId }) => !timelineIds.has(timelineId)) ||
-      constraints.some(({ timelineId }) => !timelineIds.has(timelineId))
+      momentConstraints.some(({ timelineId }) => !timelineIds.has(timelineId)) ||
+      durations.some(({ timelineId }) => !timelineIds.has(timelineId)) ||
+      durationConstraints.some(({ timelineId }) => !timelineIds.has(timelineId))
     ) {
       throw new Error("Project archive contains records outside its timelines.");
     }
 
     const momentsByTimeline = groupByTimeline(moments);
-    const constraintsByTimeline = groupByTimeline(constraints);
-    const portableTimelines: PortableTimeline[] = timelines.map((timeline) => {
+    const momentConstraintsByTimeline = groupByTimeline(momentConstraints);
+    const durationsByTimeline = groupByTimeline(durations);
+    const durationConstraintsByTimeline = groupByTimeline(durationConstraints);
+    const portableTimelines: PortableTimelineV2[] = timelines.map((timeline) => {
       const timelineMoments = momentsByTimeline.get(timeline._id) ?? [];
-      const timelineConstraints =
-        constraintsByTimeline.get(timeline._id) ?? [];
+      const timelineMomentConstraints =
+        momentConstraintsByTimeline.get(timeline._id) ?? [];
+      const timelineDurations = durationsByTimeline.get(timeline._id) ?? [];
+      const timelineDurationConstraints =
+        durationConstraintsByTimeline.get(timeline._id) ?? [];
 
       return {
         name: timeline.name,
@@ -145,7 +195,7 @@ export const exportArchive = query({
             ],
           }),
         ),
-        constraints: timelineConstraints.map(
+        constraints: timelineMomentConstraints.map(
           (constraint): MomentConstraint => ({
             id: parseEntityId(constraint.constraintId),
             subject: {
@@ -160,12 +210,39 @@ export const exportArchive = query({
             provenance: constraint.provenance,
           }),
         ),
+        durations: timelineDurations.map(
+          (duration): DefinedCalendarDuration => ({
+            id: parseEntityId(duration.entityId),
+            kind: "duration",
+            name: duration.name,
+            expression: { components: duration.components },
+            provenance: duration.provenance,
+          }),
+        ),
+        durationConstraints: timelineDurationConstraints.map(
+          (constraint): CalendarDurationConstraint => ({
+            id: parseEntityId(constraint.constraintId),
+            start: {
+              id: parseEntityId(constraint.startEntityId),
+              kind: "moment",
+            },
+            end: {
+              id: parseEntityId(constraint.endEntityId),
+              kind: "moment",
+            },
+            duration: {
+              id: parseEntityId(constraint.durationEntityId),
+              kind: "duration",
+            },
+            provenance: constraint.provenance,
+          }),
+        ),
       };
     });
 
     return stringifyProjectArchive({
       format: "temporize-project",
-      version: 1,
+      version: 2,
       name: project.name,
       timelines: portableTimelines,
     });
@@ -233,6 +310,41 @@ export const importArchive = mutation({
           createdAt: now,
           updatedAt: now,
         });
+      }
+
+      if (
+        archive.version === 2 &&
+        "durations" in timeline &&
+        "durationConstraints" in timeline
+      ) {
+        for (const duration of timeline.durations) {
+          await ctx.db.insert("durations", {
+            ownerId,
+            projectId,
+            timelineId,
+            entityId: duration.id,
+            name: duration.name,
+            components: [...duration.expression.components],
+            provenance: duration.provenance,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        for (const constraint of timeline.durationConstraints) {
+          await ctx.db.insert("durationConstraints", {
+            ownerId,
+            projectId,
+            timelineId,
+            constraintId: constraint.id,
+            startEntityId: constraint.start.id,
+            endEntityId: constraint.end.id,
+            durationEntityId: constraint.duration.id,
+            provenance: constraint.provenance,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
       }
     }
 
@@ -302,6 +414,30 @@ export const remove = mutation({
     }
 
     await getOwnedProject(ctx, projectId, ownerId);
+    while (true) {
+      const constraints = await ctx.db
+        .query("durationConstraints")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (constraints.length === 0) {
+        break;
+      }
+      for (const constraint of constraints) {
+        await ctx.db.delete(constraint._id);
+      }
+    }
+    while (true) {
+      const durations = await ctx.db
+        .query("durations")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (durations.length === 0) {
+        break;
+      }
+      for (const duration of durations) {
+        await ctx.db.delete(duration._id);
+      }
+    }
     while (true) {
       const constraints = await ctx.db
         .query("momentConstraints")

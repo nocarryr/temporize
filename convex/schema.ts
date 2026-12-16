@@ -33,6 +33,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_timeline_entity_id", ["timelineId", "entityId"])
+    .index("by_project", ["projectId"])
     .index("by_owner_project_timeline_date", [
       "ownerId",
       "projectId",
@@ -40,6 +41,52 @@ export default defineSchema({
       "date",
     ])
     .index("by_timeline", ["timelineId"]),
+  durations: defineTable({
+    ownerId: v.id("users"),
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    entityId: v.string(),
+    name: v.string(),
+    components: v.array(v.object({
+      unit: v.union(
+        v.literal("years"),
+        v.literal("months"),
+        v.literal("weeks"),
+        v.literal("days"),
+      ),
+      value: v.number(),
+    })),
+    provenance: v.object({
+      kind: v.literal("authored"),
+      source: v.optional(v.string()),
+    }),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_timeline", ["timelineId"])
+    .index("by_timeline_entity_id", ["timelineId", "entityId"]),
+  durationConstraints: defineTable({
+    ownerId: v.id("users"),
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    constraintId: v.string(),
+    startEntityId: v.string(),
+    endEntityId: v.string(),
+    durationEntityId: v.string(),
+    provenance: v.object({
+      kind: v.literal("authored"),
+      source: v.optional(v.string()),
+    }),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_timeline", ["timelineId"])
+    .index("by_timeline_constraint_id", ["timelineId", "constraintId"])
+    .index("by_timeline_start_entity", ["timelineId", "startEntityId"])
+    .index("by_timeline_end_entity", ["timelineId", "endEntityId"])
+    .index("by_timeline_duration_entity", ["timelineId", "durationEntityId"]),
   momentConstraints: defineTable({
     ownerId: v.id("users"),
     projectId: v.id("projects"),

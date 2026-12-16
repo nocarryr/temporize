@@ -189,7 +189,7 @@ export const remove = mutation({
       momentId,
       ownerId,
     );
-    const [subjectConstraint, referenceConstraint] = await Promise.all([
+    const [subjectConstraint, referenceConstraint, startConstraint, endConstraint] = await Promise.all([
       ctx.db
         .query("momentConstraints")
         .withIndex("by_timeline_subject_entity", (q) =>
@@ -206,10 +206,27 @@ export const remove = mutation({
             .eq("referenceEntityId", moment.entityId),
         )
         .first(),
+      ctx.db
+        .query("durationConstraints")
+        .withIndex("by_timeline_start_entity", (q) =>
+          q.eq("timelineId", timelineId).eq("startEntityId", moment.entityId),
+        )
+        .first(),
+      ctx.db
+        .query("durationConstraints")
+        .withIndex("by_timeline_end_entity", (q) =>
+          q.eq("timelineId", timelineId).eq("endEntityId", moment.entityId),
+        )
+        .first(),
     ]);
     if (subjectConstraint !== null || referenceConstraint !== null) {
       throw new Error(
         "Cannot remove Moment because it is referenced by a Moment constraint. Remove the constraint first.",
+      );
+    }
+    if (startConstraint !== null || endConstraint !== null) {
+      throw new Error(
+        "Cannot remove Moment because it is referenced by a Duration constraint. Remove the constraint first.",
       );
     }
     await ctx.db.delete(momentId);

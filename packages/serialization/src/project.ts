@@ -1,4 +1,7 @@
 import {
+  type CalendarDurationConstraint,
+  type CalendarDurationUnit,
+  type DefinedCalendarDuration,
   parseEntityId,
   type AuthoredProvenance,
   type EntityId,
@@ -9,10 +12,15 @@ import {
   type TemporalSpecification,
 } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
-import type { PortableProject, PortableTimeline } from "./types.js";
+import type {
+  PortableProject,
+  PortableProjectArchive,
+  PortableProjectV2,
+  PortableTimeline,
+  PortableTimelineV2,
+} from "./types.js";
 
 const PROJECT_FORMAT = "temporize-project";
-const PROJECT_VERSION = 1;
 export const PROJECT_ARCHIVE_LIMITS = {
   maxBytes: 500_000,
   maxRecords: 1_000,
@@ -25,6 +33,12 @@ const MOMENT_RELATIONS = new Set<MomentRelation>([
   "atOrBefore",
   "atOrAfter",
 ]);
+const CALENDAR_DURATION_UNITS = new Set<CalendarDurationUnit>([
+  "years",
+  "months",
+  "weeks",
+  "days",
+]);
 
 type JsonObject = Record<string, unknown>;
 
@@ -32,7 +46,7 @@ export class ProjectArchiveError extends Error {
   override name = "ProjectArchiveError";
 }
 
-export function parseProjectArchive(json: string): PortableProject {
+export function parseProjectArchive(json: string): PortableProjectArchive {
   if (
     new TextEncoder().encode(json).byteLength >
     PROJECT_ARCHIVE_LIMITS.maxBytes
@@ -54,7 +68,7 @@ export function parseProjectArchive(json: string): PortableProject {
   return parseArchive(value);
 }
 
-export function stringifyProjectArchive(project: PortableProject): string {
+export function stringifyProjectArchive(project: PortableProjectArchive): string {
   const json = JSON.stringify(parseArchive(project), null, 2);
   if (
     new TextEncoder().encode(json).byteLength >
@@ -68,7 +82,7 @@ export function stringifyProjectArchive(project: PortableProject): string {
   return json;
 }
 
-function parseArchive(value: unknown): PortableProject {
+function parseArchive(value: unknown): PortableProjectArchive {
   const object = expectObject(value, "$");
   expectKeys(object, "$", ["format", "version", "name", "timelines"]);
 
@@ -78,13 +92,19 @@ function parseArchive(value: unknown): PortableProject {
       `expected "${PROJECT_FORMAT}", received ${describeValue(object.format)}`,
     );
   }
-  if (object.version !== PROJECT_VERSION) {
+  if (object.version !== 1 && object.version !== 2) {
     fail(
       "$.version",
-      `unsupported archive version ${describeValue(object.version)}; expected ${PROJECT_VERSION}`,
+      `unsupported archive version ${describeValue(object.version)}; expected 1 or 2`,
     );
   }
 
+  return object.version === 1
+    ? parseArchiveV1(object)
+    : parseArchiveV2(object);
+}
+
+function parseArchiveV1(object: JsonObject): PortableProject {
   const domainIds = new Set<string>();
   const timelines = expectArray(object.timelines, "$.timelines").map(
     (timeline, index) =>
@@ -104,7 +124,38 @@ function parseArchive(value: unknown): PortableProject {
 
   return {
     format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
+    version: 1,
+    name: expectName(object.name, "$.name"),
+    timelines,
+  };
+}
+
+function parseArchiveV2(object: JsonObject): PortableProjectV2 {
+  const domainIds = new Set<string>();
+  const timelines = expectArray(object.timelines, "$.timelines").map(
+    (timeline, index) =>
+      parseTimelineV2(timeline, `$.timelines[${index}]`, domainIds),
+  );
+  const recordCount = timelines.reduce(
+    (total, timeline) =>
+      total +
+      1 +
+      timeline.moments.length +
+      timeline.constraints.length +
+      timeline.durations.length +
+      timeline.durationConstraints.length,
+    0,
+  );
+  if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
+    fail(
+      "$.timelines",
+      `archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit`,
+    );
+  }
+
+  return {
+    format: PROJECT_FORMAT,
+    version: 2,
     name: expectName(object.name, "$.name"),
     timelines,
   };
@@ -139,6 +190,68 @@ function parseTimeline(
     name: expectName(object.name, `${path}.name`),
     moments,
     constraints,
+  };
+}
+
+function parseTimelineV2(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+): PortableTimelineV2 {
+  const object = expectObject(value, path);
+  expectKeys(object, path, [
+    "name",
+    "moments",
+    "constraints",
+    "durations",
+    "durationConstraints",
+  ]);
+
+  const momentIds = new Set<string>();
+  const durationIds = new Set<string>();
+  const moments = expectArray(object.moments, `${path}.moments`).map(
+    (moment, index) =>
+      parseMoment(moment, `${path}.moments[${index}]`, domainIds, momentIds),
+  );
+  const durations = expectArray(object.durations, `${path}.durations`).map(
+    (duration, index) =>
+      parseDuration(
+        duration,
+        `${path}.durations[${index}]`,
+        domainIds,
+        durationIds,
+      ),
+  );
+  const constraints = expectArray(
+    object.constraints,
+    `${path}.constraints`,
+  ).map((constraint, index) =>
+    parseConstraint(
+      constraint,
+      `${path}.constraints[${index}]`,
+      domainIds,
+      momentIds,
+    ),
+  );
+  const durationConstraints = expectArray(
+    object.durationConstraints,
+    `${path}.durationConstraints`,
+  ).map((constraint, index) =>
+    parseDurationConstraint(
+      constraint,
+      `${path}.durationConstraints[${index}]`,
+      domainIds,
+      momentIds,
+      durationIds,
+    ),
+  );
+
+  return {
+    name: expectName(object.name, `${path}.name`),
+    moments,
+    constraints,
+    durations,
+    durationConstraints,
   };
 }
 
@@ -256,21 +369,129 @@ function parseConstraint(
   };
 }
 
+function parseDuration(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  durationIds: Set<string>,
+): DefinedCalendarDuration {
+  const object = expectObject(value, path);
+  expectKeys(object, path, ["id", "kind", "name", "expression", "provenance"]);
+
+  if (object.kind !== "duration") {
+    fail(`${path}.kind`, 'expected "duration"');
+  }
+  const id = expectUniqueId(object.id, `${path}.id`, domainIds);
+  durationIds.add(id);
+
+  return {
+    id,
+    kind: "duration",
+    name: expectName(object.name, `${path}.name`),
+    expression: parseDurationExpression(
+      object.expression,
+      `${path}.expression`,
+    ),
+    provenance: parseProvenance(object.provenance, `${path}.provenance`),
+  };
+}
+
+function parseDurationExpression(
+  value: unknown,
+  path: string,
+): DefinedCalendarDuration["expression"] {
+  const object = expectObject(value, path);
+  expectKeys(object, path, ["components"]);
+  const components = expectArray(object.components, `${path}.components`);
+  if (components.length === 0) {
+    fail(`${path}.components`, "must contain at least one component");
+  }
+
+  return {
+    components: components.map((component, index) => {
+      const componentPath = `${path}.components[${index}]`;
+      const componentObject = expectObject(component, componentPath);
+      expectKeys(componentObject, componentPath, ["unit", "value"]);
+      if (
+        typeof componentObject.unit !== "string" ||
+        !CALENDAR_DURATION_UNITS.has(componentObject.unit as CalendarDurationUnit)
+      ) {
+        fail(`${componentPath}.unit`, "must be a supported calendar unit");
+      }
+      if (
+        typeof componentObject.value !== "number" ||
+        !Number.isSafeInteger(componentObject.value)
+      ) {
+        fail(`${componentPath}.value`, "must be a finite safe integer");
+      }
+      return {
+        unit: componentObject.unit as CalendarDurationUnit,
+        value: componentObject.value,
+      };
+    }),
+  };
+}
+
+function parseDurationConstraint(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  momentIds: ReadonlySet<string>,
+  durationIds: ReadonlySet<string>,
+): CalendarDurationConstraint {
+  const object = expectObject(value, path);
+  expectKeys(object, path, [
+    "id",
+    "start",
+    "end",
+    "duration",
+    "provenance",
+  ]);
+
+  return {
+    id: expectUniqueId(object.id, `${path}.id`, domainIds),
+    start: parseReference(object.start, `${path}.start`, momentIds),
+    end: parseReference(object.end, `${path}.end`, momentIds),
+    duration: parseReference(
+      object.duration,
+      `${path}.duration`,
+      durationIds,
+      "duration",
+    ),
+    provenance: parseProvenance(object.provenance, `${path}.provenance`),
+  };
+}
+
 function parseReference(
   value: unknown,
   path: string,
-  momentIds: ReadonlySet<string>,
-): EntityReference<"moment"> {
+  entityIds: ReadonlySet<string>,
+): EntityReference<"moment">;
+function parseReference(
+  value: unknown,
+  path: string,
+  entityIds: ReadonlySet<string>,
+  kind: "duration",
+): EntityReference<"duration">;
+function parseReference(
+  value: unknown,
+  path: string,
+  entityIds: ReadonlySet<string>,
+  kind: "moment" | "duration" = "moment",
+): EntityReference<"moment"> | EntityReference<"duration"> {
   const object = expectObject(value, path);
   expectKeys(object, path, ["id", "kind"]);
-  if (object.kind !== "moment") {
-    fail(`${path}.kind`, 'expected "moment"');
+  if (object.kind !== kind) {
+    fail(`${path}.kind`, `expected "${kind}"`);
   }
   const id = expectId(object.id, `${path}.id`);
-  if (!momentIds.has(id)) {
-    fail(`${path}.id`, `does not reference a Moment in the same timeline`);
+  if (!entityIds.has(id)) {
+    fail(
+      `${path}.id`,
+      `does not reference a ${kind === "moment" ? "Moment" : "Duration"} in the same timeline`,
+    );
   }
-  return { id, kind: "moment" };
+  return { id, kind };
 }
 
 function parseProvenance(

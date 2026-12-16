@@ -5,7 +5,7 @@ import {
   ProjectArchiveError,
   stringifyProjectArchive,
 } from "./index.js";
-import type { PortableProject } from "./types.js";
+import type { PortableProject, PortableProjectV2 } from "./types.js";
 
 function validProject(): PortableProject {
   return {
@@ -61,9 +61,65 @@ function asJsonValue(project: PortableProject): Record<string, unknown> {
   return JSON.parse(JSON.stringify(project)) as Record<string, unknown>;
 }
 
+function validProjectV2(): PortableProjectV2 {
+  const project = validProject();
+  return {
+    ...project,
+    version: 2,
+    timelines: project.timelines.map((timeline) => ({
+      ...timeline,
+      durations: [
+        {
+          id: parseEntityId("duration-launch"),
+          kind: "duration",
+          name: "Launch window",
+          expression: {
+            components: [
+              { unit: "months", value: 2 },
+              { unit: "days", value: -3 },
+            ],
+          },
+          provenance: { kind: "authored", source: "project-owner" },
+        },
+      ],
+      durationConstraints: [
+        {
+          id: parseEntityId("constraint-duration"),
+          start: { id: parseEntityId("moment-start"), kind: "moment" },
+          end: { id: parseEntityId("moment-finish"), kind: "moment" },
+          duration: {
+            id: parseEntityId("duration-launch"),
+            kind: "duration",
+          },
+          provenance: { kind: "authored" },
+        },
+      ],
+    })),
+  };
+}
+
+function asJsonValueV2(project: PortableProjectV2): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(project)) as Record<string, unknown>;
+}
+
 describe("project archive serialization", () => {
-  it("round-trips IDs, dates, typed references, and authored provenance", () => {
+  it("keeps v1 round-tripping IDs, dates, references, and provenance unchanged", () => {
     const project = validProject();
+
+    expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(
+      project,
+    );
+    const serialized = JSON.parse(
+      stringifyProjectArchive(project),
+    ) as Record<string, unknown>;
+    expect(serialized.version).toBe(1);
+    expect(
+      (serialized.timelines as Record<string, unknown>[])[0],
+    ).not.toHaveProperty("durations");
+  });
+
+  it("round-trips v2 calendar durations and duration constraints", () => {
+    const project = validProjectV2();
 
     expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(
       project,
@@ -211,13 +267,165 @@ describe("project archive serialization", () => {
     );
   });
 
-  it.each([0, 2, "1"])("rejects an unsupported version: %j", (version) => {
+  it.each([0, 3, "1", "2"])("rejects an unsupported version: %j", (version) => {
     const archive = asJsonValue(validProject());
     archive.version = version;
 
     expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
       /unsupported archive version/,
     );
+  });
+
+  it("requires v2 timeline duration fields and rejects unsupported fields", () => {
+    const missing = asJsonValueV2(validProjectV2()) as {
+      timelines: Record<string, unknown>[];
+    };
+    delete missing.timelines[0]!.durationConstraints;
+    expect(() => parseProjectArchive(JSON.stringify(missing))).toThrow(
+      /missing required field.*durationConstraints/,
+    );
+
+    const unsupported = asJsonValueV2(validProjectV2()) as {
+      timelines: { durations: Record<string, unknown>[] }[];
+    };
+    unsupported.timelines[0]!.durations[0]!.ownerId = "owner-1";
+    expect(() => parseProjectArchive(JSON.stringify(unsupported))).toThrow(
+      /unsupported field.*ownerId/,
+    );
+  });
+
+  it.each([
+    ["start", "duration-start"],
+    ["end", "other-moment"],
+    ["duration", "other-duration"],
+  ] as const)(
+    "rejects a duration constraint %s reference outside its timeline",
+    (field, id) => {
+      const archive = asJsonValueV2(validProjectV2()) as {
+        timelines: {
+          durationConstraints: Record<string, { id: string }>[];
+        }[];
+      };
+      const reference = archive.timelines[0]!.durationConstraints[0]![field];
+      expect(reference).toBeDefined();
+      reference!.id = id;
+
+      expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+        /does not reference a (Moment|Duration) in the same timeline/,
+      );
+    },
+  );
+
+  it("rejects duplicate IDs across v2 domain records", () => {
+    const archive = asJsonValueV2(validProjectV2()) as {
+      timelines: {
+        durations: { id: string }[];
+        moments: { specifications: { id: string }[] }[];
+        durationConstraints: { id: string; duration: { id: string } }[];
+      }[];
+    };
+    const timeline = archive.timelines[0]!;
+    timeline.durations[0]!.id = timeline.moments[0]!.specifications[0]!.id;
+    timeline.durationConstraints[0]!.duration.id = timeline.durations[0]!.id;
+
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      /duplicate domain ID/,
+    );
+  });
+
+  it.each([
+    ["id", "", /non-empty entity ID/],
+    ["name", " padded ", /surrounding whitespace/],
+    ["provenance", { kind: "derived" }, /expected "authored"/],
+  ])("rejects an invalid duration %s", (field, value, error) => {
+    const archive = asJsonValueV2(validProjectV2()) as {
+      timelines: { durations: Record<string, unknown>[] }[];
+    };
+    archive.timelines[0]!.durations[0]![field] = value;
+
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(error);
+  });
+
+  it.each([
+    { components: [] },
+    { components: [{ unit: "hours", value: 1 }] },
+    { components: [{ unit: "days", value: 1.5 }] },
+    {
+      components: [{ unit: "days", value: Number.MAX_SAFE_INTEGER + 1 }],
+    },
+    { components: [{ unit: "days", value: null }] },
+    { components: [{ unit: "days", value: 1, extra: true }] },
+  ])("rejects invalid duration components: $components", ({ components }) => {
+    const archive = asJsonValueV2(validProjectV2()) as {
+      timelines: { durations: { expression: { components: unknown[] } }[] }[];
+    };
+    archive.timelines[0]!.durations[0]!.expression.components = components;
+
+    expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+      ProjectArchiveError,
+    );
+  });
+
+  it("counts v2 durations and duration constraints toward the record limit", () => {
+    const tooManyDurations = asJsonValueV2(validProjectV2()) as {
+      timelines: {
+        name: string;
+        moments: unknown[];
+        constraints: unknown[];
+        durations: {
+          id: string;
+          kind: string;
+          name: string;
+          expression: { components: { unit: string; value: number }[] };
+          provenance: { kind: string };
+        }[];
+        durationConstraints: unknown[];
+      }[];
+    };
+    tooManyDurations.timelines = [
+      {
+        name: "Limit",
+        moments: [],
+        constraints: [],
+        durations: Array.from({ length: 1_000 }, (_, index) => ({
+          id: `duration-${index}`,
+          kind: "duration",
+          name: `Duration ${index}`,
+          expression: { components: [{ unit: "days", value: 1 }] },
+          provenance: { kind: "authored" },
+        })),
+        durationConstraints: [],
+      },
+    ];
+
+    expect(() =>
+      parseProjectArchive(JSON.stringify(tooManyDurations)),
+    ).toThrow(/1000-record limit/);
+
+    const tooManyConstraints = asJsonValueV2(validProjectV2()) as {
+      timelines: {
+        durationConstraints: {
+          id: string;
+          start: { id: string; kind: string };
+          end: { id: string; kind: string };
+          duration: { id: string; kind: string };
+          provenance: { kind: string };
+        }[];
+      }[];
+    };
+    const original =
+      tooManyConstraints.timelines[0]!.durationConstraints[0]!;
+    tooManyConstraints.timelines[0]!.durationConstraints = Array.from(
+      { length: 996 },
+      (_, index) => ({
+        ...original,
+        id: `duration-constraint-${index}`,
+      }),
+    );
+
+    expect(() =>
+      parseProjectArchive(JSON.stringify(tooManyConstraints)),
+    ).toThrow(/1000-record limit/);
   });
 
   it("rejects unsupported fields instead of dropping them", () => {

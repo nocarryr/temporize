@@ -21,7 +21,9 @@ Accepted for the portable exact-date calculation slice.
 
 ## Consequences
 
-This slice does not yet persist or expose Durations in the workspace, integrate
-them with whole-model cycle and range analysis, or add them to project archives.
-Bounded and derived Duration entities, mixed precision, and cross-timeline
-relationships remain future work.
+The workspace persists and exposes defined Durations and their relationships;
+version-2 project archives preserve them. Duration diagnostics are currently
+per relationship and are not integrated with whole-model cycle and range
+analysis. Moments still require exact dates. Unresolved Moments, bounded and
+derived Duration entities, mixed precision, and cross-timeline relationships
+remain future work.

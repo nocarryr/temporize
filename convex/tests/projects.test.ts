@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
+import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, components, internal } from "../_generated/api";
@@ -131,6 +132,44 @@ describe("projects", () => {
         paginationOpts: { numItems: 10, cursor: null },
       })
     ).page[0]!.constraintId;
+    const durationId = await alice.mutation(api.durations.create, {
+      projectId,
+      timelineId,
+      name: "A year",
+      components: [
+        { unit: "months", value: 11 },
+        { unit: "days", value: 30 },
+      ],
+    });
+    const sourceDuration = (
+      await alice.query(api.durations.list, {
+        projectId,
+        timelineId,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page[0]!;
+    await alice.mutation(api.durations.createConstraint, {
+      projectId,
+      timelineId,
+      startEntityId: sourceMoments[0]!.entityId,
+      endEntityId: sourceMoments[1]!.entityId,
+      durationEntityId: sourceDuration.entityId,
+    });
+    const sourceDurationConstraint = (
+      await alice.query(api.durations.listConstraints, {
+        projectId,
+        timelineId,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page[0]!;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(durationId, {
+        provenance: { kind: "authored", source: "duration-plan" },
+      });
+      await ctx.db.patch(sourceDurationConstraint._id, {
+        provenance: { kind: "authored", source: "calendar-model" },
+      });
+    });
 
     await expect(
       t.mutation(api.projects.importArchive, { json: "{}" }),
@@ -196,6 +235,38 @@ describe("projects", () => {
       relation: "before",
       provenance: { kind: "authored" },
     });
+    const importedDurations = (
+      await bob.query(api.durations.list, {
+        projectId: importedProjectId,
+        timelineId: importedTimeline!._id,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page;
+    expect(importedDurations).toHaveLength(1);
+    expect(importedDurations[0]).toMatchObject({
+      entityId: sourceDuration.entityId,
+      name: "A year",
+      components: [
+        { unit: "months", value: 11 },
+        { unit: "days", value: 30 },
+      ],
+      provenance: { kind: "authored", source: "duration-plan" },
+    });
+    const importedDurationConstraints = (
+      await bob.query(api.durations.listConstraints, {
+        projectId: importedProjectId,
+        timelineId: importedTimeline!._id,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page;
+    expect(importedDurationConstraints).toHaveLength(1);
+    expect(importedDurationConstraints[0]).toMatchObject({
+      constraintId: sourceDurationConstraint.constraintId,
+      startEntityId: sourceMoments[0]!.entityId,
+      endEntityId: sourceMoments[1]!.entityId,
+      durationEntityId: sourceDuration.entityId,
+      provenance: { kind: "authored", source: "calendar-model" },
+    });
     expect(
       await bob.query(api.projects.exportArchive, {
         projectId: importedProjectId,
@@ -207,6 +278,258 @@ describe("projects", () => {
         paginationOpts: { numItems: 10, cursor: null },
       }),
     ).rejects.toThrow("Project not found.");
+  });
+
+  it("imports version 1 archives without adding lost Duration records", async () => {
+    const t = createTest();
+    const client = await createAuthenticatedClient(t);
+    const json = JSON.stringify({
+      format: "temporize-project",
+      version: 1,
+      name: "Legacy project",
+      timelines: [
+        {
+          name: "Legacy timeline",
+          moments: [
+            {
+              id: "legacy-moment",
+              kind: "moment",
+              name: "Legacy Moment",
+              specifications: [
+                {
+                  kind: "exact",
+                  id: "legacy-date",
+                  value: "2024-06-01",
+                  provenance: { kind: "authored", source: "legacy" },
+                },
+              ],
+            },
+          ],
+          constraints: [],
+        },
+      ],
+    });
+
+    const projectId = await client.mutation(api.projects.importArchive, {
+      json,
+    });
+    const timeline = (
+      await client.query(api.timelines.list, {
+        projectId,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page[0]!;
+    expect(
+      (
+        await client.query(api.moments.list, {
+          projectId,
+          timelineId: timeline._id,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page[0],
+    ).toMatchObject({
+      entityId: "legacy-moment",
+      assertionId: "legacy-date",
+      provenanceSource: "legacy",
+    });
+    expect(
+      (
+        await client.query(api.durations.list, {
+          projectId,
+          timelineId: timeline._id,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page,
+    ).toEqual([]);
+
+    const reExport = JSON.parse(
+      await client.query(api.projects.exportArchive, { projectId }),
+    ) as { version: number; timelines: Record<string, unknown>[] };
+    expect(reExport).toMatchObject({
+      version: 2,
+      timelines: [{ durations: [], durationConstraints: [] }],
+    });
+  });
+
+  it("rejects invalid, oversized, and over-limit imports atomically", async () => {
+    const t = createTest();
+    const client = await createAuthenticatedClient(t);
+    const validTimeline = {
+      name: "Timeline",
+      moments: [
+        {
+          id: "start",
+          kind: "moment",
+          name: "Start",
+          specifications: [
+            {
+              kind: "exact",
+              id: "start-date",
+              value: "2024-01-01",
+              provenance: { kind: "authored" },
+            },
+          ],
+        },
+      ],
+      constraints: [],
+      durations: [
+        {
+          id: "duration",
+          kind: "duration",
+          name: "Day",
+          expression: { components: [{ unit: "days", value: 1 }] },
+          provenance: { kind: "authored" },
+        },
+      ],
+      durationConstraints: [
+        {
+          id: "duration-constraint",
+          start: { id: "missing", kind: "moment" },
+          end: { id: "start", kind: "moment" },
+          duration: { id: "duration", kind: "duration" },
+          provenance: { kind: "authored" },
+        },
+      ],
+    };
+    const invalid = {
+      format: "temporize-project",
+      version: 2,
+      name: "Invalid project",
+      timelines: [validTimeline],
+    };
+    await expect(
+      client.mutation(api.projects.importArchive, {
+        json: JSON.stringify(invalid),
+      }),
+    ).rejects.toThrow(/same timeline/);
+
+    const overRecordLimit = {
+      format: "temporize-project",
+      version: 1,
+      name: "Too many records",
+      timelines: Array.from(
+        { length: PROJECT_ARCHIVE_LIMITS.maxRecords + 1 },
+        (_, index) => ({
+          name: `Timeline ${index}`,
+          moments: [],
+          constraints: [],
+        }),
+      ),
+    };
+    await expect(
+      client.mutation(api.projects.importArchive, {
+        json: JSON.stringify(overRecordLimit),
+      }),
+    ).rejects.toThrow(/1000-record limit/);
+
+    const overByteLimit = {
+      format: "temporize-project",
+      version: 1,
+      name: "Too large",
+      timelines: [],
+      padding: "x".repeat(PROJECT_ARCHIVE_LIMITS.maxBytes),
+    };
+    await expect(
+      client.mutation(api.projects.importArchive, {
+        json: JSON.stringify(overByteLimit),
+      }),
+    ).rejects.toThrow(/500000-byte limit/);
+
+    expect(
+      (
+        await client.query(api.projects.list, {
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page,
+    ).toEqual([]);
+  });
+
+  it("rejects persisted records outside the project's ownership and timelines", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const bob = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Alice" });
+    const otherProjectId = await bob.mutation(api.projects.create, { name: "Bob" });
+    const timelineId = await alice.mutation(api.timelines.create, {
+      projectId,
+      name: "Alice timeline",
+    });
+    const otherTimelineId = await bob.mutation(api.timelines.create, {
+      projectId: otherProjectId,
+      name: "Bob timeline",
+    });
+    const momentId = await alice.mutation(api.moments.create, {
+      projectId,
+      timelineId,
+      name: "Moment",
+      date: "2024-01-01",
+    });
+    const otherProject = await t.run(async (ctx) => await ctx.db.get(otherProjectId));
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(momentId, { timelineId: otherTimelineId });
+    });
+    await expect(alice.query(api.projects.exportArchive, { projectId }))
+      .rejects.toThrow("outside its timelines");
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(momentId, {
+        timelineId,
+        ownerId: otherProject!.ownerId,
+      });
+    });
+    await expect(alice.query(api.projects.exportArchive, { projectId }))
+      .rejects.toThrow("owned by another user");
+  });
+
+  it("enforces database record and serialized byte limits on export", async () => {
+    const t = createTest();
+    const client = await createAuthenticatedClient(t);
+    const projectId = await client.mutation(api.projects.create, {
+      name: "Export limits",
+    });
+    const timelineId = await client.mutation(api.timelines.create, {
+      projectId,
+      name: "Timeline",
+    });
+    const project = await t.run(async (ctx) => await ctx.db.get(projectId));
+    await t.run(async (ctx) => {
+      for (let index = 0; index < PROJECT_ARCHIVE_LIMITS.maxRecords; index++) {
+        await ctx.db.insert("durations", {
+          ownerId: project!.ownerId,
+          projectId,
+          timelineId,
+          entityId: `duration-${index}`,
+          name: "Duration",
+          components: [{ unit: "days", value: 1 }],
+          provenance: { kind: "authored" },
+          createdAt: 0,
+          updatedAt: 0,
+        });
+      }
+    });
+    await expect(
+      client.query(api.projects.exportArchive, { projectId }),
+    ).rejects.toThrow(/1000-record limit/);
+
+    await t.run(async (ctx) => {
+      const durations = await ctx.db
+        .query("durations")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(PROJECT_ARCHIVE_LIMITS.maxRecords);
+      for (const duration of durations.slice(1)) {
+        await ctx.db.delete(duration._id);
+      }
+      await ctx.db.patch(durations[0]!._id, {
+        provenance: {
+          kind: "authored",
+          source: "x".repeat(PROJECT_ARCHIVE_LIMITS.maxBytes),
+        },
+      });
+    });
+    await expect(
+      client.query(api.projects.exportArchive, { projectId }),
+    ).rejects.toThrow(/500000-byte limit/);
   });
 });
 
