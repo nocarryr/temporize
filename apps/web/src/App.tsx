@@ -31,6 +31,7 @@ import { authoredMomentSpecifications } from "../../../convex/momentSpecificatio
 import { BoundEditor } from "./BoundEditor";
 import { DurationManager } from "./DurationManager";
 import { momentDateLabel } from "./momentDisplay";
+import { projectTimeline } from "./timelineProjection";
 import "./App.css";
 
 const momentRelations: readonly MomentRelation[] = [
@@ -664,6 +665,24 @@ export function MomentManager({
     { projectId: project._id, timelineId: timeline._id },
     { initialNumItems: 25 },
   );
+  const {
+    results: durations,
+    status: durationStatus,
+    loadMore: loadMoreDurations,
+  } = usePaginatedQuery(
+    api.durations.list,
+    { projectId: project._id, timelineId: timeline._id },
+    { initialNumItems: 25 },
+  );
+  const {
+    results: durationConstraints,
+    status: durationConstraintStatus,
+    loadMore: loadMoreDurationConstraints,
+  } = usePaginatedQuery(
+    api.durations.listConstraints,
+    { projectId: project._id, timelineId: timeline._id },
+    { initialNumItems: 25 },
+  );
   const createMoment = useMutation(api.moments.create);
   const updateMoment = useMutation(api.moments.update);
   const renameMoment = useMutation(api.moments.rename);
@@ -700,6 +719,12 @@ export function MomentManager({
       "");
   const modelIsComplete =
     status === "Exhausted" && constraintStatus === "Exhausted";
+  const projection = useMemo(() => {
+    if (!modelIsComplete || durationStatus !== "Exhausted" ||
+      durationConstraintStatus !== "Exhausted") return null;
+    return projectTimeline(orderedMoments, orderedConstraints, durations, durationConstraints);
+  }, [modelIsComplete, durationStatus, durationConstraintStatus, orderedMoments,
+    orderedConstraints, durations, durationConstraints]);
   const modelAnalysis = useMemo(() => {
     if (!modelIsComplete) {
       return null;
@@ -829,9 +854,33 @@ export function MomentManager({
         <div className="section-heading">
           <h3 id="visual-timeline-heading">Timeline</h3>
           <p className="muted">
-            Exact dates are ordered first; other Moments have no displayed exact date.
+            Authored exact dates are ordered first; other Moments follow.
             Spacing is for readability, not elapsed-time scale.
           </p>
+          <p className="muted" role="status">
+            {projection === null
+              ? "Calculated timeline unavailable until all Moment, relationship, Duration, and Duration relationship pages are loaded."
+              : projection.status === "consistent"
+                ? "Calculated timeline uses all loaded assertions."
+                : projection.status === "unresolved"
+                  ? "Analysis is unresolved; calculated results are conditional."
+                  : "Analysis is contradictory; calculated results are conditional."}
+          </p>
+          {durationStatus === "CanLoadMore" || durationStatus === "LoadingMore" ? (
+            <button type="button" className="secondary-button"
+              disabled={durationStatus === "LoadingMore"}
+              onClick={() => loadMoreDurations(25)}>
+              {durationStatus === "LoadingMore" ? "Loading Durations..." : "Load more Durations for timeline"}
+            </button>
+          ) : null}
+          {durationConstraintStatus === "CanLoadMore" || durationConstraintStatus === "LoadingMore" ? (
+            <button type="button" className="secondary-button"
+              disabled={durationConstraintStatus === "LoadingMore"}
+              onClick={() => loadMoreDurationConstraints(25)}>
+              {durationConstraintStatus === "LoadingMore"
+                ? "Loading Duration relationships..." : "Load more Duration relationships for timeline"}
+            </button>
+          ) : null}
         </div>
         {orderedMoments.length === 0 && status !== "Exhausted" ? (
           <p className="empty-state">Loading timeline moments...</p>
@@ -840,7 +889,7 @@ export function MomentManager({
         ) : (
           <ol
             className="timeline-rail"
-            aria-label="Moments in chronological order"
+            aria-label="Moments ordered by authored date"
           >
             {orderedMoments.map((moment) => (
               <li key={moment.entityId}>
@@ -848,6 +897,8 @@ export function MomentManager({
                   className="timeline-marker"
                   type="button"
                   aria-label={`Select ${moment.name}, ${momentDateLabel(moment)}`}
+                  aria-describedby={projection?.labels.has(moment.entityId)
+                    ? `projection-${moment._id}` : undefined}
                   aria-pressed={moment.entityId === activeEntityId}
                   onClick={() => setSelectedEntityId(moment.entityId)}
                 >
@@ -855,6 +906,11 @@ export function MomentManager({
                     ? <span>{momentDateLabel(moment)}</span>
                     : <time dateTime={moment.date}>{moment.date}</time>}
                   <span>{moment.name}</span>
+                  {projection?.labels.has(moment.entityId) ? (
+                    <span id={`projection-${moment._id}`}>
+                      {projection.labels.get(moment.entityId)}
+                    </span>
+                  ) : null}
                 </button>
               </li>
             ))}

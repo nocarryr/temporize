@@ -177,7 +177,7 @@ describe("App", () => {
     expect(markup).toContain("Moment label");
     expect(markup).toContain("Exact date");
     expect(markup).toContain("Timeline");
-    expect(markup).toContain('aria-label="Moments in chronological order"');
+    expect(markup).toContain('aria-label="Moments ordered by authored date"');
     expect(markup).toContain('aria-label="Select Earlier, 2024-02-01"');
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain("Moment relationships");
@@ -366,7 +366,134 @@ describe("App", () => {
     expect(markup).toContain("Loading timeline moments...");
     expect(markup).not.toContain("Add Moments to see the timeline.");
   });
+
+  it("shows connected calendar dates and bounded Duration ranges on selectable markers", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    queryState.pages = [
+      { results: moments, status: "Exhausted" },
+      { results: [], status: "Exhausted" },
+      { results: durations, status: "Exhausted" },
+      { results: edges, status: "Exhausted" },
+    ];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain("Calculated date: 2020-02-29");
+    expect(markup).toContain("Calculated feasible range: on or after 2020-02-05; before 2020-02-10");
+    expect(markup).toContain('aria-describedby="projection-end"');
+    expect(markup).toContain('aria-label="Select Start, 2020-01-31" aria-pressed="true"');
+    expect(markup).toContain("moment-item-selected");
+    expect(markup).toContain("Spacing is for readability, not elapsed-time scale.");
+  });
+
+  it.each(["CanLoadMore", "LoadingMore", "LoadingFirstPage"])(
+    "does not calculate while Duration pages are %s",
+    (status) => {
+      const project = projectFixture();
+      const timeline = timelineFixture(project);
+      const { moments, durations, edges } = projectionFixtures(project, timeline);
+      for (const index of [0, 1, 2, 3]) {
+        const pages = [moments, [], durations, edges].map((results) => ({
+          results, status: "Exhausted",
+        }));
+        pages[index]!.status = status;
+        queryState.pages = pages;
+        const markup = renderToStaticMarkup(
+          <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+        );
+        expect(markup).toContain("Calculated timeline unavailable until all");
+        expect(markup).not.toContain("Calculated date: 2020-02-29");
+        if (status === "CanLoadMore" && index === 2) {
+          expect(markup).toContain("Load more Durations for timeline");
+        }
+        if (status === "CanLoadMore" && index === 3) {
+          expect(markup).toContain("Load more Duration relationships for timeline");
+        }
+      }
+    },
+  );
+
+  it("labels derived results conditional when the combined model is contradictory or unresolved", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    const base = { _id: "order", _creationTime: 1, ownerId: "user-1",
+      projectId: project._id, timelineId: timeline._id, createdAt: 1, updatedAt: 1,
+      constraintId: "order", subjectEntityId: "end", referenceEntityId: "start",
+      provenance: { kind: "authored" } };
+    for (const [relation, expected] of [["before", "contradictory"], ["after", "unresolved"]]) {
+      const subjectEntityId = relation === "after" ? "range" : "end";
+      queryState.pages = [
+        { results: moments, status: "Exhausted" },
+        { results: [{ ...base, relation, subjectEntityId }], status: "Exhausted" },
+        { results: durations, status: "Exhausted" },
+        { results: edges, status: "Exhausted" },
+      ];
+      const markup = renderToStaticMarkup(
+        <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+      );
+      expect(markup).toContain(`Analysis is ${expected}; calculated results are conditional.`);
+      expect(markup).toContain("Conditional Calculated date: 2020-02-29");
+    }
+  });
+
+  it("converts literal dates and retains Moment references in bounded assertions", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    moments.push({
+      ...moments[1]!, _id: "relative", entityId: "relative", name: "Relative",
+      specifications: [{
+        kind: "bounded", id: "relative-bound", provenance: { kind: "authored" },
+        range: {
+          minimum: { kind: "reference", reference: { kind: "moment", id: "end" }, inclusive: false },
+          maximum: { kind: "value", value: "2020-03-05", inclusive: true },
+        },
+      }],
+    } as typeof moments[number]);
+    queryState.pages = [
+      { results: moments, status: "Exhausted" },
+      { results: [], status: "Exhausted" },
+      { results: durations, status: "Exhausted" },
+      { results: edges, status: "Exhausted" },
+    ];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain("after 2020-02-29; on or before 2020-03-05");
+    expect(markup).toContain("After Moment End; On or before 2020-03-05");
+  });
 });
+
+function projectionFixtures(project: Doc<"projects">, timeline: Doc<"timelines">) {
+  const base = { _creationTime: 1, ownerId: "user-1", projectId: project._id,
+    timelineId: timeline._id, createdAt: 1, updatedAt: 1 };
+  const provenance = { kind: "authored" };
+  const moments = [
+    { ...base, _id: "start", entityId: "start", name: "Start", date: "2020-01-31",
+      assertionId: "start-date" },
+    { ...base, _id: "end", entityId: "end", name: "End", specifications: [] },
+    { ...base, _id: "range", entityId: "range", name: "Range", specifications: [] },
+  ];
+  const durations = [
+    { ...base, _id: "month", entityId: "month", name: "Month", provenance,
+      components: [{ unit: "months", value: 1 }] },
+    { ...base, _id: "bounded", entityId: "bounded", name: "Bounded", provenance,
+      bounds: {
+        minimum: { expression: { components: [{ unit: "days", value: 5 }] }, inclusive: true },
+        maximum: { expression: { components: [{ unit: "days", value: 10 }] }, inclusive: false },
+      } },
+  ];
+  const edges = [
+    { ...base, _id: "edge-1", constraintId: "edge-1", startEntityId: "start",
+      endEntityId: "end", durationEntityId: "month", provenance },
+    { ...base, _id: "edge-2", constraintId: "edge-2", startEntityId: "start",
+      endEntityId: "range", durationEntityId: "bounded", provenance },
+  ];
+  return { moments, durations, edges };
+}
 
 function projectFixture(): Doc<"projects"> {
   return {

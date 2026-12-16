@@ -1,0 +1,115 @@
+import {
+  parseEntityId,
+  type BoundEndpoint,
+  type BoundedCalendarDuration,
+  type CalendarDurationConstraint,
+  type DefinedCalendarDuration,
+  type EntityId,
+  type MomentConstraint,
+  type MomentEntity,
+  type TemporalSpecification,
+} from "@temporize/core";
+import {
+  analyzeCalendarMomentModel,
+  parseIsoPlainDate,
+  type LiteralRange,
+} from "@temporize/engine";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
+
+type DateValue = ReturnType<typeof parseIsoPlainDate>;
+
+function calendarSpecification(
+  specification: TemporalSpecification<string, "moment">,
+): TemporalSpecification<DateValue, "moment"> {
+  if (specification.kind === "exact") {
+    return { ...specification, value: parseIsoPlainDate(specification.value) };
+  }
+  if (specification.kind === "unresolved") return specification;
+  const convert = (endpoint: BoundEndpoint<string, "moment">): BoundEndpoint<DateValue, "moment"> =>
+    endpoint.kind === "reference"
+      ? endpoint
+      : { ...endpoint, value: parseIsoPlainDate(endpoint.value) };
+  const { minimum, maximum } = specification.range;
+  if (minimum === undefined) {
+    if (maximum === undefined) throw new Error("Moment bound must have at least one endpoint.");
+    return { ...specification, range: { maximum: convert(maximum) } };
+  }
+  return {
+    ...specification,
+    range: { minimum: convert(minimum), ...(maximum === undefined ? {} : { maximum: convert(maximum) }) },
+  };
+}
+
+function rangeLabel(range: LiteralRange<DateValue>): string | undefined {
+  const { lower, upper } = range;
+  if (lower === undefined && upper === undefined) return undefined;
+  if (lower && upper && lower.inclusive && upper.inclusive &&
+      lower.value.toString() === upper.value.toString()) {
+    return `Calculated date: ${lower.value.toString()}`;
+  }
+  return `Calculated feasible range: ${[
+    ...(lower ? [`${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}`] : []),
+    ...(upper ? [`${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}`] : []),
+  ].join("; ")}`;
+}
+
+export function projectTimeline(
+  moments: readonly Doc<"moments">[],
+  orderConstraints: readonly Doc<"momentConstraints">[],
+  durations: readonly Doc<"durations">[],
+  durationConstraints: readonly Doc<"durationConstraints">[],
+) {
+  const momentMap = new Map<EntityId, MomentEntity<DateValue>>(moments.map((moment) => {
+    const id = parseEntityId(moment.entityId);
+    return [id, {
+      id, kind: "moment", name: moment.name,
+      specifications: authoredMomentSpecifications(moment).map(calendarSpecification),
+    }];
+  }));
+  const durationMap = new Map<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>(
+    durations.map((duration) => {
+      const id = parseEntityId(duration.entityId);
+      const base = { id, kind: "duration" as const, name: duration.name, provenance: duration.provenance };
+      if ((duration.components === undefined) === (duration.bounds === undefined)) {
+        throw new Error("Duration must have exactly one expression or bounds.");
+      }
+      if (duration.bounds !== undefined) return [id, { ...base, bounds: duration.bounds }];
+      if (duration.components === undefined) throw new Error("Duration expression is missing.");
+      return [id, { ...base, expression: { components: duration.components } }];
+    }),
+  );
+  const orders: MomentConstraint[] = orderConstraints.map((constraint) => ({
+    id: parseEntityId(constraint.constraintId),
+    subject: { kind: "moment", id: parseEntityId(constraint.subjectEntityId) },
+    reference: { kind: "moment", id: parseEntityId(constraint.referenceEntityId) },
+    relation: constraint.relation,
+    provenance: constraint.provenance,
+  }));
+  const edges: CalendarDurationConstraint[] = durationConstraints.map((constraint) => ({
+    id: parseEntityId(constraint.constraintId),
+    start: { kind: "moment", id: parseEntityId(constraint.startEntityId) },
+    end: { kind: "moment", id: parseEntityId(constraint.endEntityId) },
+    duration: { kind: "duration", id: parseEntityId(constraint.durationEntityId) },
+    provenance: constraint.provenance,
+  }));
+  const analysis = analyzeCalendarMomentModel(momentMap, durationMap, edges, orders);
+  const labels = new Map<string, string>();
+  const propagatedById = new Map(
+    analysis.orderRangePropagation.momentRanges.map((item) => [item.moment.id, item]),
+  );
+  const authoredDates = new Map(moments.map((moment) => [moment.entityId, moment.date]));
+  for (const result of analysis.calendar.moments) {
+    const propagated = propagatedById.get(result.moment.id);
+    const range = propagated?.kind !== "contradiction" ? propagated?.range : undefined;
+    const label = rangeLabel(range ?? result.bounded?.range ?? (result.derived && {
+      lower: { value: result.derived.value, inclusive: true },
+      upper: { value: result.derived.value, inclusive: true },
+    }) ?? {});
+    const authoredDate = authoredDates.get(result.moment.id);
+    if (label !== undefined && label !== `Calculated date: ${authoredDate}`) {
+      labels.set(result.moment.id, `${analysis.status === "consistent" ? "" : "Conditional "}${label}`);
+    }
+  }
+  return { status: analysis.status, labels };
+}

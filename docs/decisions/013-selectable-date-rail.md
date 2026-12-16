@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for the initial exact-date timeline projection.
+Accepted for the initial date-only timeline projection.
 
 ## Decisions
 
@@ -13,9 +13,14 @@ Accepted for the initial exact-date timeline projection.
 - Moment selection is shared by the rail, Moment list, and relationship list.
   Selecting either endpoint of a relationship highlights the related assertion.
 - Selection is transient UI state and is not persisted.
+- Show derived dates and feasible ranges from combined calendar and ordering
+  analysis without changing authored values. Mark calculated results as
+  conditional whenever the model is unresolved or contradictory.
+- Suppress calculated results until all relevant paginated Moments, Durations,
+  and relationships are loaded. Further pages are loaded explicitly.
 
 ## Consequences
 
-The initial timeline view communicates ordering while the model only supports
-exact date-only Moments. A proportional time axis and feasible-range rendering
-remain future work once their semantics are supported.
+The rail orders authored exact dates first; it does not position derived dates
+or ranges proportionally. A proportional time axis and graphical interval
+rendering remain future work.
