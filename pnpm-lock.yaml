@@ -302,6 +302,12 @@ importers:
       '@convex-dev/auth':
         specifier: 'catalog:'
         version: 2.1.0(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
+      '@temporize/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@temporize/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       convex:
         specifier: 'catalog:'
         version: 1.51.2(react@19.3.1)

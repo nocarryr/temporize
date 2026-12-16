@@ -15,10 +15,34 @@ import {
   useMutation,
   usePaginatedQuery,
 } from "convex/react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import {
+  parseEntityId,
+  type EntityId,
+  type MomentConstraint,
+  type MomentEntity,
+  type MomentRelation,
+} from "@temporize/core";
+import { analyzeMomentModel } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import "./App.css";
+
+const momentRelations: readonly MomentRelation[] = [
+  "before",
+  "after",
+  "at",
+  "atOrBefore",
+  "atOrAfter",
+];
+
+const momentRelationLabels: Record<MomentRelation, string> = {
+  before: "is before",
+  after: "is after",
+  at: "is at",
+  atOrBefore: "is at or before",
+  atOrAfter: "is at or after",
+};
 
 type UsernamePasswordError =
   | Extract<SignInWithUsernamePasswordResult, { status: "error" }>["userError"]
@@ -575,6 +599,12 @@ export function MomentManager({
   const [newMomentDate, setNewMomentDate] = useState("");
   const [momentNames, setMomentNames] = useState<Record<string, string>>({});
   const [momentDates, setMomentDates] = useState<Record<string, string>>({});
+  const [subjectEntityId, setSubjectEntityId] = useState("");
+  const [referenceEntityId, setReferenceEntityId] = useState("");
+  const [relation, setRelation] = useState<MomentRelation>("before");
+  const [constraintRelations, setConstraintRelations] = useState<
+    Record<string, MomentRelation>
+  >({});
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const { results, status, loadMore } = usePaginatedQuery(
@@ -582,12 +612,88 @@ export function MomentManager({
     { projectId: project._id, timelineId: timeline._id },
     { initialNumItems: 25 },
   );
+  const {
+    results: constraintResults,
+    status: constraintStatus,
+    loadMore: loadMoreConstraints,
+  } = usePaginatedQuery(
+    api.momentConstraints.list,
+    { projectId: project._id, timelineId: timeline._id },
+    { initialNumItems: 25 },
+  );
   const createMoment = useMutation(api.moments.create);
   const updateMoment = useMutation(api.moments.update);
   const removeMoment = useMutation(api.moments.remove);
-  const orderedMoments = [...results].sort((left, right) =>
-    left.date < right.date ? -1 : left.date > right.date ? 1 : 0,
+  const createConstraint = useMutation(api.momentConstraints.create);
+  const updateConstraint = useMutation(api.momentConstraints.update);
+  const removeConstraint = useMutation(api.momentConstraints.remove);
+  const orderedMoments = useMemo(
+    () =>
+      [...results].sort((left, right) =>
+        compareIsoDates(left.date, right.date),
+      ),
+    [results],
   );
+  const orderedConstraints = useMemo(
+    () => [...constraintResults],
+    [constraintResults],
+  );
+  const momentByEntityId = useMemo(
+    () => new Map(orderedMoments.map((moment) => [moment.entityId, moment])),
+    [orderedMoments],
+  );
+  const selectedSubjectEntityId = momentByEntityId.has(subjectEntityId)
+    ? subjectEntityId
+    : (orderedMoments[0]?.entityId ?? "");
+  const selectedReferenceEntityId = momentByEntityId.has(referenceEntityId)
+    ? referenceEntityId
+    : (orderedMoments[1]?.entityId ??
+      orderedMoments[0]?.entityId ??
+      "");
+  const modelIsComplete =
+    status === "Exhausted" && constraintStatus === "Exhausted";
+  const modelAnalysis = useMemo(() => {
+    if (!modelIsComplete) {
+      return null;
+    }
+    return analyzeMomentModel(
+      new Map<EntityId, MomentEntity<string>>(
+        orderedMoments.map((moment) => {
+          const id = parseEntityId(moment.entityId);
+          const entity: MomentEntity<string> = {
+            id,
+            kind: "moment",
+            name: moment.name,
+            specifications: [
+              {
+                kind: "exact",
+                id: parseEntityId(moment.assertionId),
+                value: moment.date,
+                provenance: { kind: "authored" },
+              },
+            ],
+          };
+          return [id, entity] as const;
+        }),
+      ),
+      orderedConstraints.map(
+        (constraint): MomentConstraint => ({
+          id: parseEntityId(constraint.constraintId),
+          subject: {
+            id: parseEntityId(constraint.subjectEntityId),
+            kind: "moment",
+          },
+          relation: constraint.relation,
+          reference: {
+            id: parseEntityId(constraint.referenceEntityId),
+            kind: "moment",
+          },
+          provenance: { kind: "authored" },
+        }),
+      ),
+      compareIsoDates,
+    );
+  }, [modelIsComplete, orderedConstraints, orderedMoments]);
 
   async function runAction(action: () => Promise<unknown>, onSuccess?: () => void) {
     setError(null);
@@ -794,11 +900,288 @@ export function MomentManager({
           disabled={status === "LoadingMore"}
           onClick={() => loadMore(25)}
         >
-          {status === "LoadingMore" ? "Loading..." : "Load more"}
+          {status === "LoadingMore" ? "Loading..." : "Load more moments"}
         </button>
       ) : null}
+      <section
+        className="relationship-panel"
+        aria-labelledby="relationships-heading"
+      >
+        <div className="section-heading">
+          <h3 id="relationships-heading">Moment relationships</h3>
+          <p className="muted">
+            State how two Moments compare in this timeline. These relationships
+            express order only, not elapsed time.
+          </p>
+        </div>
+        {orderedMoments.length === 0 ? (
+          <p className="empty-state">
+            Create a Moment before adding a relationship.
+          </p>
+        ) : (
+          <form
+            className="create-constraint"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runAction(() =>
+                createConstraint({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  subjectEntityId: selectedSubjectEntityId,
+                  relation,
+                  referenceEntityId: selectedReferenceEntityId,
+                }),
+              );
+            }}
+          >
+            <label className="field">
+              <span>Subject Moment</span>
+              <select
+                value={selectedSubjectEntityId}
+                onChange={(event) => setSubjectEntityId(event.target.value)}
+                required
+                disabled={pending}
+              >
+                {orderedMoments.map((moment) => (
+                  <option key={moment.entityId} value={moment.entityId}>
+                    {moment.name} ({moment.date})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Relationship</span>
+              <select
+                value={relation}
+                onChange={(event) => {
+                  const selected = momentRelations.find(
+                    (value) => value === event.target.value,
+                  );
+                  if (selected !== undefined) {
+                    setRelation(selected);
+                  }
+                }}
+                disabled={pending}
+              >
+                {momentRelations.map((value) => (
+                  <option key={value} value={value}>
+                    {momentRelationLabels[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Reference Moment</span>
+              <select
+                value={selectedReferenceEntityId}
+                onChange={(event) => setReferenceEntityId(event.target.value)}
+                required
+                disabled={pending}
+              >
+                {orderedMoments.map((moment) => (
+                  <option key={moment.entityId} value={moment.entityId}>
+                    {moment.name} ({moment.date})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="primary-button" type="submit" disabled={pending}>
+              Add relationship
+            </button>
+          </form>
+        )}
+        {constraintStatus === "LoadingFirstPage" ? (
+          <p className="empty-state">Loading relationships...</p>
+        ) : orderedConstraints.length === 0 ? (
+          <p className="empty-state">No relationships yet.</p>
+        ) : (
+          <ul className="project-list constraint-list" aria-live="polite">
+            {orderedConstraints.map((constraint) => {
+              const subject = momentByEntityId.get(constraint.subjectEntityId);
+              const reference = momentByEntityId.get(
+                constraint.referenceEntityId,
+              );
+              const subjectName = subject?.name ?? "Missing Moment";
+              const referenceName = reference?.name ?? "Missing Moment";
+              const constraintRelation =
+                constraintRelations[constraint.constraintId] ??
+                constraint.relation;
+              const relationId = `constraint-relation-${constraint.constraintId}`;
+              return (
+                <li className="project-item" key={constraint.constraintId}>
+                  <form
+                    className="constraint-row"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void runAction(
+                        () =>
+                          updateConstraint({
+                            projectId: project._id,
+                            timelineId: timeline._id,
+                            constraintId: constraint.constraintId,
+                            subjectEntityId: constraint.subjectEntityId,
+                            relation: constraintRelation,
+                            referenceEntityId: constraint.referenceEntityId,
+                          }),
+                        () => {
+                          setConstraintRelations((current) => {
+                            const next = { ...current };
+                            delete next[constraint.constraintId];
+                            return next;
+                          });
+                        },
+                      );
+                    }}
+                  >
+                    <p className="constraint-summary">
+                      {subjectName} {momentRelationLabels[constraintRelation]}{" "}
+                      {referenceName}
+                    </p>
+                    <label
+                      className="visually-hidden"
+                      htmlFor={relationId}
+                    >
+                      Edit relationship between {subjectName} and{" "}
+                      {referenceName}
+                    </label>
+                    <select
+                      id={relationId}
+                      value={constraintRelation}
+                      onChange={(event) => {
+                        const selected = momentRelations.find(
+                          (value) => value === event.target.value,
+                        );
+                        if (selected !== undefined) {
+                          setConstraintRelations((current) => ({
+                            ...current,
+                            [constraint.constraintId]: selected,
+                          }));
+                        }
+                      }}
+                      disabled={pending}
+                    >
+                      {momentRelations.map((value) => (
+                        <option key={value} value={value}>
+                          {momentRelationLabels[value]}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="secondary-button"
+                      type="submit"
+                      aria-label={`Update relationship between ${subjectName} and ${referenceName}`}
+                      disabled={pending}
+                    >
+                      Update
+                    </button>
+                    <button
+                      className="danger-button"
+                      type="button"
+                      aria-label={`Delete relationship between ${subjectName} and ${referenceName}`}
+                      disabled={pending}
+                      onClick={() => {
+                        void runAction(() =>
+                          removeConstraint({
+                            projectId: project._id,
+                            timelineId: timeline._id,
+                            constraintId: constraint.constraintId,
+                          }),
+                        );
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </form>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {constraintStatus === "CanLoadMore" ||
+        constraintStatus === "LoadingMore" ? (
+          <button
+            className="secondary-button load-more"
+            type="button"
+            disabled={constraintStatus === "LoadingMore"}
+            onClick={() => loadMoreConstraints(25)}
+          >
+            {constraintStatus === "LoadingMore"
+              ? "Loading..."
+              : "Load more relationships"}
+          </button>
+        ) : null}
+      </section>
+      <section className="analysis-panel" aria-labelledby="analysis-heading">
+        <h3 id="analysis-heading">Constraint analysis</h3>
+        {modelAnalysis === null ? (
+          <p className="muted" role="status">
+            Load all moments and relationships to calculate complete timeline
+            diagnostics.
+          </p>
+        ) : (
+          <>
+            <p className={`analysis-status analysis-${modelAnalysis.status}`} role="status">
+              {modelAnalysis.status === "consistent"
+                ? "All authored relationships are consistent with the exact dates."
+                : modelAnalysis.status === "unresolved"
+                  ? "Some relationships or references remain unresolved."
+                  : "The authored temporal assertions are contradictory."}
+            </p>
+            <ul className="analysis-details">
+              {modelAnalysis.relationConsistency.kind === "contradiction"
+                ? modelAnalysis.relationConsistency.conflicts.map(
+                    (conflict, index) => (
+                      <li key={`cycle-${String(index)}`}>
+                        Strict ordering cycle:{" "}
+                        {conflict.moments
+                          .map(
+                            (moment) =>
+                              momentByEntityId.get(moment.id)?.name ??
+                              "Missing Moment",
+                          )
+                          .join(" -> ")}
+                      </li>
+                    ),
+                  )
+                : null}
+              {modelAnalysis.exactRelationAnalysis.kind === "contradiction"
+                ? modelAnalysis.exactRelationAnalysis.conflicts.map(
+                    (conflict) => (
+                      <li key={conflict.constraintId}>
+                        {momentByEntityId.get(conflict.subject.id)?.name ??
+                          "Missing Moment"}{" "}
+                        {momentRelationLabels[conflict.relation]}{" "}
+                        {momentByEntityId.get(conflict.reference.id)?.name ??
+                          "Missing Moment"}{" "}
+                        ({conflict.subjectValue} vs. {conflict.referenceValue})
+                      </li>
+                    ),
+                  )
+                : null}
+              {modelAnalysis.rangePropagation.kind === "contradiction"
+                ? modelAnalysis.rangePropagation.conflicts.map((conflict) => (
+                    <li key={conflict.moment.id}>
+                      No feasible date range remains for{" "}
+                      {momentByEntityId.get(conflict.moment.id)?.name ??
+                        "Missing Moment"}.
+                    </li>
+                  ))
+                : null}
+              {modelAnalysis.missingReferences.map((reference) => (
+                <li key={reference.id}>
+                  Missing Moment reference: {reference.id}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
     </div>
   );
+}
+
+function compareIsoDates(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function authErrorMessage(userError: UsernamePasswordError) {

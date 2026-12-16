@@ -7,6 +7,10 @@ import App, { MomentManager, TimelineManager } from "./App";
 const queryState = vi.hoisted(() => ({
   results: [] as Array<Record<string, unknown>>,
   status: "Exhausted",
+  pages: [] as Array<{
+    results: Array<Record<string, unknown>>;
+    status: string;
+  }>,
 }));
 
 vi.mock("@convex-dev/auth/react", () => ({
@@ -29,17 +33,21 @@ vi.mock("convex/react", () => ({
   AuthLoading: () => null,
   Unauthenticated: () => null,
   useMutation: () => vi.fn(),
-  usePaginatedQuery: () => ({
-    results: queryState.results,
-    status: queryState.status,
-    loadMore: vi.fn(),
-  }),
+  usePaginatedQuery: () => {
+    const page = queryState.pages.shift();
+    return {
+      results: page?.results ?? queryState.results,
+      status: page?.status ?? queryState.status,
+      loadMore: vi.fn(),
+    };
+  },
 }));
 
 describe("App", () => {
   beforeEach(() => {
     queryState.results = [];
     queryState.status = "Exhausted";
+    queryState.pages = [];
   });
 
   it("renders the signed-in project workspace", () => {
@@ -98,7 +106,7 @@ describe("App", () => {
   });
 
   it("renders chronological exact-date moment controls", () => {
-    queryState.results = [
+    const moments = [
       {
         _id: "moment-later",
         _creationTime: 3,
@@ -126,6 +134,27 @@ describe("App", () => {
         updatedAt: 4,
       },
     ];
+    queryState.pages = [
+      { results: moments, status: "Exhausted" },
+      {
+        results: [
+          {
+            _id: "constraint-1",
+            _creationTime: 5,
+            ownerId: "user-1",
+            projectId: "project-1",
+            timelineId: "timeline-1",
+            constraintId: "constraint-domain-1",
+            subjectEntityId: "entity-earlier",
+            relation: "after",
+            referenceEntityId: "entity-later",
+            createdAt: 5,
+            updatedAt: 5,
+          },
+        ],
+        status: "Exhausted",
+      },
+    ];
     const project = projectFixture();
     const timeline: Doc<"timelines"> = {
       _id: "timeline-1" as Id<"timelines">,
@@ -148,10 +177,46 @@ describe("App", () => {
     expect(markup).toContain("Back to timelines");
     expect(markup).toContain("Moment label");
     expect(markup).toContain("Exact date");
+    expect(markup).toContain("Moment relationships");
+    expect(markup).toContain("Earlier is after Later");
+    expect(markup).toContain("The authored temporal assertions are contradictory.");
+    expect(markup).toContain("Update relationship between Earlier and Later");
     expect(markup).toContain('aria-label="Update Earlier"');
     expect(markup).toContain('aria-label="Delete Earlier"');
     expect(markup.indexOf("Earlier")).toBeLessThan(markup.indexOf("Later"));
     expect(markup).toContain('dateTime="2024-02-01"');
+  });
+
+  it("does not present partial pages as complete constraint analysis", () => {
+    queryState.pages = [
+      { results: [], status: "CanLoadMore" },
+      { results: [], status: "Exhausted" },
+    ];
+    const project = projectFixture();
+    const timeline: Doc<"timelines"> = {
+      _id: "timeline-1" as Id<"timelines">,
+      _creationTime: 2,
+      ownerId: "user-1" as Id<"users">,
+      projectId: project._id,
+      name: "Main timeline",
+      createdAt: 2,
+      updatedAt: 2,
+    };
+
+    const markup = renderToStaticMarkup(
+      <MomentManager
+        project={project}
+        timeline={timeline}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain(
+      "Load all moments and relationships to calculate complete timeline diagnostics.",
+    );
+    expect(markup).not.toContain(
+      "All authored relationships are consistent with the exact dates.",
+    );
   });
 });
 

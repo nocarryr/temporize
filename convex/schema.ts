@@ -31,6 +31,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
+    .index("by_timeline_entity_id", ["timelineId", "entityId"])
     .index("by_owner_project_timeline_date", [
       "ownerId",
       "projectId",
@@ -38,4 +39,44 @@ export default defineSchema({
       "date",
     ])
     .index("by_timeline", ["timelineId"]),
+  momentConstraints: defineTable({
+    ownerId: v.id("users"),
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    constraintId: v.string(),
+    subjectEntityId: v.string(),
+    relation: v.union(
+      v.literal("before"),
+      v.literal("after"),
+      v.literal("at"),
+      v.literal("atOrBefore"),
+      v.literal("atOrAfter"),
+    ),
+    referenceEntityId: v.string(),
+    provenance: v.object({
+      kind: v.literal("authored"),
+      source: v.optional(v.string()),
+    }),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_owner_project_timeline_created_at", [
+      "ownerId",
+      "projectId",
+      "timelineId",
+      "createdAt",
+    ])
+    .index("by_owner_project_timeline_constraint_id", [
+      "ownerId",
+      "projectId",
+      "timelineId",
+      "constraintId",
+    ])
+    .index("by_project", ["projectId"])
+    .index("by_timeline", ["timelineId"])
+    .index("by_timeline_subject_entity", ["timelineId", "subjectEntityId"])
+    .index("by_timeline_reference_entity", [
+      "timelineId",
+      "referenceEntityId",
+    ]),
 });

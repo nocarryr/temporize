@@ -100,6 +100,18 @@ export const remove = mutation({
 
     await getOwnedProject(ctx, projectId, ownerId);
     while (true) {
+      const constraints = await ctx.db
+        .query("momentConstraints")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (constraints.length === 0) {
+        break;
+      }
+      for (const constraint of constraints) {
+        await ctx.db.delete(constraint._id);
+      }
+    }
+    while (true) {
       const timelines = await ctx.db
         .query("timelines")
         .withIndex("by_project", (q) => q.eq("projectId", projectId))
