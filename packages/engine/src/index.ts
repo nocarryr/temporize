@@ -5,3 +5,8 @@ export type {
   RangeEndpoint,
   RangeIntersection,
 } from "./ranges.js";
+export { checkMomentConstraints } from "./relations.js";
+export type {
+  MomentConstraintConflict,
+  MomentConstraintConsistency,
+} from "./relations.js";

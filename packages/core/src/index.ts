@@ -1,3 +1,5 @@
+export type { MomentEntity } from "./entities.js";
+export type { MomentConstraint, MomentRelation } from "./constraints.js";
 export { createEntityId, parseEntityId } from "./identity.js";
 export type {
   EntityId,

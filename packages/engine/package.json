@@ -10,5 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@temporize/core": "workspace:*"
   }
 }
