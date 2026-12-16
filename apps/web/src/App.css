@@ -384,6 +384,15 @@ select:focus {
   background: #edf7f1;
 }
 
+.timeline-marker-related {
+  border: 3px dashed #694487;
+}
+
+.timeline-marker .relationship-endpoint-label {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+}
+
 .entity-select {
   min-height: 0;
   padding: 0;
@@ -425,6 +434,15 @@ select:focus {
   padding-left: 1.5rem;
   line-height: 1.8;
   overflow-wrap: anywhere;
+}
+
+.map-relationship-selected {
+  outline: 2px dashed #694487;
+  outline-offset: 0.3rem;
+}
+
+.map-relationship-select[aria-pressed="true"] {
+  font-weight: 700;
 }
 
 .map-moment {

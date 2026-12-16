@@ -11,7 +11,12 @@ Accepted for the initial date-only timeline projection.
 - Use equal visual spacing and state clearly that spacing is not an elapsed-time
   scale; no interval length is inferred from card positions.
 - Moment selection is shared by the rail, Moment list, and relationship list.
-  Selecting either endpoint of a relationship highlights the related assertion.
+  Separately selecting a loaded order or Duration relationship identifies each
+  loaded endpoint on the rail, with subject/reference or start/end labels.
+  Relationship selection does not replace the independently selected Moment.
+- Derive relationship endpoints from the current pages. Identify unavailable
+  endpoints and stale or unloaded relationships instead of inventing markers;
+  allow relationship selection to be cleared.
 - Provide a direct link from the selected rail Moment to its existing editor.
 - Selection is transient UI state and is not persisted.
 - Show derived dates and feasible ranges from combined calendar and ordering

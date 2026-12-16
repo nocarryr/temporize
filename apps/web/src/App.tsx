@@ -29,7 +29,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
 import { BoundEditor } from "./BoundEditor";
-import { ConstraintMap } from "./ConstraintMap";
+import { ConstraintMap, type RelationshipSelection } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
 import { authoredExactDate, momentDateLabel } from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
@@ -645,6 +645,7 @@ export function MomentManager({
   const [momentNames, setMomentNames] = useState<Record<string, string>>({});
   const [momentDates, setMomentDates] = useState<Record<string, string>>({});
   const [selectedEntityId, setSelectedEntityId] = useState("");
+  const [selectedRelationship, setSelectedRelationship] = useState<RelationshipSelection | null>(null);
   const [subjectEntityId, setSubjectEntityId] = useState("");
   const [referenceEntityId, setReferenceEntityId] = useState("");
   const [relation, setRelation] = useState<MomentRelation>("before");
@@ -714,6 +715,17 @@ export function MomentManager({
     ? selectedEntityId
     : (orderedMoments[0]?.entityId ?? "");
   const activeMoment = momentByEntityId.get(activeEntityId);
+  const selectedOrder = selectedRelationship?.kind === "order"
+    ? orderedConstraints.find((order) => order._id === selectedRelationship.id) : undefined;
+  const selectedDuration = selectedRelationship?.kind === "duration"
+    ? durationConstraints.find((edge) => edge._id === selectedRelationship.id) : undefined;
+  const relationshipEndpoints = selectedOrder
+    ? [{ id: selectedOrder.subjectEntityId, role: "Subject" },
+      { id: selectedOrder.referenceEntityId, role: "Reference" }]
+    : selectedDuration
+      ? [{ id: selectedDuration.startEntityId, role: "Start" },
+        { id: selectedDuration.endEntityId, role: "End" }]
+      : [];
   const selectedSubjectEntityId = momentByEntityId.has(subjectEntityId)
     ? subjectEntityId
     : activeEntityId;
@@ -877,6 +889,27 @@ export function MomentManager({
                 label={`Edit selected Moment ${activeMoment.name}`} />
             </p>
           )}
+          {selectedRelationship ? (
+            <div role="status" className="relationship-selection-summary">
+              {selectedOrder || selectedDuration ? (
+                <>
+                  <p>Selected {selectedOrder ? "Moment" : "Duration"} relationship:{" "}
+                    {selectedOrder?.constraintId ?? selectedDuration?.constraintId}{" "}
+                    (record {selectedRelationship.id}).</p>
+                  <p>{relationshipEndpoints.map(({ id, role }) => {
+                    const moment = momentByEntityId.get(id);
+                    return `${role}: ${moment ? `${moment.name} (${id})` :
+                      `Moment ${status === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`}`;
+                  }).join("; ")}.</p>
+                </>
+              ) : (
+                <p>Selected {selectedRelationship.kind === "order" ? "Moment" : "Duration"} relationship
+                  {" "}(record {selectedRelationship.id}) is{" "}
+                  {(selectedRelationship.kind === "order" ? constraintStatus : durationConstraintStatus) === "Exhausted"
+                    ? "missing" : "not loaded (or missing)"}. No endpoints are highlighted.</p>
+              )}
+            </div>
+          ) : null}
           {durationStatus === "CanLoadMore" || durationStatus === "LoadingMore" ? (
             <button type="button" className="secondary-button"
               disabled={durationStatus === "LoadingMore"}
@@ -904,14 +937,19 @@ export function MomentManager({
           >
             {orderedMoments.map((moment) => {
               const date = authoredExactDate(moment);
+              const roles = relationshipEndpoints.filter(({ id }) => id === moment.entityId)
+                .map(({ role }) => role);
+              const descriptions = [
+                ...(projection?.labels.has(moment.entityId) ? [`projection-${moment._id}`] : []),
+                ...(roles.length ? [`relationship-endpoint-${moment._id}`] : []),
+              ];
               return (
               <li key={moment.entityId}>
                 <button
-                  className="timeline-marker"
+                  className={`timeline-marker${roles.length ? " timeline-marker-related" : ""}`}
                   type="button"
                   aria-label={`Select ${moment.name}, ${momentDateLabel(moment)}`}
-                  aria-describedby={projection?.labels.has(moment.entityId)
-                    ? `projection-${moment._id}` : undefined}
+                  aria-describedby={descriptions.length ? descriptions.join(" ") : undefined}
                   aria-pressed={moment.entityId === activeEntityId}
                   onClick={() => setSelectedEntityId(moment.entityId)}
                 >
@@ -919,6 +957,11 @@ export function MomentManager({
                     ? <span>{momentDateLabel(moment)}</span>
                     : <time dateTime={date}>{date}</time>}
                   <span>{moment.name}</span>
+                  {roles.length ? (
+                    <span id={`relationship-endpoint-${moment._id}`} className="relationship-endpoint-label">
+                      Selected relationship: {roles.join(" and ")} endpoint
+                    </span>
+                  ) : null}
                   {projection?.labels.has(moment.entityId) ? (
                     <span id={`projection-${moment._id}`}>
                       {projection.labels.get(moment.entityId)}
@@ -942,6 +985,8 @@ export function MomentManager({
         durationConstraintStatus={durationConstraintStatus}
         selectedEntityId={activeEntityId}
         onSelectMoment={setSelectedEntityId}
+        selectedRelationship={selectedRelationship}
+        onSelectRelationship={setSelectedRelationship}
       />
       <ol className="project-list moment-list" aria-live="polite">
         {status === "LoadingFirstPage" && orderedMoments.length === 0 ? (

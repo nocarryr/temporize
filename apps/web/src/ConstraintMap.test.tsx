@@ -30,6 +30,7 @@ const props = () => ({
   durationConstraints: [edge("ab", "a", "b")],
   momentStatus: "Exhausted", orderStatus: "Exhausted", durationStatus: "Exhausted",
   durationConstraintStatus: "Exhausted", selectedEntityId: "a", onSelectMoment: vi.fn(),
+  selectedRelationship: null, onSelectRelationship: vi.fn(),
 });
 
 describe("ConstraintMap", () => {
@@ -152,5 +153,36 @@ describe("ConstraintMap", () => {
     const updated = renderToStaticMarkup(<ConstraintMap {...input} selectedEntityId="b" />);
     expect(updated).toMatch(/aria-pressed="true" aria-label="Select Moment B \(b\)"/);
     expect(updated).toMatch(/aria-pressed="false" aria-label="Select Moment A \(a\)"/);
+  });
+
+  it("selects typed records independently, including duplicate identifiers, and clears selection", () => {
+    const input = {
+      ...props(),
+      orders: [{ ...order("a", "b"), constraintId: "same" }],
+      durationConstraints: [edge("order", "a", "b")],
+    };
+    type ButtonProps = { children?: ReactNode; "aria-label"?: string; onClick?: () => void };
+    function buttons(node: ReactNode): ButtonProps[] {
+      return Children.toArray(node).flatMap((child) => {
+        if (!isValidElement<ButtonProps>(child)) return [];
+        return [...(child.type === "button" ? [child.props] : []), ...buttons(child.props.children)];
+      });
+    }
+    const initial = buttons(ConstraintMap(input));
+    initial.find((button) => button["aria-label"] ===
+      "Select Moment relationship same (record order)")?.onClick?.();
+    expect(input.onSelectRelationship).toHaveBeenLastCalledWith({ kind: "order", id: "order" });
+    initial.find((button) => button["aria-label"] ===
+      "Select Duration relationship order (record order)")?.onClick?.();
+    expect(input.onSelectRelationship).toHaveBeenLastCalledWith({ kind: "duration", id: "order" });
+
+    const selected = { kind: "duration" as const, id: "order" as Doc<"durationConstraints">["_id"] };
+    const markup = renderToStaticMarkup(<ConstraintMap {...input} selectedRelationship={selected} />);
+    expect(markup).toMatch(/aria-pressed="true" aria-label="Select Duration relationship order/);
+    expect(markup).toMatch(/aria-pressed="false" aria-label="Select Moment relationship same/);
+    const clear = buttons(ConstraintMap({ ...input, selectedRelationship: selected }))
+      .find((button) => button.children === "Clear relationship selection");
+    clear?.onClick?.();
+    expect(input.onSelectRelationship).toHaveBeenLastCalledWith(null);
   });
 });

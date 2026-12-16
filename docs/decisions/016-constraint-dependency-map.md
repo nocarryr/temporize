@@ -9,6 +9,12 @@ Accepted for the initial connected constraint workspace.
 - Show loaded authored Moment order relationships, Duration relationships, and
   Moment-reference bounds as typed relationships. Moment endpoints share the
   workspace's transient selection with the timeline and editing controls.
+- Select loaded order or Duration relationships by their typed record identity;
+  the rail marks loaded endpoint Moments with their authored roles. This
+  selection is independent of Moment selection and can be cleared. Bounds are
+  not relationship-selectable in this slice.
+- Resolve selected relationships and endpoints from the current pages; report
+  stale or unloaded selections and missing or unloaded endpoints explicitly.
 - Distinguish references absent from fully loaded pages from those that may
   simply be unloaded. Report incomplete pages rather than presenting the map
   or its cycle warnings as complete.

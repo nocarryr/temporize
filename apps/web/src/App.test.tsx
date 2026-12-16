@@ -4,6 +4,7 @@ import { Children, isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import App, { MomentManager, TimelineManager } from "./App";
+import { ConstraintMap } from "./ConstraintMap";
 
 const queryState = vi.hoisted(() => ({
   results: [] as Array<Record<string, unknown>>,
@@ -14,6 +15,9 @@ const queryState = vi.hoisted(() => ({
     status: string;
   }>,
   manualHooks: false,
+  statefulHooks: false,
+  hookValues: [] as unknown[],
+  hookIndex: 0,
   mutations: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
 
@@ -21,10 +25,22 @@ vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
   return {
     ...react,
-    useState: (initial: unknown) => queryState.manualHooks
-      ? [typeof initial === "function" ? (initial as () => unknown)() : initial, vi.fn()]
-      : react.useState(initial),
-    useMemo: (factory: () => unknown, deps: unknown[]) => queryState.manualHooks
+    useState: (initial: unknown) => {
+      if (queryState.statefulHooks) {
+        const index = queryState.hookIndex++;
+        if (!(index in queryState.hookValues)) {
+          queryState.hookValues[index] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+        }
+        return [queryState.hookValues[index], (value: unknown) => {
+          queryState.hookValues[index] = typeof value === "function"
+            ? (value as (previous: unknown) => unknown)(queryState.hookValues[index]) : value;
+        }];
+      }
+      return queryState.manualHooks
+        ? [typeof initial === "function" ? (initial as () => unknown)() : initial, vi.fn()]
+        : react.useState(initial);
+    },
+    useMemo: (factory: () => unknown, deps: unknown[]) => queryState.manualHooks || queryState.statefulHooks
       ? factory() : react.useMemo(factory, deps),
   };
 });
@@ -69,6 +85,9 @@ describe("App", () => {
     queryState.calls = 0;
     queryState.pages = [];
     queryState.manualHooks = false;
+    queryState.statefulHooks = false;
+    queryState.hookValues = [];
+    queryState.hookIndex = 0;
     queryState.mutations = {};
   });
 
@@ -536,6 +555,98 @@ describe("App", () => {
     expect(markup).toContain('aria-label="Select Start, 2020-01-31" aria-pressed="true"');
     expect(markup).toContain('aria-label="Update Start"');
     expect(markup).toContain("Duration: Month (month)");
+  });
+
+  it("connects typed relationship selection to loaded rail endpoints without replacing Moment selection", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    moments[1] = { ...moments[1]!, name: "Start" };
+    const orders = [{
+      _id: "edge-1", constraintId: "order-id", subjectEntityId: "end",
+      referenceEntityId: "start", relation: "after", provenance: { kind: "authored" },
+    }];
+    queryState.statefulHooks = true;
+    function render(status = "Exhausted", loadedOrders = orders, loadedMoments = moments,
+      loadedEdges = edges) {
+      queryState.hookIndex = 0;
+      queryState.pages = [
+        { results: loadedMoments, status },
+        { results: loadedOrders, status },
+        { results: durations, status },
+        { results: loadedEdges, status },
+      ];
+      const tree = MomentManager({ project, timeline, onBack: vi.fn() });
+      function findMap(node: ReactNode): React.ComponentProps<typeof ConstraintMap> | undefined {
+        for (const child of Children.toArray(node)) {
+          if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+          if (child.type === ConstraintMap) return child.props as React.ComponentProps<typeof ConstraintMap>;
+          const found = findMap(child.props.children);
+          if (found) return found;
+        }
+        return undefined;
+      }
+      const map = findMap(tree);
+      expect(map).toBeDefined();
+      queryState.statefulHooks = false;
+      queryState.manualHooks = true;
+      const markup = renderToStaticMarkup(tree);
+      queryState.manualHooks = false;
+      queryState.statefulHooks = true;
+      return { markup, map: map! };
+    }
+
+    let result = render();
+    result.map.onSelectRelationship({ kind: "order", id: "edge-1" as Id<"momentConstraints"> });
+    result = render();
+    expect(result.markup).toContain("Selected Moment relationship: order-id");
+    expect(result.markup).toContain("Subject: Start (end); Reference: Start (start)");
+    expect(result.markup).toContain("Selected relationship: Subject endpoint");
+    expect(result.markup).toContain("Selected relationship: Reference endpoint");
+    expect(result.markup).toContain('aria-describedby="relationship-endpoint-start"');
+    expect(result.markup).toContain('aria-label="Select Start, 2020-01-31" aria-describedby="relationship-endpoint-start" aria-pressed="true"');
+    expect(result.markup).toContain('href="#edit-order-6-edge-1"');
+    expect(result.markup).toContain('aria-label="Edit selected Moment Start"');
+
+    result.map.onSelectMoment("range");
+    result.map.onSelectRelationship({ kind: "duration", id: "edge-1" as Id<"durationConstraints"> });
+    result = render();
+    expect(result.markup).toContain("Selected Duration relationship: edge-1");
+    expect(result.markup).toContain("Selected relationship: Start endpoint");
+    expect(result.markup).toContain("Selected relationship: End endpoint");
+    expect(result.markup).not.toContain("Selected relationship: Subject endpoint");
+    expect(result.markup).toContain("Selected Moment: Range");
+    expect(result.markup).toContain('aria-label="Edit selected Moment Range"');
+    expect(result.markup).toContain('href="#edit-duration-6-edge-1"');
+
+    result = render("CanLoadMore", orders, [moments[0]!]);
+    expect(result.markup).toContain("End: Moment not loaded (or missing) (end)");
+    expect(result.markup).toContain("Selected relationship: Start endpoint");
+    expect(result.markup).not.toContain("Selected relationship: End endpoint");
+    result = render("Exhausted", orders, [moments[0]!]);
+    expect(result.markup).toContain("End: Moment missing (end)");
+    result = render("CanLoadMore");
+    expect(result.markup).toContain("Selected relationship: End endpoint");
+    result = render("CanLoadMore", orders, moments, []);
+    expect(result.markup).toContain("is not loaded (or missing). No endpoints are highlighted.");
+    expect(result.markup).not.toContain("Selected relationship: Start endpoint");
+    result = render("Exhausted", orders, moments, [
+      { ...edges[0]!, endEntityId: "start" },
+    ]);
+    expect(result.markup).toContain("Selected relationship: Start and End endpoint");
+    expect(result.markup).toContain("structural dependencies, not necessarily");
+
+    result.map.onSelectRelationship({ kind: "order", id: "edge-1" as Id<"momentConstraints"> });
+    result = render("CanLoadMore", []);
+    expect(result.markup).toContain("is not loaded (or missing). No endpoints are highlighted.");
+    expect(result.markup).not.toContain("Selected relationship: Subject endpoint");
+    result = render("Exhausted", []);
+    expect(result.markup).toContain("is missing. No endpoints are highlighted.");
+    result.map.onSelectRelationship(null);
+    result = render();
+    expect(result.markup).not.toContain("Selected relationship:");
+    expect(result.markup).not.toContain("Clear relationship selection");
+    expect(result.markup).toContain("Selected Moment: Range");
   });
 
   it("links each loaded relationship to its shared-page editor while more pages remain", () => {
