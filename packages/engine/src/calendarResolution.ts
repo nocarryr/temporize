@@ -31,6 +31,7 @@ export interface CalendarResolutionIssue {
     | "missing-anchor"
     | "blocked-dependency"
     | "relative-bound"
+    | "range-dependencies-unresolved"
     | "unsupported-evaluation";
   readonly momentId?: EntityId;
   readonly constraintId?: EntityId;
@@ -45,7 +46,7 @@ export interface CalendarResolutionMoment {
     readonly value: DateValue;
     readonly provenance: readonly DerivedProvenance[];
   };
-  /** The feasible date-only range retained from fully checked incoming constraints. */
+  /** A conservative date-only range from fully checked incoming constraints. */
   readonly bounded?: {
     readonly range: LiteralRange<DateValue>;
     readonly provenance: readonly DerivedProvenance[];
@@ -76,7 +77,7 @@ interface Candidate {
 const compareIds = (left: EntityId, right: EntityId): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-/** Resolves exact forward calendar relationships; it never inverts calendar arithmetic. */
+/** Resolves forward calendar relationships; it never inverts calendar arithmetic. */
 export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
   durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>,
@@ -189,6 +190,8 @@ export function resolveCalendarDurations(
   }
 
   const values = new Map<EntityId, DateValue>();
+  const ranges = new Map<EntityId, LiteralRange<DateValue>>();
+  const rangeAnchors = new Set<EntityId>();
   const derived = new Map<EntityId, CalendarResolutionMoment["derived"]>();
   const bounded = new Map<EntityId, CalendarResolutionMoment["bounded"]>();
   const indegree = new Map<EntityId, number>();
@@ -209,9 +212,12 @@ export function resolveCalendarDurations(
     let incomplete = false;
     let invalid = state.incompatible || invalidAssertions.has(id);
     for (const edge of incoming.get(id) ?? []) {
-      const anchor = values.get(edge.start.id);
+      const anchorRange = ranges.get(edge.start.id);
+      const anchor = values.get(edge.start.id) ??
+        (anchorRange === undefined ? undefined : singleDate(anchorRange));
       const duration = durations.get(edge.duration.id);
-      if (anchor === undefined || duration === undefined) {
+      if ((anchor === undefined && (anchorRange?.lower === undefined || anchorRange.upper === undefined)) ||
+          duration === undefined) {
         incomplete = true;
         if (moments.has(edge.start.id) && duration !== undefined && !checked.has(edge)) {
           unresolved.push({ reason: "blocked-dependency", constraintId: edge.id });
@@ -219,6 +225,74 @@ export function resolveCalendarDurations(
         continue;
       }
       try {
+        if (anchor === undefined) {
+          rangeAnchors.add(edge.start.id);
+          const lower = anchorRange!.lower!;
+          const upper = anchorRange!.upper!;
+          const expressions = "bounds" in duration
+            ? [duration.bounds.minimum?.expression, duration.bounds.maximum?.expression]
+            : [duration.expression];
+          if (expressions.some((expression) => expression === undefined)) {
+            throw new RangeError("Range propagation requires both duration bounds.");
+          }
+          if (expressions.some((expression) =>
+            expression!.components.some((component) => component.unit !== "days" && component.unit !== "weeks"))) {
+            throw new RangeError("Range propagation supports only day and week components.");
+          }
+          if ("bounds" in duration) {
+            const first = evaluateBoundedCalendarDurationConstraint(edge, duration, lower.value);
+            const last = evaluateBoundedCalendarDurationConstraint(edge, duration, upper.value);
+            if (first.kind === "unresolved" || last.kind === "unresolved") {
+              incomplete = true;
+              continue;
+            }
+            if (first.kind === "contradiction" || last.kind === "contradiction") {
+              invalid = true;
+              contradictions.push({ reason: "conflicting-candidates", momentId: id });
+              continue;
+            }
+            const firstBound = first.evaluation.range.lower!;
+            const lastBound = last.evaluation.range.upper!;
+            // Two exclusive date endpoints each remove a day from the attainable sum.
+            const range: LiteralRange<DateValue> = {
+              lower: {
+                value: !lower.inclusive && !firstBound.inclusive
+                  ? firstBound.value.add({ days: 1 }) : firstBound.value,
+                inclusive: lower.inclusive && firstBound.inclusive,
+              },
+              upper: {
+                value: !upper.inclusive && !lastBound.inclusive
+                  ? lastBound.value.subtract({ days: 1 }) : lastBound.value,
+                inclusive: upper.inclusive && lastBound.inclusive,
+              },
+            };
+            candidateRanges.push(range);
+            provenances.push(first.provenance);
+            if (state.asserted !== undefined && !withinRange(state.asserted, range)) {
+              invalid = true;
+              contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
+            }
+          } else {
+            const first = evaluateCalendarDurationConstraint(edge, duration, lower.value);
+            const last = evaluateCalendarDurationConstraint(edge, duration, upper.value);
+            if (first.kind === "unresolved" || last.kind === "unresolved") {
+              incomplete = true;
+              continue;
+            }
+            const range: LiteralRange<DateValue> = {
+              lower: { value: first.expectedEnd, inclusive: lower.inclusive },
+              upper: { value: last.expectedEnd, inclusive: upper.inclusive },
+            };
+            candidateRanges.push(range);
+            provenances.push(first.provenance);
+            if (state.asserted !== undefined && !withinRange(state.asserted, range)) {
+              invalid = true;
+              contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
+            }
+          }
+          hasBoundedIncoming = true;
+          continue;
+        }
         if ("bounds" in duration) {
           const evaluation = evaluateBoundedCalendarDurationConstraint(edge, duration, anchor, state.asserted);
           if (evaluation.kind === "unresolved") {
@@ -293,6 +367,8 @@ export function resolveCalendarDurations(
       }
     }
     if (!invalid && !incomplete && !state.relative) {
+      const availableRange = feasibleRange ?? (candidateRanges.length === 0 ? state.range : undefined);
+      if (availableRange !== undefined) ranges.set(id, availableRange);
       const value = state.asserted ?? (feasibleRange === undefined
         ? candidates[0]?.value
         : singleDate(feasibleRange));
@@ -312,7 +388,7 @@ export function resolveCalendarDurations(
           range: feasibleRange,
           provenance: provenances,
         });
-      } else {
+      } else if (availableRange?.lower === undefined || availableRange.upper === undefined) {
         unresolved.push({ reason: "missing-anchor", momentId: id });
       }
     }
@@ -326,6 +402,14 @@ export function resolveCalendarDurations(
 
   for (const id of [...blocked].sort(compareIds)) {
     unresolved.push({ reason: "blocked-dependency", momentId: id });
+  }
+  for (const [id, result] of bounded) {
+    if (result !== undefined && singleDate(result.range) === undefined) {
+      rangeAnchors.add(id);
+    }
+  }
+  for (const id of [...rangeAnchors].sort(compareIds)) {
+    unresolved.push({ reason: "range-dependencies-unresolved", momentId: id });
   }
   return {
     status: contradictions.length > 0 ? "contradiction" : unresolved.length > 0 ? "unresolved" : "consistent",

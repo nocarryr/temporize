@@ -34,9 +34,11 @@ Accepted for the portable exact-date calculation slice.
   contradictions or inverted.
 - From an exact start date, bounded relationships can produce feasible end
   ranges. Intersect independent ranges and literal bounds, preserving their
-  provenance; only a singleton date can anchor further calendar arithmetic.
-  Contradictions from known inputs remain reportable even if other inputs are
-  unresolved.
+  provenance. A finite bounded anchor can propagate forward through day/week
+  expressions; month/year expressions still require a singleton anchor.
+  Non-singleton range chains remain unresolved because interval intersections
+  alone do not account for correlations between dependent paths. Contradictions
+  from known inputs remain reportable even if other inputs are unresolved.
 - Combined calendar and Moment analysis checks derived dates against supplied
   Moment ordering constraints without rewriting authored assertions. Derived
   values remain conditional while the combined analysis is unresolved or
@@ -48,8 +50,7 @@ The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
 per relationship. Portable combined analysis projects derived calendar ranges
 through ordering constraints, but does not yet feed projected ranges back into
-calendar resolution, apply Durations to non-singleton anchors, or fully resolve
-relative Moment bounds. The bounded
+calendar resolution or fully resolve relative Moment bounds. The bounded
 Duration type, date-range evaluation, network resolution, and derived
 calendar-day values are not yet persisted or exposed in the workspace or
 archives. Moments still require exact dates in persistence. Unresolved Moments,
