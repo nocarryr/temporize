@@ -1,6 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import {
   parseEntityId,
+  type BoundedCalendarDuration,
   type CalendarDurationConstraint,
   type DefinedCalendarDuration,
   type MomentEntity,
@@ -26,6 +27,18 @@ const duration = (name: string, value: number, unit: "days" | "months" = "days")
   id: id(name), kind: "duration", name,
   expression: { components: [{ unit, value }] }, provenance: authored,
 });
+const boundedDuration = (
+  name: string,
+  minimum: number,
+  maximum: number,
+): BoundedCalendarDuration => ({
+  id: id(name), kind: "duration", name,
+  bounds: {
+    minimum: { expression: { components: [{ unit: "days", value: minimum }] }, inclusive: true },
+    maximum: { expression: { components: [{ unit: "days", value: maximum }] }, inclusive: true },
+  },
+  provenance: authored,
+});
 const edge = (name: string, start: string, end: string, durationId: string): CalendarDurationConstraint => ({
   id: id(name), start: ref(start), end: ref(end),
   duration: { kind: "duration", id: id(durationId) }, provenance: authored,
@@ -34,7 +47,7 @@ const byId = <T extends { readonly id: ReturnType<typeof id> }>(items: readonly 
   new Map(items.map((item) => [item.id, item]));
 const resolve = (
   moments: readonly MomentEntity<Temporal.PlainDate>[],
-  durations: readonly DefinedCalendarDuration[],
+  durations: readonly (DefinedCalendarDuration | BoundedCalendarDuration)[],
   constraints: readonly CalendarDurationConstraint[],
 ) => resolveCalendarDurations(byId(moments), byId(durations), constraints);
 const resultFor = (result: ReturnType<typeof resolve>, name: string) =>
@@ -176,5 +189,129 @@ describe("resolveCalendarDurations", () => {
     expect(issue?.message).toBeTruthy();
     expect(resultFor(result, "b").derived).toBeUndefined();
     expect(resultFor(result, "c").derived).toBeUndefined();
+  });
+
+  it("retains anchored bounded results and does not invent downstream dates", () => {
+    const result = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b"), moment("c")],
+      [boundedDuration("five-to-ten", 5, 10), duration("one", 1)],
+      [edge("ab", "a", "b", "five-to-ten"), edge("bc", "b", "c", "one")],
+    );
+    expect(result.status).toBe("unresolved");
+    expect(resultFor(result, "b").bounded?.range).toEqual({
+      lower: { value: date("2020-01-06"), inclusive: true },
+      upper: { value: date("2020-01-11"), inclusive: true },
+    });
+    expect(resultFor(result, "b").derived).toBeUndefined();
+    expect(resultFor(result, "b").bounded?.provenance[0]?.inputs[2]?.id).toBe(id("ab"));
+    expect(resultFor(result, "c").derived).toBeUndefined();
+    expect(result.unresolved).toContainEqual({ reason: "blocked-dependency", constraintId: id("bc") });
+  });
+
+  it("intersects incoming bounded ranges and detects empty date-only intersections", () => {
+    const bounded = boundedDuration("five-to-ten", 5, 10);
+    const intersections = resolve(
+      [
+        moment("a", [exact("2020-01-01")]),
+        moment("b", [exact("2020-01-02")]),
+        moment("c"),
+      ],
+      [bounded],
+      [edge("ac", "a", "c", "five-to-ten"), edge("bc", "b", "c", "five-to-ten")],
+    );
+    expect(intersections.status).toBe("consistent");
+    expect(resultFor(intersections, "c").bounded?.range).toEqual({
+      lower: { value: date("2020-01-07"), inclusive: true },
+      upper: { value: date("2020-01-11"), inclusive: true },
+    });
+    expect(resultFor(intersections, "c").bounded?.provenance).toHaveLength(2);
+    const contradiction = resolve(
+      [
+        moment("a", [exact("2020-01-01")]),
+        moment("b", [exact("2020-01-10")]),
+        moment("c"),
+      ],
+      [boundedDuration("five-to-six", 5, 6)],
+      [edge("ac", "a", "c", "five-to-six"), edge("bc", "b", "c", "five-to-six")],
+    );
+    expect(contradiction.status).toBe("contradiction");
+    expect(contradiction.contradictions).toContainEqual({
+      reason: "conflicting-candidates", momentId: id("c"),
+    });
+    expect(resultFor(contradiction, "c").bounded).toBeUndefined();
+    const incompleteConflict = resolve(
+      [
+        moment("a", [exact("2020-01-01")]),
+        moment("b", [exact("2020-01-10")]),
+        moment("c"),
+      ],
+      [boundedDuration("five-to-six", 5, 6)],
+      [
+        edge("ac", "a", "c", "five-to-six"),
+        edge("bc", "b", "c", "five-to-six"),
+        edge("missing", "absent", "c", "five-to-six"),
+      ],
+    );
+    expect(incompleteConflict.status).toBe("contradiction");
+    expect(incompleteConflict.contradictions).toContainEqual({
+      reason: "conflicting-candidates", momentId: id("c"),
+    });
+  });
+
+  it("continues arithmetic only from a singleton bounded date range", () => {
+    const result = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b"), moment("c")],
+      [boundedDuration("exact-five", 5, 5), duration("two", 2)],
+      [edge("ab", "a", "b", "exact-five"), edge("bc", "b", "c", "two")],
+    );
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "b").bounded?.range).toEqual({
+      lower: { value: date("2020-01-06"), inclusive: true },
+      upper: { value: date("2020-01-06"), inclusive: true },
+    });
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2020-01-06");
+    expect(resultFor(result, "c").derived?.value.toString()).toBe("2020-01-08");
+  });
+
+  it("checks asserted endpoints against bounded incoming ranges", () => {
+    const within = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b", [exact("2020-01-08")])],
+      [boundedDuration("five-to-ten", 5, 10)],
+      [edge("ab", "a", "b", "five-to-ten")],
+    );
+    expect(within.status).toBe("consistent");
+    expect(resultFor(within, "b").bounded?.range).toEqual({
+      lower: { value: date("2020-01-08"), inclusive: true },
+      upper: { value: date("2020-01-08"), inclusive: true },
+    });
+    const outside = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b", [exact("2020-01-12")])],
+      [boundedDuration("five-to-ten", 5, 10)],
+      [edge("ab", "a", "b", "five-to-ten")],
+    );
+    expect(outside.status).toBe("contradiction");
+    expect(outside.contradictions).toContainEqual({
+      reason: "asserted-date-mismatch", momentId: id("b"), constraintId: id("ab"),
+    });
+    expect(resultFor(outside, "b").bounded).toBeUndefined();
+  });
+
+  it("keeps missing anchors and bounded-duration cycles unresolved", () => {
+    const bounded = boundedDuration("five-to-ten", 5, 10);
+    const missing = resolve(
+      [moment("b")],
+      [bounded],
+      [edge("missing", "absent", "b", "five-to-ten")],
+    );
+    expect(missing.status).toBe("unresolved");
+    expect(resultFor(missing, "b").bounded).toBeUndefined();
+    const cyclic = resolve(
+      [moment("a", [exact("2020-01-01")]), moment("b")],
+      [bounded],
+      [edge("ab", "a", "b", "five-to-ten"), edge("ba", "b", "a", "five-to-ten")],
+    );
+    expect(cyclic.status).toBe("unresolved");
+    expect(cyclic.cycles.kind).toBe("cyclic");
+    expect(resultFor(cyclic, "b").bounded).toBeUndefined();
   });
 });

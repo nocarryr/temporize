@@ -1,5 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type {
+  BoundedCalendarDuration,
   CalendarDurationConstraint,
   DefinedCalendarDuration,
   EntityId,
@@ -29,7 +30,7 @@ export interface CalendarMomentModelAnalysis {
  */
 export function analyzeCalendarMomentModel(
   moments: ReadonlyMap<EntityId, MomentEntity<Temporal.PlainDate>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration>,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>,
   calendarConstraints: readonly CalendarDurationConstraint[],
   momentConstraints: readonly MomentConstraint[],
 ): CalendarMomentModelAnalysis {

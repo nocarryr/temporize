@@ -1,17 +1,24 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type {
+  BoundedCalendarDuration,
   CalendarDurationConstraint,
   DefinedCalendarDuration,
   DerivedProvenance,
   EntityId,
   MomentEntity,
 } from "@temporize/core";
-import { evaluateCalendarDurationConstraint } from "./calendarDurations.js";
+import {
+  evaluateBoundedCalendarDurationConstraint,
+  evaluateCalendarDurationConstraint,
+} from "./calendarDurations.js";
 import { analyzeCalculationDependencies } from "./dependencies.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
+import { intersectRanges } from "./ranges.js";
 import type { LiteralRange } from "./ranges.js";
 
 type DateValue = Temporal.PlainDate;
+const earliestDate = Temporal.PlainDate.from("-271821-04-19");
+const latestDate = Temporal.PlainDate.from("+275760-09-13");
 
 export interface CalendarResolutionIssue {
   readonly reason:
@@ -38,6 +45,11 @@ export interface CalendarResolutionMoment {
     readonly value: DateValue;
     readonly provenance: readonly DerivedProvenance[];
   };
+  /** The feasible date-only range retained from fully checked incoming constraints. */
+  readonly bounded?: {
+    readonly range: LiteralRange<DateValue>;
+    readonly provenance: readonly DerivedProvenance[];
+  };
 }
 
 export interface CalendarResolution {
@@ -59,7 +71,6 @@ interface MomentState {
 
 interface Candidate {
   readonly value: DateValue;
-  readonly provenance: DerivedProvenance;
 }
 
 const compareIds = (left: EntityId, right: EntityId): number =>
@@ -68,7 +79,7 @@ const compareIds = (left: EntityId, right: EntityId): number =>
 /** Resolves exact forward calendar relationships; it never inverts calendar arithmetic. */
 export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration>,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration>,
   constraints: readonly CalendarDurationConstraint[],
 ): CalendarResolution {
   for (const [id, moment] of moments) {
@@ -158,7 +169,9 @@ export function resolveCalendarDurations(
     const duration = durations.get(edge.duration.id);
     if (start?.asserted === undefined || end?.asserted === undefined || duration === undefined) continue;
     try {
-      const evaluation = evaluateCalendarDurationConstraint(edge, duration, start.asserted, end.asserted);
+      const evaluation = "bounds" in duration
+        ? evaluateBoundedCalendarDurationConstraint(edge, duration, start.asserted, end.asserted)
+        : evaluateCalendarDurationConstraint(edge, duration, start.asserted, end.asserted);
       checked.add(edge);
       if (evaluation.kind === "contradiction") {
         invalidAssertions.add(edge.end.id);
@@ -177,6 +190,7 @@ export function resolveCalendarDurations(
 
   const values = new Map<EntityId, DateValue>();
   const derived = new Map<EntityId, CalendarResolutionMoment["derived"]>();
+  const bounded = new Map<EntityId, CalendarResolutionMoment["bounded"]>();
   const indegree = new Map<EntityId, number>();
   for (const moment of orderedMoments) {
     if (!blocked.has(moment.id)) {
@@ -189,6 +203,9 @@ export function resolveCalendarDurations(
     const id = ready.shift()!;
     const state = states.get(id)!;
     const candidates: Candidate[] = [];
+    const candidateRanges: LiteralRange<DateValue>[] = [];
+    const provenances: DerivedProvenance[] = [];
+    let hasBoundedIncoming = false;
     let incomplete = false;
     let invalid = state.incompatible || invalidAssertions.has(id);
     for (const edge of incoming.get(id) ?? []) {
@@ -202,20 +219,42 @@ export function resolveCalendarDurations(
         continue;
       }
       try {
-        const evaluation = evaluateCalendarDurationConstraint(edge, duration, anchor, state.asserted);
-        if (evaluation.kind === "unresolved") {
-          incomplete = true;
-          continue;
-        }
-        candidates.push({ value: evaluation.expectedEnd, provenance: evaluation.provenance });
-        if (evaluation.kind === "contradiction") {
-          invalid = true;
-          if (!checked.has(edge)) contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
-        }
-        if (!withinRange(evaluation.expectedEnd, state.range)) {
-          invalid = true;
-          // An exact assertion mismatch is already reported above.
-          if (state.asserted === undefined) contradictions.push({ reason: "literal-bound-violation", momentId: id, constraintId: edge.id });
+        if ("bounds" in duration) {
+          const evaluation = evaluateBoundedCalendarDurationConstraint(edge, duration, anchor, state.asserted);
+          if (evaluation.kind === "unresolved") {
+            incomplete = true;
+            continue;
+          }
+          hasBoundedIncoming = true;
+          candidateRanges.push(evaluation.evaluation.range);
+          provenances.push(evaluation.provenance);
+          if (evaluation.kind === "contradiction") {
+            invalid = true;
+            if (!checked.has(edge) && state.asserted !== undefined) {
+              contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
+            }
+          }
+        } else {
+          const evaluation = evaluateCalendarDurationConstraint(edge, duration, anchor, state.asserted);
+          if (evaluation.kind === "unresolved") {
+            incomplete = true;
+            continue;
+          }
+          candidateRanges.push({
+            lower: { value: evaluation.expectedEnd, inclusive: true },
+            upper: { value: evaluation.expectedEnd, inclusive: true },
+          });
+          candidates.push({ value: evaluation.expectedEnd });
+          provenances.push(evaluation.provenance);
+          if (evaluation.kind === "contradiction") {
+            invalid = true;
+            if (!checked.has(edge)) contradictions.push({ reason: "asserted-date-mismatch", momentId: id, constraintId: edge.id });
+          }
+          if (!withinRange(evaluation.expectedEnd, state.range)) {
+            invalid = true;
+            // An exact assertion mismatch is already reported above.
+            if (state.asserted === undefined) contradictions.push({ reason: "literal-bound-violation", momentId: id, constraintId: edge.id });
+          }
         }
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
@@ -229,17 +268,50 @@ export function resolveCalendarDurations(
         }
       }
     }
-    if (candidates.some((candidate) => !candidate.value.equals(candidates[0]!.value))) {
-      invalid = true;
-      contradictions.push({ reason: "conflicting-candidates", momentId: id });
+    let feasibleRange: LiteralRange<DateValue> | undefined;
+    if (candidateRanges.length > 0) {
+      const incomingIntersection = intersectRanges(
+        candidateRanges,
+        (left, right) => Temporal.PlainDate.compare(left, right),
+      );
+      if (incomingIntersection.kind === "contradiction" || !rangeHasDate(incomingIntersection.range)) {
+        invalid = true;
+        contradictions.push({ reason: "conflicting-candidates", momentId: id });
+      } else {
+        const boundedIntersection = intersectRanges(
+          [incomingIntersection.range, ...(state.range === undefined ? [] : [state.range])],
+          (left, right) => Temporal.PlainDate.compare(left, right),
+        );
+        if (boundedIntersection.kind === "contradiction" || !rangeHasDate(boundedIntersection.range)) {
+          invalid = true;
+          if (state.asserted === undefined) {
+            contradictions.push({ reason: "literal-bound-violation", momentId: id });
+          }
+        } else {
+          feasibleRange = boundedIntersection.range;
+        }
+      }
     }
     if (!invalid && !incomplete && !state.relative) {
-      const value = state.asserted ?? candidates[0]?.value;
+      const value = state.asserted ?? (feasibleRange === undefined
+        ? candidates[0]?.value
+        : singleDate(feasibleRange));
       if (value !== undefined) {
         values.set(id, value);
         if (state.asserted === undefined) {
-          derived.set(id, { value, provenance: candidates.map((candidate) => candidate.provenance) });
+          derived.set(id, { value, provenance: provenances });
         }
+        if (hasBoundedIncoming && feasibleRange !== undefined) {
+          bounded.set(id, {
+            range: feasibleRange,
+            provenance: provenances,
+          });
+        }
+      } else if (hasBoundedIncoming && feasibleRange !== undefined) {
+        bounded.set(id, {
+          range: feasibleRange,
+          provenance: provenances,
+        });
       } else {
         unresolved.push({ reason: "missing-anchor", momentId: id });
       }
@@ -260,11 +332,27 @@ export function resolveCalendarDurations(
     moments: orderedMoments.map((moment) => ({
       moment,
       ...(derived.has(moment.id) ? { derived: derived.get(moment.id)! } : {}),
+      ...(bounded.has(moment.id) ? { bounded: bounded.get(moment.id)! } : {}),
     })),
     contradictions,
     unresolved,
     cycles,
   };
+}
+
+function singleDate(range: LiteralRange<DateValue>): DateValue | undefined {
+  try {
+    const first = range.lower === undefined
+      ? earliestDate
+      : range.lower.inclusive ? range.lower.value : range.lower.value.add({ days: 1 });
+    const last = range.upper === undefined
+      ? latestDate
+      : range.upper.inclusive ? range.upper.value : range.upper.value.subtract({ days: 1 });
+    return first !== undefined && last !== undefined && first.equals(last) ? first : undefined;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return undefined;
+  }
 }
 
 function withinRange(value: DateValue, range?: LiteralRange<DateValue>): boolean {
@@ -280,11 +368,11 @@ function rangeHasDate(range?: LiteralRange<DateValue>): boolean {
   try {
     const lower = range?.lower;
     const upper = range?.upper;
-    const first = lower === undefined ? undefined :
+    const first = lower === undefined ? earliestDate :
       lower.inclusive ? lower.value : lower.value.add({ days: 1 });
-    const last = upper === undefined ? undefined :
+    const last = upper === undefined ? latestDate :
       upper.inclusive ? upper.value : upper.value.subtract({ days: 1 });
-    return first === undefined || last === undefined || Temporal.PlainDate.compare(first, last) <= 0;
+    return Temporal.PlainDate.compare(first, last) <= 0;
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return false;

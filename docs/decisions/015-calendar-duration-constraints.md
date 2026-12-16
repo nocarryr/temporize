@@ -32,6 +32,11 @@ Accepted for the portable exact-date calculation slice.
   keeps derived values separate from authored specifications. Dependency cycles
   and their downstream results remain blocked rather than being treated as
   contradictions or inverted.
+- From an exact start date, bounded relationships can produce feasible end
+  ranges. Intersect independent ranges and literal bounds, preserving their
+  provenance; only a singleton date can anchor further calendar arithmetic.
+  Contradictions from known inputs remain reportable even if other inputs are
+  unresolved.
 - Combined calendar and Moment analysis checks derived dates against supplied
   Moment ordering constraints without rewriting authored assertions. Derived
   values remain conditional while the combined analysis is unresolved or
@@ -42,9 +47,10 @@ Accepted for the portable exact-date calculation slice.
 The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
 per relationship. Portable combined analysis checks exact derived dates against
-ordering, but does not propagate calendar ranges through ordering constraints or
-resolve relative Moment bounds. The bounded Duration type, date-range evaluation,
-network resolution, and derived calendar-day values are not yet persisted or
-exposed in the workspace or archives. Moments still require exact dates in
-persistence. Unresolved Moments, persisted derived Duration entities, mixed
-precision, and cross-timeline relationships remain future work.
+ordering, but does not propagate calendar ranges through ordering constraints,
+apply calendar durations to non-singleton anchors, or resolve relative Moment
+bounds. The bounded Duration type, date-range evaluation, network resolution,
+and derived calendar-day values are not yet persisted or exposed in the
+workspace or archives. Moments still require exact dates in persistence.
+Unresolved Moments, persisted derived Duration entities, mixed precision, and
+cross-timeline relationships remain future work.

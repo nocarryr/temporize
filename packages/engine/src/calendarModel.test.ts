@@ -1,6 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import {
   parseEntityId,
+  type BoundedCalendarDuration,
   type CalendarDurationConstraint,
   type DefinedCalendarDuration,
   type MomentConstraint,
@@ -126,5 +127,33 @@ describe("analyzeCalendarMomentModel", () => {
       unresolvedConstraintIds: [id("unresolved-order")],
       conflicts: [{ constraintId: id("order") }],
     });
+  });
+
+  it("preserves bounded results without treating them as exact ordering values", () => {
+    const bounded: BoundedCalendarDuration = {
+      kind: "duration",
+      id: duration.id,
+      name: "Five to ten days",
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 5 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 10 }] },
+          inclusive: true,
+        },
+      },
+      provenance: authored,
+    };
+    const result = analyzeCalendarMomentModel(
+      moments, new Map([[bounded.id, bounded]]), [calendarConstraint], [order("after")],
+    );
+    expect(result.status).toBe("unresolved");
+    const resolvedEnd = result.calendar.moments.find((item) => item.moment.id === end.id);
+    expect(resolvedEnd?.bounded?.range.lower?.value.toString()).toBe("2020-02-05");
+    expect(resolvedEnd?.bounded?.range.upper?.value.toString()).toBe("2020-02-10");
+    expect(resolvedEnd?.derived).toBeUndefined();
+    expect(result.exactOrderChecks.kind).toBe("unresolved");
   });
 });
