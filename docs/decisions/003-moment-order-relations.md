@@ -6,10 +6,10 @@ Accepted for the first relational consistency slice; revisitable as richer const
 
 ## Decisions
 
-- The initial authored moment predicates are `before`, `after`, and `at`.
-- `before` and `after` are strict ordering assertions; `at` asserts the same temporal position.
+- The initial authored moment predicates are `before`, `after`, `atOrBefore`, `atOrAfter`, and `at`.
+- `before` and `after` are strict ordering assertions; `atOrBefore` and `atOrAfter` are inclusive ordering assertions; `at` asserts the same temporal position.
 - These predicates describe ordering only. They do not encode a duration, offset, calendar, or precision.
-- A cycle of strict ordering assertions is contradictory. Cycles composed only of `at` assertions are consistent; an `at` group combined with a strict ordering within that group is contradictory.
+- Any cycle containing a strict ordering assertion is contradictory. Cycles composed only of inclusive ordering and `at` assertions are consistent.
 - This checker concerns authored temporal constraints, not calculation dependencies. Dependency-cycle diagnostics remain a separate engine concern.
 - The checker reports one deterministic cycle witness per contradictory component, with the participating moment and constraint IDs; it does not enumerate every possible cycle.
 

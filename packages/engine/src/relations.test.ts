@@ -93,6 +93,42 @@ describe("checkMomentConstraints", () => {
     ).toEqual({ kind: "consistent" });
   });
 
+  it("allows a cycle made entirely of non-strict ordering constraints", () => {
+    const a = moment("a");
+    const b = moment("b");
+
+    expect(
+      checkMomentConstraints([
+        constraint("a-at-or-before-b", a, "atOrBefore", b),
+        constraint("b-at-or-before-a", b, "atOrBefore", a),
+      ]),
+    ).toEqual({ kind: "consistent" });
+  });
+
+  it("rejects a cycle that combines strict and non-strict ordering", () => {
+    const a = moment("a");
+    const b = moment("b");
+
+    expect(
+      checkMomentConstraints([
+        constraint("a-before-b", a, "before", b),
+        constraint("b-at-or-before-a", b, "atOrBefore", a),
+      ]),
+    ).toEqual({
+      kind: "contradiction",
+      conflicts: [
+        {
+          reason: "strict-cycle",
+          moments: [a, b, a],
+          constraintIds: [
+            parseEntityId("a-before-b"),
+            parseEntityId("b-at-or-before-a"),
+          ],
+        },
+      ],
+    });
+  });
+
   it("rejects a strict edge inside an equality group", () => {
     const a = moment("a");
     const b = moment("b");

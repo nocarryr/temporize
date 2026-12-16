@@ -114,6 +114,24 @@ function normalizeConstraint(constraint: MomentConstraint): RelationEdge[] {
           constraintId: constraint.id,
         },
       ];
+    case "atOrBefore":
+      return [
+        {
+          from: constraint.subject.id,
+          to: constraint.reference.id,
+          strict: false,
+          constraintId: constraint.id,
+        },
+      ];
+    case "atOrAfter":
+      return [
+        {
+          from: constraint.reference.id,
+          to: constraint.subject.id,
+          strict: false,
+          constraintId: constraint.id,
+        },
+      ];
     case "at":
       return [
         {

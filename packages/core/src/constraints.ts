@@ -1,7 +1,12 @@
 import type { EntityId, EntityReference } from "./identity.js";
 import type { AuthoredProvenance } from "./specifications.js";
 
-export type MomentRelation = "before" | "after" | "at";
+export type MomentRelation =
+  | "before"
+  | "after"
+  | "at"
+  | "atOrBefore"
+  | "atOrAfter";
 
 export interface MomentConstraint {
   readonly id: EntityId;
