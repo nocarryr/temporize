@@ -129,6 +129,70 @@ describe("analyzeCalendarMomentModel", () => {
     });
   });
 
+  it("checks relative bounds when both asserted Moments are exact", () => {
+    const exactEnd: MomentEntity<Temporal.PlainDate> = {
+      ...end,
+      specifications: [{
+        kind: "exact",
+        id: id("end-date"),
+        value: Temporal.PlainDate.from("2020-02-01"),
+        provenance: authored,
+      }, {
+        kind: "bounded",
+        id: id("end-after-start"),
+        range: {
+          minimum: { kind: "reference", reference: reference("start"), inclusive: false },
+        },
+        provenance: authored,
+      }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [exactEnd.id, exactEnd]]), durations, [], [],
+    );
+    expect(result.status).toBe("consistent");
+    expect(result.exactOrderChecks).toMatchObject({
+      kind: "consistent",
+      checkedConstraintIds: [id("end-after-start")],
+    });
+    const conflict = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [exactEnd.id, {
+        ...exactEnd,
+        specifications: [
+          {
+            kind: "exact",
+            id: id("end-date"),
+            value: Temporal.PlainDate.from("2020-01-30"),
+            provenance: authored,
+          },
+          exactEnd.specifications[1]!,
+        ],
+      }]]),
+      durations, [], [],
+    );
+    expect(conflict.status).toBe("contradiction");
+    const partiallyKnown: MomentEntity<Temporal.PlainDate> = {
+      ...exactEnd,
+      specifications: [exactEnd.specifications[0]!, {
+        kind: "bounded",
+        id: id("two-relative-bounds"),
+        range: {
+          minimum: { kind: "reference", reference: reference("start"), inclusive: true },
+          maximum: { kind: "reference", reference: reference("missing"), inclusive: true },
+        },
+        provenance: authored,
+      }],
+    };
+    const partial = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [partiallyKnown.id, partiallyKnown]]), durations, [], [],
+    );
+    expect(partial.status).toBe("unresolved");
+    expect(partial.exactOrderChecks).toMatchObject({
+      kind: "unresolved",
+      checkedConstraintIds: [id("two-relative-bounds")],
+      unresolvedConstraintIds: [id("two-relative-bounds")],
+    });
+  });
+
   it("preserves bounded results without treating them as exact ordering values", () => {
     const bounded: BoundedCalendarDuration = {
       kind: "duration",

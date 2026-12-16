@@ -90,11 +90,28 @@ export function analyzeCalendarMomentModel(
     moments, allOrderConstraints, compare, derivedRanges,
   );
   const orderConsistency = checkMomentConstraints(allOrderConstraints);
+  const checkedIds = new Set(exactOrderChecks.checkedConstraintIds);
+  const unresolvedIds = new Set(
+    exactOrderChecks.kind === "consistent"
+      ? []
+      : exactOrderChecks.unresolvedConstraintIds,
+  );
+  const relativeBoundsAreChecked = (momentId: EntityId | undefined) => {
+    const moment = momentId === undefined ? undefined : moments.get(momentId);
+    if (moment === undefined) return false;
+    const bounds = extractMomentReferenceConstraints(moment);
+    return bounds.length > 0 && bounds.every((bound) =>
+      checkedIds.has(bound.id) && !unresolvedIds.has(bound.id),
+    );
+  };
+  const calendarUnresolved = calendar.unresolved.some((issue) =>
+    issue.reason !== "relative-bound" || !relativeBoundsAreChecked(issue.momentId),
+  );
   const contradiction = calendar.status === "contradiction" ||
     orderConsistency.kind === "contradiction" ||
     orderRangePropagation.kind === "contradiction" ||
     exactOrderChecks.kind === "contradiction";
-  const unresolved = calendar.status === "unresolved" ||
+  const unresolved = calendarUnresolved ||
     orderRangePropagation.kind === "unresolved" ||
     exactOrderChecks.kind === "unresolved";
 
