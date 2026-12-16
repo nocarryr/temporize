@@ -7,6 +7,7 @@
     "vitest.config.ts",
     "convex/**/*.ts",
     "packages/core/src",
-    "packages/engine/src"
+    "packages/engine/src",
+    "packages/serialization/src"
   ]
 }

@@ -345,7 +345,14 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/serialization: {}
+  packages/serialization:
+    dependencies:
+      '@temporize/core':
+        specifier: workspace:*
+        version: link:../core
+      '@temporize/engine':
+        specifier: workspace:*
+        version: link:../engine
 
 packages:
 

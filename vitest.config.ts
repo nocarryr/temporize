@@ -43,6 +43,14 @@ export default defineConfig({
           environment: "node",
         },
       },
+      {
+        extends: true,
+        test: {
+          name: "serialization",
+          include: ["packages/serialization/src/**/*.test.ts"],
+          environment: "node",
+        },
+      },
     ],
   },
 });

@@ -1,5 +1,19 @@
 {
   "name": "@temporize/serialization",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@temporize/core": "workspace:*",
+    "@temporize/engine": "workspace:*"
+  }
 }
