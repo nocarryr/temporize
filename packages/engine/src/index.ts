@@ -15,8 +15,14 @@ export type {
   InverseCalendarDurationConstraintEvaluation,
   InverseCalendarDurationRangeConstraintEvaluation,
 } from "./calendarDurations.js";
-export { deriveCalendarDuration } from "./derivedDurations.js";
-export type { DerivedCalendarDuration } from "./derivedDurations.js";
+export {
+  deriveCalendarDuration,
+  deriveIndependentCalendarDurationRange,
+} from "./derivedDurations.js";
+export type {
+  DerivedCalendarDuration,
+  DerivedIndependentCalendarDurationRange,
+} from "./derivedDurations.js";
 export { resolveCalendarDurations } from "./calendarResolution.js";
 export type {
   CalendarResolution,

@@ -38,6 +38,11 @@ Accepted for the portable exact-date calculation slice.
 - Given two exact date-only Moments, a derived Duration records the signed
   calendar-day difference, both endpoints, and derived provenance. This does
   not infer a years-and-months expression or replace authored Durations.
+- Finite date-only ranges can produce an inclusive range of signed elapsed
+  calendar days only when their endpoints are independent and every
+  combination is possible. The caller must establish that independence;
+  same-Moment inputs, unbounded and empty ranges remain unresolved. Exclusive
+  bounds are converted to representable dates without overflowing Temporal.
 - Portable network resolution follows exact calendar relationships forward
   from known dates, checks competing candidates and literal Moment bounds, and
   keeps derived values separate from authored specifications. Dependency cycles
