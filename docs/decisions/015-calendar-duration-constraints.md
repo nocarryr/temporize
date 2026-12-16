@@ -37,12 +37,14 @@ Accepted for the portable exact-date calculation slice.
   and their downstream results remain blocked rather than being treated as
   contradictions or inverted.
 - For root Moments without incoming relationships, an independently asserted
-  end can also supply a backward day/week-only candidate, including an
-  authored range that contains exactly one date. Ends already known to
-  contradict another assertion are not used as inverse anchors. Competing
-  candidates are checked before propagation; month/year inversion remains
-  unresolved. Exact Moment ordering and relative-bound checks use the same
-  single-date interpretation of authored ranges.
+  end can also supply a backward day/week-only candidate, including a finite
+  authored range. Endpoints preserve their inclusivity; representable-date
+  limits are applied at each reversed component. Ends blocked by dependency
+  cycles or already known to contradict another assertion are not used as
+  inverse anchors. Competing candidates are checked before propagation;
+  non-singleton correlations and month/year inversion remain unresolved.
+  Exact Moment ordering and relative-bound checks use the same single-date
+  interpretation of authored ranges.
 - Date-only ordering propagation also detects an empty finite interval
   between adjacent dates, even when its endpoints differ but are exclusive.
 - From an exact start date, bounded relationships can produce feasible end

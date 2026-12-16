@@ -88,6 +88,24 @@ export type InverseCalendarDurationConstraintEvaluation =
       readonly provenance: DerivedProvenance;
     };
 
+export type InverseCalendarDurationRangeConstraintEvaluation =
+  | {
+      readonly kind: "unresolved";
+      readonly reason:
+        | "non-finite-end-range"
+        | "non-invertible-expression";
+    }
+  | {
+      readonly kind: "derived" | "consistent";
+      readonly expectedStart: LiteralRange<Temporal.PlainDate>;
+      readonly provenance: DerivedProvenance;
+    }
+  | {
+      readonly kind: "contradiction";
+      readonly expectedStart?: LiteralRange<Temporal.PlainDate>;
+      readonly provenance: DerivedProvenance;
+    };
+
 export function evaluateInverseCalendarDurationConstraint(
   constraint: CalendarDurationConstraint,
   duration: DefinedCalendarDuration,
@@ -151,6 +169,188 @@ export function evaluateInverseCalendarDurationConstraint(
       ],
       method: "inverse-day-week-duration-constraint",
     },
+  };
+}
+
+export function evaluateInverseCalendarDurationRangeConstraint(
+  constraint: CalendarDurationConstraint,
+  duration: DefinedCalendarDuration,
+  endRange: LiteralRange<Temporal.PlainDate>,
+  assertedStart?: Temporal.PlainDate,
+): InverseCalendarDurationRangeConstraintEvaluation {
+  if (constraint.duration.id !== duration.id) {
+    throw new Error("Duration does not match the constraint reference.");
+  }
+  if (endRange.lower === undefined || endRange.upper === undefined) {
+    return { kind: "unresolved", reason: "non-finite-end-range" };
+  }
+  if (duration.expression.components.some((component) =>
+    component.unit !== "days" && component.unit !== "weeks",
+  )) {
+    return { kind: "unresolved", reason: "non-invertible-expression" };
+  }
+
+  if (!finiteDateRangeHasDate(endRange)) {
+    return {
+      kind: "contradiction",
+      provenance: inverseRangeProvenance(constraint),
+    };
+  }
+
+  const selfConstraint = constraint.start.id === constraint.end.id;
+  if (selfConstraint && assertedStart !== undefined &&
+      !dateIsInRange(assertedStart, endRange)) {
+    throw new Error("The same Moment cannot have two different exact dates.");
+  }
+  const anchoredEndRange = selfConstraint && assertedStart !== undefined
+    ? {
+        lower: { value: assertedStart, inclusive: true },
+        upper: { value: assertedStart, inclusive: true },
+      }
+    : endRange;
+  let range = anchoredEndRange;
+  for (const component of [...duration.expression.components].reverse()) {
+    if (!Number.isSafeInteger(component.value)) {
+      throw new RangeError("Calendar duration values must be safe integers.");
+    }
+    const shifted = subtractComponentRange(range, component);
+    if (shifted === undefined) {
+      return {
+        kind: "contradiction",
+        provenance: inverseRangeProvenance(constraint),
+      };
+    }
+    range = shifted;
+  }
+
+  const totalDays = duration.expression.components.reduce(
+    (total, component) =>
+      total + BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n),
+    0n,
+  );
+  if (selfConstraint && totalDays !== 0n) {
+    return {
+      kind: "contradiction",
+      expectedStart: range,
+      provenance: inverseRangeProvenance(constraint),
+    };
+  }
+
+  return {
+    kind: selfConstraint || assertedStart === undefined
+      ? selfConstraint
+        ? "consistent"
+        : "derived"
+      : dateIsInRange(assertedStart, range) ? "consistent" : "contradiction",
+    expectedStart: range,
+    provenance: inverseRangeProvenance(constraint),
+  };
+}
+
+function subtractComponentRange(
+  range: LiteralRange<Temporal.PlainDate>,
+  component: CalendarDurationExpression["components"][number],
+): LiteralRange<Temporal.PlainDate> | undefined {
+  const lower = range.lower;
+  const upper = range.upper;
+  if (lower === undefined || upper === undefined) {
+    return undefined;
+  }
+
+  const shiftedLower = subtractComponent(lower.value, component);
+  const shiftedUpper = subtractComponent(upper.value, component);
+
+  if (
+    shiftedLower.kind === "overflow" ||
+    shiftedUpper.kind === "underflow"
+  ) {
+    return undefined;
+  }
+
+  const nextLower = shiftedLower.kind === "underflow"
+    ? { value: earliestDate, inclusive: true }
+    : { value: shiftedLower.value, inclusive: lower.inclusive };
+  const nextUpper = shiftedUpper.kind === "overflow"
+    ? { value: latestDate, inclusive: true }
+    : { value: shiftedUpper.value, inclusive: upper.inclusive };
+  const nextRange = { lower: nextLower, upper: nextUpper };
+  if (!finiteDateRangeHasDate(nextRange)) {
+    return undefined;
+  }
+  return nextRange;
+}
+
+function subtractComponent(
+  date: Temporal.PlainDate,
+  component: CalendarDurationExpression["components"][number],
+): { kind: "date"; value: Temporal.PlainDate } | {
+  kind: "underflow";
+} | {
+  kind: "overflow";
+} {
+  const days = BigInt(component.value) *
+    (component.unit === "weeks" ? 7n : 1n);
+  const availableBefore = BigInt(
+    earliestDate.until(date, { largestUnit: "day" }).days,
+  );
+  const availableAfter = BigInt(
+    date.until(latestDate, { largestUnit: "day" }).days,
+  );
+  if (days > availableBefore) {
+    return { kind: "underflow" };
+  }
+  if (-days > availableAfter) {
+    return { kind: "overflow" };
+  }
+  const value = date.subtract({ days: Number(days) });
+  return { kind: "date", value };
+}
+
+function finiteDateRangeHasDate(
+  range: LiteralRange<Temporal.PlainDate>,
+): boolean {
+  const lower = range.lower;
+  const upper = range.upper;
+  if (lower === undefined || upper === undefined) {
+    return false;
+  }
+  const distance = Temporal.PlainDate.compare(lower.value, upper.value);
+  if (distance > 0) {
+    return false;
+  }
+  const daysBetween = BigInt(
+    lower.value.until(upper.value, { largestUnit: "day" }).days,
+  );
+  const excludedEndpoints =
+    (lower.inclusive ? 0n : 1n) + (upper.inclusive ? 0n : 1n);
+  return daysBetween + 1n - excludedEndpoints > 0n;
+}
+
+function dateIsInRange(
+  date: Temporal.PlainDate,
+  range: LiteralRange<Temporal.PlainDate>,
+): boolean {
+  return (
+    (range.lower === undefined ||
+      Temporal.PlainDate.compare(date, range.lower.value) > 0 ||
+      (range.lower.inclusive && date.equals(range.lower.value))) &&
+    (range.upper === undefined ||
+      Temporal.PlainDate.compare(date, range.upper.value) < 0 ||
+      (range.upper.inclusive && date.equals(range.upper.value)))
+  );
+}
+
+function inverseRangeProvenance(
+  constraint: CalendarDurationConstraint,
+): DerivedProvenance {
+  return {
+    kind: "derived",
+    inputs: [
+      constraint.end,
+      constraint.duration,
+      { id: constraint.id, kind: "constraint" },
+    ],
+    method: "inverse-day-week-duration-range-constraint",
   };
 }
 

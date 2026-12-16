@@ -182,6 +182,63 @@ describe("resolveCalendarDurations", () => {
     );
     expect(wider.status).toBe("unresolved");
     expect(resultFor(wider, "a").derived).toBeUndefined();
+    expect(resultFor(wider, "a").bounded?.range).toEqual({
+      lower: { value: date("2019-12-31"), inclusive: false },
+      upper: { value: date("2020-01-03"), inclusive: false },
+    });
+  });
+
+  it("intersects inverse ranges with root bounds and rejects disjoint candidates", () => {
+    const range = (name: string, lower: string, upper: string):
+      TemporalSpecification<Temporal.PlainDate, "moment"> => ({
+        kind: "bounded", id: id(name), provenance: authored,
+        range: {
+          minimum: { kind: "value", value: date(lower), inclusive: true },
+          maximum: { kind: "value", value: date(upper), inclusive: true },
+        },
+      });
+    const one = duration("one", 1);
+    const a = moment("a", [range("a-range", "2020-01-02", "2020-01-05")]);
+    const b = moment("b", [range("b-range", "2020-01-02", "2020-01-04")]);
+    const c = moment("c", [range("c-range", "2020-01-04", "2020-01-05")]);
+    const result = resolve([a, b, c], [one], [
+      edge("ab", "a", "b", "one"), edge("ac", "a", "c", "one"),
+    ]);
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "a").derived?.value.toString()).toBe("2020-01-03");
+    expect(resultFor(result, "a").derived?.provenance.map((entry) => entry.inputs[2]?.id))
+      .toEqual([id("ab"), id("ac")]);
+    const conflict = resolve(
+      [moment("a"), b, moment("c", [range("c-range", "2020-01-10", "2020-01-11")])],
+      [one], [edge("ab", "a", "b", "one"), edge("ac", "a", "c", "one")],
+    );
+    expect(conflict.status).toBe("contradiction");
+    expect(conflict.contradictions).toContainEqual({
+      reason: "conflicting-candidates", momentId: id("a"),
+    });
+    expect(resultFor(conflict, "a").derived).toBeUndefined();
+    expect(resultFor(conflict, "a").bounded).toBeUndefined();
+  });
+
+  it("reports when a finite asserted end range has no possible inverse date", () => {
+    const earliest = date("-271821-04-19");
+    const endRange: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("end-range"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: earliest, inclusive: true },
+        maximum: { kind: "value", value: earliest.add({ days: 1 }), inclusive: true },
+      },
+    };
+    const result = resolve(
+      [moment("a"), moment("b", [endRange])], [duration("two", 2)],
+      [edge("ab", "a", "b", "two")],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.contradictions).toContainEqual({
+      reason: "no-inverse-date", momentId: id("a"), constraintId: id("ab"),
+    });
+    expect(resultFor(result, "a").derived).toBeUndefined();
+    expect(resultFor(result, "a").bounded).toBeUndefined();
   });
 
   it("does not seed a root from an end already known to contradict another assertion", () => {
@@ -219,6 +276,12 @@ describe("resolveCalendarDurations", () => {
     expect(conflict.status).toBe("contradiction");
     expect(conflict.contradictions).toContainEqual({ reason: "asserted-date-mismatch", momentId: id("a"), constraintId: id("ba") });
     expect(conflict.cycles.kind).toBe("cyclic");
+    const inverseFromCycle = resolve(
+      [moment("root"), moment("a", [exact("2020-01-01")]), moment("b")],
+      [one], [edge("root-a", "root", "a", "one"), ...edges.slice(0, 2)],
+    );
+    expect(inverseFromCycle.status).toBe("unresolved");
+    expect(resultFor(inverseFromCycle, "root").derived).toBeUndefined();
   });
 
   it("checks literal bounds and leaves relative bounds unresolved", () => {

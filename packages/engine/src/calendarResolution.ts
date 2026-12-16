@@ -11,6 +11,7 @@ import {
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
   evaluateInverseCalendarDurationConstraint,
+  evaluateInverseCalendarDurationRangeConstraint,
 } from "./calendarDurations.js";
 import { analyzeCalculationDependencies } from "./dependencies.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
@@ -27,6 +28,7 @@ export interface CalendarResolutionIssue {
     | "conflicting-candidates"
     | "asserted-date-mismatch"
     | "literal-bound-violation"
+    | "no-inverse-date"
     | "missing-moment"
     | "missing-duration"
     | "missing-anchor"
@@ -192,32 +194,56 @@ export function resolveCalendarDurations(
   const derived = new Map<EntityId, CalendarResolutionMoment["derived"]>();
   const bounded = new Map<EntityId, CalendarResolutionMoment["bounded"]>();
   const inverseSeeds = new Map<EntityId, {
-    readonly value: DateValue;
+    readonly range: LiteralRange<DateValue>;
     readonly provenance: DerivedProvenance;
   }[]>();
+  const invalidInverseSeeds = new Set<EntityId>();
   for (const edge of edges) {
     const source = states.get(edge.start.id);
     const target = states.get(edge.end.id);
     const duration = durations.get(edge.duration.id);
-    const end = target?.asserted;
     if (
       source === undefined || source.asserted !== undefined ||
       source.incompatible || source.relative ||
       (incoming.get(edge.start.id)?.length ?? 0) > 0 ||
-      blocked.has(edge.start.id) ||
-      end === undefined || target?.incompatible || target?.relative ||
+      blocked.has(edge.start.id) || blocked.has(edge.end.id) ||
+      target?.range?.lower === undefined || target.range.upper === undefined ||
+      target.incompatible || target.relative ||
       invalidAssertions.has(edge.end.id) ||
       duration === undefined || "bounds" in duration
     ) {
       continue;
     }
     try {
-      const evaluation = evaluateInverseCalendarDurationConstraint(
-        edge, duration, end,
-      );
-      if (evaluation.kind === "derived") {
+      let candidate: { range: LiteralRange<DateValue>; provenance: DerivedProvenance } | undefined;
+      let impossible = false;
+      if (target.asserted === undefined) {
+        const evaluation = evaluateInverseCalendarDurationRangeConstraint(edge, duration, target.range);
+        impossible = evaluation.kind === "contradiction";
+        if (evaluation.kind === "derived") {
+          candidate = { range: evaluation.expectedStart, provenance: evaluation.provenance };
+        }
+      } else {
+        const evaluation = evaluateInverseCalendarDurationConstraint(edge, duration, target.asserted);
+        impossible = evaluation.kind === "contradiction";
+        if (evaluation.kind === "derived") {
+          candidate = {
+            range: {
+              lower: { value: evaluation.expectedStart, inclusive: true },
+              upper: { value: evaluation.expectedStart, inclusive: true },
+            },
+            provenance: evaluation.provenance,
+          };
+        }
+      }
+      if (impossible) {
+        invalidInverseSeeds.add(edge.start.id);
+        contradictions.push({
+          reason: "no-inverse-date", momentId: edge.start.id, constraintId: edge.id,
+        });
+      } else if (candidate !== undefined) {
         const seeds = inverseSeeds.get(edge.start.id) ?? [];
-        seeds.push({ value: evaluation.expectedStart, provenance: evaluation.provenance });
+        seeds.push(candidate);
         inverseSeeds.set(edge.start.id, seeds);
       }
     } catch (error) {
@@ -243,17 +269,16 @@ export function resolveCalendarDurations(
     const candidates: Candidate[] = [];
     const candidateRanges: LiteralRange<DateValue>[] = [];
     const provenances: DerivedProvenance[] = [];
+    let hasBoundedIncoming = false;
     for (const seed of inverseSeeds.get(id) ?? []) {
-      candidates.push({ value: seed.value });
-      candidateRanges.push({
-        lower: { value: seed.value, inclusive: true },
-        upper: { value: seed.value, inclusive: true },
-      });
+      const value = singleDateInRange(seed.range);
+      if (value !== undefined) candidates.push({ value });
+      else hasBoundedIncoming = true;
+      candidateRanges.push(seed.range);
       provenances.push(seed.provenance);
     }
-    let hasBoundedIncoming = false;
     let incomplete = false;
-    let invalid = state.incompatible || invalidAssertions.has(id);
+    let invalid = state.incompatible || invalidAssertions.has(id) || invalidInverseSeeds.has(id);
     for (const edge of incoming.get(id) ?? []) {
       const anchorRange = ranges.get(edge.start.id);
       const anchor = values.get(edge.start.id) ??
