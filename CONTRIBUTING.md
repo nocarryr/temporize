@@ -29,7 +29,7 @@ Run the relevant checks before committing. `pnpm build` builds the web app; `pnp
 - **Web app:** React and Vite.
 - **Language:** TypeScript with strict compiler options shared from the repository root.
 - **Linting:** ESLint 9 with type-aware TypeScript rules, plus React, hooks, and accessibility rules. Keep TypeScript on 6.0.x until `typescript-eslint` supports a newer major or minor.
-- **Testing:** Vitest.
-- **Backend:** Convex is the intended backend, but it is intentionally not configured in this initial scaffold. Add its dependencies and connection settings only after the project owner provides the setup steps.
+- **Testing:** Vitest with `convex-test` for backend functions. Convex tests use the `edge-runtime` environment and register Convex Auth components explicitly.
+- **Backend:** Convex owns persisted state and enforces authentication and project ownership in its functions. The current authentication method is Convex Auth username/password; the web app reads the linked development deployment URL from root `.env.local`.
 
 Keep temporal domain and calculation code independent of Convex. Preserve the project outline as the specification; record decisions that resolve its open questions separately rather than editing the outline.

@@ -2,6 +2,31 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["apps/web/src/**/*.test.tsx"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "convex",
+          include: ["convex/**/*.test.ts"],
+          environment: "edge-runtime",
+          server: {
+            deps: {
+              inline: [
+                "@convex-dev/auth",
+                "convex-test",
+              ],
+            },
+          },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "web",
+          include: ["apps/web/src/**/*.test.tsx"],
+          environment: "node",
+        },
+      },
+    ],
   },
 });

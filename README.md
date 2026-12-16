@@ -8,15 +8,19 @@ in [project-outline.md](./project-outline.md).
 
 Requirements: Node.js 22.12 or newer and pnpm 12.
 
+Set `VITE_CONVEX_URL` in the root `.env.local` file to the URL for the linked
+Convex development deployment. The app uses Convex Auth with username and
+password sign-in.
+
 ```sh
 pnpm install
 pnpm dev
 ```
 
-The initial workspace contains a React + Vite web app and reserved packages
-for portable domain logic, temporal calculations, and serialization. Convex
-is the intended backend but is not connected yet; backend setup will begin
-after its connection steps are provided.
+The current vertical slice supports account creation and sign-in, plus creating,
+renaming, listing, and deleting owner-scoped projects. The workspace also
+contains reserved packages for portable domain logic, temporal calculations,
+and serialization.
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for tooling decisions and validation
 commands.

@@ -14,7 +14,11 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@convex-dev/auth": "catalog:",
+    "@edge-runtime/vm": "catalog:",
     "@eslint/js": "catalog:",
+    "convex": "catalog:",
+    "convex-test": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-jsx-a11y": "catalog:",
     "eslint-plugin-react": "catalog:",
@@ -22,6 +26,7 @@
     "globals": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   }
 }

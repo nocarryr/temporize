@@ -2,6 +2,8 @@ packages:
   - apps/*
   - packages/*
 
+allowBuilds:
+  esbuild: true
 catalog:
   "@types/node": ^26.6.12
   "@types/react": ^19.3.4
@@ -19,6 +21,10 @@ catalog:
   typescript-eslint: ^8.76.0
   vite: ^8.4.4
   vitest: ^5.1.2
+  convex: ^1.51.2
+  "@convex-dev/auth": ^2.1.0
+  "@edge-runtime/vm": ^5.0.0
+  convex-test: ^0.0.76
 
 minimumReleaseAgeExclude:
   - vite@8.4.4

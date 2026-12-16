@@ -8,6 +8,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@convex-dev/auth": "catalog:",
+    "convex": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
