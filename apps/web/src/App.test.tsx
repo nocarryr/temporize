@@ -177,6 +177,10 @@ describe("App", () => {
     expect(markup).toContain("Back to timelines");
     expect(markup).toContain("Moment label");
     expect(markup).toContain("Exact date");
+    expect(markup).toContain("Timeline");
+    expect(markup).toContain('aria-label="Moments in chronological order"');
+    expect(markup).toContain('aria-label="Select Earlier, 2024-02-01"');
+    expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain("Moment relationships");
     expect(markup).toContain("Earlier is after Later");
     expect(markup).toContain("The authored temporal assertions are contradictory.");

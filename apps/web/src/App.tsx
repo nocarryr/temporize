@@ -599,6 +599,7 @@ export function MomentManager({
   const [newMomentDate, setNewMomentDate] = useState("");
   const [momentNames, setMomentNames] = useState<Record<string, string>>({});
   const [momentDates, setMomentDates] = useState<Record<string, string>>({});
+  const [selectedEntityId, setSelectedEntityId] = useState("");
   const [subjectEntityId, setSubjectEntityId] = useState("");
   const [referenceEntityId, setReferenceEntityId] = useState("");
   const [relation, setRelation] = useState<MomentRelation>("before");
@@ -642,9 +643,12 @@ export function MomentManager({
     () => new Map(orderedMoments.map((moment) => [moment.entityId, moment])),
     [orderedMoments],
   );
+  const activeEntityId = momentByEntityId.has(selectedEntityId)
+    ? selectedEntityId
+    : (orderedMoments[0]?.entityId ?? "");
   const selectedSubjectEntityId = momentByEntityId.has(subjectEntityId)
     ? subjectEntityId
-    : (orderedMoments[0]?.entityId ?? "");
+    : activeEntityId;
   const selectedReferenceEntityId = momentByEntityId.has(referenceEntityId)
     ? referenceEntityId
     : (orderedMoments[1]?.entityId ??
@@ -782,6 +786,41 @@ export function MomentManager({
           {error}
         </p>
       ) : null}
+      <section
+        className="timeline-visualization"
+        aria-labelledby="visual-timeline-heading"
+      >
+        <div className="section-heading">
+          <h3 id="visual-timeline-heading">Timeline</h3>
+          <p className="muted">
+            Moments are ordered by exact date. Spacing is for readability, not
+            elapsed-time scale.
+          </p>
+        </div>
+        {orderedMoments.length === 0 ? (
+          <p className="empty-state">Add Moments to see the timeline.</p>
+        ) : (
+          <ol
+            className="timeline-rail"
+            aria-label="Moments in chronological order"
+          >
+            {orderedMoments.map((moment) => (
+              <li key={moment.entityId}>
+                <button
+                  className="timeline-marker"
+                  type="button"
+                  aria-label={`Select ${moment.name}, ${moment.date}`}
+                  aria-pressed={moment.entityId === activeEntityId}
+                  onClick={() => setSelectedEntityId(moment.entityId)}
+                >
+                  <time dateTime={moment.date}>{moment.date}</time>
+                  <span>{moment.name}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
       <ol className="project-list moment-list" aria-live="polite">
         {status === "LoadingFirstPage" ? (
           <li className="empty-state">Loading moments...</li>
@@ -794,7 +833,12 @@ export function MomentManager({
             const nameId = `moment-name-${moment._id}`;
             const dateId = `moment-date-${moment._id}`;
             return (
-              <li className="project-item" key={moment._id}>
+              <li
+                className={`project-item ${
+                  moment.entityId === activeEntityId ? "moment-item-selected" : ""
+                }`}
+                key={moment._id}
+              >
                 <form
                   className="moment-row"
                   onSubmit={(event) => {
@@ -824,7 +868,14 @@ export function MomentManager({
                   }}
                 >
                   <div className="moment-summary">
-                    <span className="moment-label">{moment.name}</span>
+                    <button
+                      className="entity-select moment-label"
+                      type="button"
+                      aria-pressed={moment.entityId === activeEntityId}
+                      onClick={() => setSelectedEntityId(moment.entityId)}
+                    >
+                      {moment.name}
+                    </button>
                     <time dateTime={moment.date}>{moment.date}</time>
                   </div>
                   <label className="visually-hidden" htmlFor={nameId}>
@@ -938,7 +989,10 @@ export function MomentManager({
               <span>Subject Moment</span>
               <select
                 value={selectedSubjectEntityId}
-                onChange={(event) => setSubjectEntityId(event.target.value)}
+                onChange={(event) => {
+                  setSubjectEntityId(event.target.value);
+                  setSelectedEntityId(event.target.value);
+                }}
                 required
                 disabled={pending}
               >
@@ -974,7 +1028,10 @@ export function MomentManager({
               <span>Reference Moment</span>
               <select
                 value={selectedReferenceEntityId}
-                onChange={(event) => setReferenceEntityId(event.target.value)}
+                onChange={(event) => {
+                  setReferenceEntityId(event.target.value);
+                  setSelectedEntityId(event.target.value);
+                }}
                 required
                 disabled={pending}
               >
@@ -1008,7 +1065,15 @@ export function MomentManager({
                 constraint.relation;
               const relationId = `constraint-relation-${constraint.constraintId}`;
               return (
-                <li className="project-item" key={constraint.constraintId}>
+                <li
+                  className={`project-item ${
+                    constraint.subjectEntityId === activeEntityId ||
+                    constraint.referenceEntityId === activeEntityId
+                      ? "constraint-item-selected"
+                      : ""
+                  }`}
+                  key={constraint.constraintId}
+                >
                   <form
                     className="constraint-row"
                     onSubmit={(event) => {
@@ -1034,8 +1099,31 @@ export function MomentManager({
                     }}
                   >
                     <p className="constraint-summary">
-                      {subjectName} {momentRelationLabels[constraintRelation]}{" "}
-                      {referenceName}
+                      <button
+                        className="entity-select"
+                        type="button"
+                        aria-pressed={
+                          constraint.subjectEntityId === activeEntityId
+                        }
+                        onClick={() =>
+                          setSelectedEntityId(constraint.subjectEntityId)
+                        }
+                      >
+                        {subjectName}
+                      </button>{" "}
+                      {momentRelationLabels[constraintRelation]}{" "}
+                      <button
+                        className="entity-select"
+                        type="button"
+                        aria-pressed={
+                          constraint.referenceEntityId === activeEntityId
+                        }
+                        onClick={() =>
+                          setSelectedEntityId(constraint.referenceEntityId)
+                        }
+                      >
+                        {referenceName}
+                      </button>
                     </p>
                     <label
                       className="visually-hidden"
