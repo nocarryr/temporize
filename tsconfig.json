@@ -3,5 +3,10 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true
   },
-  "include": ["vitest.config.ts", "convex/**/*.ts", "packages/core/src"]
+  "include": [
+    "vitest.config.ts",
+    "convex/**/*.ts",
+    "packages/core/src",
+    "packages/engine/src"
+  ]
 }

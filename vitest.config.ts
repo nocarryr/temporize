@@ -35,6 +35,14 @@ export default defineConfig({
           environment: "node",
         },
       },
+      {
+        extends: true,
+        test: {
+          name: "engine",
+          include: ["packages/engine/src/**/*.test.ts"],
+          environment: "node",
+        },
+      },
     ],
   },
 });
