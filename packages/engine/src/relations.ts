@@ -4,6 +4,7 @@ import type {
   MomentEntity,
   MomentConstraint,
 } from "@temporize/core";
+import { findStronglyConnectedComponents } from "./graph.js";
 
 export interface MomentConstraintConflict {
   readonly reason: "strict-cycle";
@@ -42,7 +43,10 @@ export function checkMomentConstraints(
   edges.sort(compareEdges);
   const nodes = [...references.keys()].sort(compareIds);
   const adjacency = buildAdjacency(nodes, edges);
-  const componentByNode = findStronglyConnectedComponents(nodes, adjacency);
+  const componentByNode = findStronglyConnectedComponents(
+    nodes,
+    (node) => adjacency.get(node)?.map((edge) => edge.to) ?? [],
+  );
   const strictEdgesByComponent = new Map<number, RelationEdge[]>();
 
   for (const edge of edges) {
@@ -208,70 +212,6 @@ function buildAdjacency(
   }
 
   return adjacency;
-}
-
-function findStronglyConnectedComponents(
-  nodes: readonly EntityId[],
-  adjacency: ReadonlyMap<EntityId, readonly RelationEdge[]>,
-): Map<EntityId, number> {
-  let nextIndex = 0;
-  let nextComponent = 0;
-  const indexByNode = new Map<EntityId, number>();
-  const lowLinkByNode = new Map<EntityId, number>();
-  const stack: EntityId[] = [];
-  const onStack = new Set<EntityId>();
-  const componentByNode = new Map<EntityId, number>();
-
-  const visit = (node: EntityId): void => {
-    const index = nextIndex++;
-    indexByNode.set(node, index);
-    lowLinkByNode.set(node, index);
-    stack.push(node);
-    onStack.add(node);
-
-    for (const edge of adjacency.get(node) ?? []) {
-      const neighborIndex = indexByNode.get(edge.to);
-      if (neighborIndex === undefined) {
-        visit(edge.to);
-        const neighborLowLink = lowLinkByNode.get(edge.to);
-        if (neighborLowLink === undefined) {
-          throw new Error(`Missing low link for moment ${edge.to}.`);
-        }
-        lowLinkByNode.set(
-          node,
-          Math.min(lowLinkByNode.get(node)!, neighborLowLink),
-        );
-      } else if (onStack.has(edge.to)) {
-        lowLinkByNode.set(
-          node,
-          Math.min(lowLinkByNode.get(node)!, neighborIndex),
-        );
-      }
-    }
-
-    if (lowLinkByNode.get(node) === index) {
-      while (true) {
-        const member = stack.pop();
-        if (member === undefined) {
-          throw new Error("A strongly connected component must not be empty.");
-        }
-        onStack.delete(member);
-        componentByNode.set(member, nextComponent);
-        if (member === node) {
-          break;
-        }
-      }
-      nextComponent += 1;
-    }
-  };
-
-  for (const node of nodes) {
-    if (!indexByNode.has(node)) {
-      visit(node);
-    }
-  }
-
-  return componentByNode;
 }
 
 function findPath(

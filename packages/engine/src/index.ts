@@ -25,3 +25,8 @@ export type {
 } from "./exactRelations.js";
 export { analyzeMomentModel } from "./model.js";
 export type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
+export { analyzeCalculationDependencies } from "./dependencies.js";
+export type {
+  CalculationDependencyAnalysis,
+  CalculationDependencyCycle,
+} from "./dependencies.js";
