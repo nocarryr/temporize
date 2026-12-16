@@ -281,6 +281,15 @@ describe("resolveCalendarDurations", () => {
       reason: "literal-bound-violation", momentId: id("b"), constraintId: id("bc"),
     });
     expect(resultFor(impossible, "a").bounded).toBeUndefined();
+    const impossibleRoot = resolve([
+      moment("a", [literalRange("root", "2020-02-01", "2020-02-02")]), moment("b"),
+      moment("c", [end]),
+    ], [one], edges);
+    expect(impossibleRoot.status).toBe("contradiction");
+    expect(impossibleRoot.contradictions).toContainEqual({
+      reason: "literal-bound-violation", momentId: id("a"), constraintId: id("ab"),
+    });
+    expect(resultFor(impossibleRoot, "b").bounded).toBeUndefined();
   });
 
   it("does not backward-seed intermediate Moments outside isolated chains", () => {
