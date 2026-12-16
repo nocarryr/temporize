@@ -28,6 +28,10 @@ Accepted for the portable exact-date calculation slice.
   the resulting dates, never unanchored calendar quantities. A bounded
   relationship can derive a date range or check an asserted end. The resulting
   date-only range is contradictory if it contains no representable day.
+- Duration conversion is explicit and preserves entity identity, provenance,
+  and references. An exact expression converts to matching inclusive bounds;
+  converting bounds to an exact expression uses a chosen saved endpoint and
+  discards its inclusivity and any other bound.
 - Given two exact date-only Moments, a derived Duration records the signed
   calendar-day difference, both endpoints, and derived provenance. This does
   not infer a years-and-months expression or replace authored Durations.

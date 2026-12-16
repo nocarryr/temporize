@@ -187,6 +187,7 @@ export function DurationManager({
   const updateDuration = useMutation(api.durations.update);
   const createBounded = useMutation(api.durations.createBounded);
   const updateBounded = useMutation(api.durations.updateBounded);
+  const convertDuration = useMutation(api.durations.convert);
   const removeDuration = useMutation(api.durations.remove);
   const createConstraint = useMutation(api.durations.createConstraint);
   const updateConstraintMutation = useMutation(api.durations.updateConstraint);
@@ -335,6 +336,9 @@ export function DurationManager({
             const editedComponents =
               durationComponents[duration._id] ?? duration.components ?? [];
             const editedBounds = durationBounds[duration._id] ?? duration.bounds;
+            const hasDraft = durationNames[duration._id] !== undefined ||
+              durationComponents[duration._id] !== undefined ||
+              durationBounds[duration._id] !== undefined;
             return (
               <li className="project-item" key={duration.entityId}>
                 <form
@@ -518,6 +522,42 @@ export function DurationManager({
                     Delete
                   </button>
                 </form>
+                <details>
+                  <summary>Convert {duration.name}</summary>
+                  <p className="muted">
+                    Conversion replaces the saved specification but preserves references.
+                    {duration.bounds !== undefined
+                      ? " The selected bound becomes exact and endpoint inclusivity is discarded." : ""}
+                    {hasDraft ? " Save pending edits before converting." : ""}
+                  </p>
+                  {duration.components !== undefined ? (
+                    <button type="button" className="secondary-button"
+                      disabled={pending || hasDraft}
+                      onClick={() => {
+                        const components = duration.components;
+                        if (components === undefined) throw new Error("Duration expression is missing.");
+                        const bound = { expression: { components }, inclusive: true };
+                        void runAction(() => convertDuration({
+                          projectId: project._id, timelineId: timeline._id, durationId: duration._id,
+                          specification: { kind: "bounded", bounds: { minimum: bound, maximum: bound } },
+                        }));
+                      }}>
+                      Convert to bounded using saved expression
+                    </button>
+                  ) : (["minimum", "maximum"] as const).map((side) => {
+                    const bound = duration.bounds?.[side];
+                    return bound === undefined ? null : (
+                      <button key={side} type="button" className="secondary-button"
+                        disabled={pending || hasDraft}
+                        onClick={() => void runAction(() => convertDuration({
+                          projectId: project._id, timelineId: timeline._id, durationId: duration._id,
+                          specification: { kind: "exact", components: bound.expression.components },
+                        }))}>
+                        Convert to exact using saved {side}
+                      </button>
+                    );
+                  })}
+                </details>
               </li>
             );
           })}

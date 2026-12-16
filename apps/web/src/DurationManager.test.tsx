@@ -500,6 +500,61 @@ describe("DurationManager", () => {
     queryState.manual = false;
   });
 
+  it("converts saved expressions explicitly and blocks conversion with unsaved edits", async () => {
+    const convert = vi.fn().mockResolvedValue(undefined);
+    queryState.mutations = { "durations:convert": convert };
+    queryState.manual = true;
+    const expression = [{ unit: "months", value: 1 }, { unit: "days", value: 2 }];
+    const existing = {
+      _id: "exact", entityId: "exact", name: "Exact", components: expression,
+      provenance: { kind: "authored" },
+    };
+    const bounded = {
+      _id: "bounded", entityId: "bounded", name: "Bounded",
+      bounds: {
+        minimum: { expression: { components: expression }, inclusive: false },
+      },
+      provenance: { kind: "authored" },
+    };
+    const render = () => {
+      queryState.hookIndex = 0;
+      queryState.pages = [
+        { results: [existing, bounded], status: "Exhausted" },
+        { results: [], status: "Exhausted" },
+      ];
+      return DurationManager({ project, timeline, moments, momentStatus: "Exhausted" });
+    };
+    let tree = render();
+    change(control(tree, "Duration name for Exact"), "Draft");
+    tree = render();
+    expect(button(tree, "Convert to bounded using saved expression").props.disabled).toBe(true);
+    click(button(tree, "Convert to exact using saved minimum"));
+    expect(convert).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "bounded",
+      specification: { kind: "exact", components: expression },
+    });
+    await vi.waitFor(() => {
+      tree = render();
+      expect(button(tree, "Convert to exact using saved minimum").props.disabled).toBe(false);
+    });
+    expect(text(tree)).toContain("endpoint inclusivity is discarded");
+    queryState.hooks = [];
+    tree = render();
+    click(button(tree, "Convert to bounded using saved expression"));
+    expect(convert).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, durationId: "exact",
+      specification: { kind: "bounded", bounds: {
+        minimum: { expression: { components: expression }, inclusive: true },
+        maximum: { expression: { components: expression }, inclusive: true },
+      } },
+    });
+    await vi.waitFor(() => {
+      tree = render();
+      expect(button(tree, "Convert to bounded using saved expression").props.disabled).toBe(false);
+    });
+    queryState.manual = false;
+  });
+
   it("validates missing bounds and reports mutation errors while preserving drafts", async () => {
     const createBounded = vi.fn().mockRejectedValue(new Error("Cannot save"));
     queryState.mutations = { "durations:createBounded": createBounded };

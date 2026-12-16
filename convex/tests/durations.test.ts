@@ -17,6 +17,57 @@ afterEach(() => {
 });
 
 describe("calendar durations", () => {
+  it("explicitly converts referenced Durations while preserving identity and provenance", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const alice = await createAuthenticatedClient(t);
+    const bob = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Project" });
+    const timelineId = await alice.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const momentId = await alice.mutation(api.moments.create, {
+      projectId, timelineId, name: "Moment", date: "2024-01-01",
+    });
+    const durationId = await alice.mutation(api.durations.create, {
+      projectId, timelineId, name: "Duration", components: [{ unit: "days", value: 1 }],
+    });
+    const initial = await t.run(async (ctx) => {
+      await ctx.db.patch(durationId, { provenance: { kind: "authored", source: "notes" } });
+      return { duration: await ctx.db.get(durationId), moment: await ctx.db.get(momentId) };
+    });
+    const constraintId = await alice.mutation(api.durations.createConstraint, {
+      projectId, timelineId, startEntityId: initial.moment!.entityId,
+      endEntityId: initial.moment!.entityId, durationEntityId: initial.duration!.entityId,
+    });
+    const bounded = {
+      kind: "bounded" as const,
+      bounds: { minimum: {
+        expression: { components: [{ unit: "months" as const, value: 1 }] }, inclusive: false,
+      } },
+    };
+    const args = { projectId, timelineId, durationId, specification: bounded };
+    await expect(bob.mutation(api.durations.convert, args)).rejects.toThrow("Project not found.");
+    await alice.mutation(api.durations.convert, args);
+    let updated = await t.run(async (ctx) => ctx.db.get(durationId));
+    expect(updated).toMatchObject({
+      entityId: initial.duration!.entityId, provenance: { kind: "authored", source: "notes" },
+      bounds: bounded.bounds,
+    });
+    expect(updated?.components).toBeUndefined();
+    expect((await t.run(async (ctx) => ctx.db.get(constraintId)))?.durationEntityId)
+      .toBe(initial.duration!.entityId);
+    await expect(alice.mutation(api.durations.convert, args)).rejects.toThrow("already bounded");
+    const exact = { kind: "exact" as const, components: [{ unit: "days" as const, value: 2 }] };
+    await expect(alice.mutation(api.durations.convert, {
+      ...args, specification: { kind: "exact", components: [] },
+    })).rejects.toThrow("at least one component");
+    expect(await t.run(async (ctx) => ctx.db.get(durationId))).toEqual(updated);
+    await alice.mutation(api.durations.convert, { ...args, specification: exact });
+    updated = await t.run(async (ctx) => ctx.db.get(durationId));
+    expect(updated).toMatchObject({ entityId: initial.duration!.entityId, components: exact.components });
+    expect(updated?.bounds).toBeUndefined();
+    expect(updated?.provenance).toEqual({ kind: "authored", source: "notes" });
+  });
+
   it("persists and updates bounded durations without allowing accidental conversion", async () => {
     const t = convexTest(schema, modules);
     registerCore(t);

@@ -245,6 +245,40 @@ export const updateBounded = mutation({
   },
 });
 
+export const convert = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    durationId: v.id("durations"),
+    specification: v.union(
+      v.object({ kind: v.literal("exact"), components: v.array(componentValidator) }),
+      v.object({ kind: v.literal("bounded"), bounds: durationBounds }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, timelineId, durationId, specification }) => {
+    const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    if ((duration.components === undefined) === (duration.bounds === undefined)) {
+      throw new Error("Duration must have exactly one expression or bounds.");
+    }
+    if (specification.kind === "exact") {
+      if (duration.components !== undefined) throw new Error("Duration is already exact.");
+      validateComponents(specification.components);
+      await ctx.db.patch(durationId, {
+        components: specification.components, bounds: undefined, updatedAt: Date.now(),
+      });
+    } else {
+      if (duration.bounds !== undefined) throw new Error("Duration is already bounded.");
+      validateBounds(specification.bounds);
+      await ctx.db.patch(durationId, {
+        components: undefined, bounds: specification.bounds, updatedAt: Date.now(),
+      });
+    }
+    return null;
+  },
+});
+
 export const remove = mutation({
   args: {
     projectId: v.id("projects"),
