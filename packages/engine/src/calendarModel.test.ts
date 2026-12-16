@@ -445,6 +445,41 @@ describe("analyzeCalendarMomentModel", () => {
     expect(conflict.exactOrderChecks.kind).toBe("contradiction");
   });
 
+  it.each([
+    ["2020-01-31", "months", 1],
+    ["2020-02-29", "years", 1],
+    ["2021-12-31", "weeks", -2],
+    ["2024-02-29", "days", -30],
+  ] as const)("matches forward calendar arithmetic from the ordered root %s", (value, unit, count) => {
+    const anchor = Temporal.PlainDate.from(value);
+    const root: MomentEntity<Temporal.PlainDate> = {
+      ...reference("root"), name: "Root", specifications: [],
+    };
+    const bound = (name: string, date: Temporal.PlainDate): MomentEntity<Temporal.PlainDate> => ({
+      ...reference(name), name,
+      specifications: [{ kind: "exact", id: id(`${name}-date`), value: date, provenance: authored }],
+    });
+    const before = bound("before", anchor.subtract({ days: 1 }));
+    const after = bound("after", anchor.add({ days: 1 }));
+    const expression: DefinedCalendarDuration = {
+      ...duration, expression: { components: [{ unit, value: count }] },
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([before, root, after, end].map((moment) => [moment.id, moment])),
+      new Map([[expression.id, expression]]),
+      [{ ...calendarConstraint, start: reference("root") }],
+      [{
+        ...order("after"), id: id("root-after"), subject: reference("root"), reference: reference("before"),
+      }, {
+        ...order("before"), id: id("root-before"), subject: reference("root"), reference: reference("after"),
+      }],
+    );
+    expect(result.status).toBe("consistent");
+    expect(result.calendar.moments.find((entry) => entry.moment.id === end.id)
+      ?.derived?.value.toString()).toBe(anchor.add({ [unit]: count }).toString());
+    expect(root.specifications).toEqual([]);
+  });
+
   it("does not use projected anchors with inconsistent or missing order inputs or calendar cycles", () => {
     const root: MomentEntity<Temporal.PlainDate> = { ...reference("root"), name: "Root", specifications: [] };
     const lower = { ...start, id: id("lower") };
