@@ -14,7 +14,8 @@ Accepted for the initial connected constraint workspace.
   or its cycle warnings as complete.
 - Warn about cycles in loaded Duration start-to-end and authored
   Moment-reference bound dependencies. These cycles are structural, not
-  necessarily contradictions; order-only relationships are excluded.
+  necessarily contradictions; order-only relationships are excluded. List the
+  participating loaded relationships and link to their editors.
 - Provide edit links from loaded relationships to their existing forms, including
   Moment-reference bounds. Navigation opens collapsed bound editors and moves
   focus to the form. If a target is no longer available, report that explicitly.

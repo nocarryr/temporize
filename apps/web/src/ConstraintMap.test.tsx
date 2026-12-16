@@ -12,7 +12,7 @@ const order = (subject: string, reference: string) => ({
   _id: "order", subjectEntityId: subject, referenceEntityId: reference, relation: "after",
 }) as Doc<"momentConstraints">;
 const edge = (id: string, start: string, end: string, duration = "d") => ({
-  _id: id, startEntityId: start, endEntityId: end, durationEntityId: duration,
+  _id: id, constraintId: id, startEntityId: start, endEntityId: end, durationEntityId: duration,
 }) as Doc<"durationConstraints">;
 const duration = {
   _id: "d", entityId: "d", name: "Delay", components: [{ unit: "days", value: 1 }],
@@ -82,11 +82,15 @@ describe("ConstraintMap", () => {
   });
 
   it("warns about loaded Duration dependency cycles without calling them contradictions", () => {
-    const input = { ...props(), durationConstraints: [edge("ab", "a", "b"), edge("ba", "b", "a")] };
+    const input = { ...props(), moments: [moment("a"), moment("b"), moment("c")],
+      durationConstraints: [edge("ab", "a", "b"), edge("ba", "b", "a"), edge("ac", "a", "c")] };
     const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
     expect(markup).toContain("Dependency cycle warning");
     expect(markup).toContain("not necessarily contradictions");
     expect(markup).toContain("Order relationships are not included");
+    expect(markup).toContain("Duration relationship ab");
+    expect(markup).toContain('aria-label="Edit cyclic Duration relationship ba"');
+    expect(markup).not.toContain('aria-label="Edit cyclic Duration relationship ac"');
     expect(renderToStaticMarkup(<ConstraintMap {...props()}
       moments={[moment("a"), moment("b")]} />)).not.toContain("Dependency cycle warning");
     expect(renderToStaticMarkup(<ConstraintMap {...props()}
@@ -103,6 +107,8 @@ describe("ConstraintMap", () => {
     const boundCycle = renderToStaticMarkup(<ConstraintMap {...common} />);
     expect(boundCycle).toContain("Dependency cycle warning");
     expect(boundCycle).toContain("structural dependencies, not necessarily");
+    expect(boundCycle).toContain('aria-label="Edit cyclic minimum bound for Moment A, assertion bound"');
+    expect(boundCycle).toContain('aria-label="Edit cyclic minimum bound for Moment B, assertion bound"');
     const mixed = renderToStaticMarkup(<ConstraintMap {...common}
       moments={[moment("a", bounded("b")), moment("b")]}
       durationConstraints={[edge("ab", "a", "b")]} />);

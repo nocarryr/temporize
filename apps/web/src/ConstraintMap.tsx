@@ -102,14 +102,40 @@ export function ConstraintMap({
       {cycles.kind === "cyclic" ? (
         <div className="map-warning">
           <p>Dependency cycle warning: these are structural dependencies, not necessarily
-            contradictions.</p>
-          <ul>{cycles.cycles.map((cycle) => (
-            <li key={cycle.entities.map((entity) => entity.id).join("|")}>
-              {cycle.entities.map((entity, index) => (
-                <span key={entity.id}>{index > 0 ? ", " : ""}{momentRef(entity.id)}</span>
-              ))}
-            </li>
-          ))}</ul>
+            contradictions. Review the relationships below; cyclic dependencies may block
+            calculation until resolved.</p>
+          <ul>{cycles.cycles.map((cycle) => {
+            const ids = new Set<string>(cycle.entities.map((entity) => entity.id));
+            const durationEdges = durationConstraints.filter((edge) =>
+              ids.has(edge.startEntityId) && ids.has(edge.endEntityId),
+            );
+            const boundEdges = bounds.filter(({ moment, endpoint }) =>
+              ids.has(moment.entityId) && ids.has(endpoint.reference.id),
+            );
+            return (
+              <li key={JSON.stringify(cycle.entities.map((entity) => entity.id))}>
+                {cycle.entities.map((entity, index) => (
+                  <span key={entity.id}>{index > 0 ? ", " : ""}{momentRef(entity.id)}</span>
+                ))}
+                <ul aria-label="Relationships involved in this cycle">
+                  {durationEdges.map((edge) => (
+                    <li key={`duration-${edge._id}`}>
+                      Duration relationship {edge.constraintId}
+                      <EditRelationshipLink target={relationshipTarget("duration", edge._id)}
+                        label={`Edit cyclic Duration relationship ${edge.constraintId}`} />
+                    </li>
+                  ))}
+                  {boundEdges.map(({ moment, specification, side }) => (
+                    <li key={`bound-${moment._id}-${specification.id}-${side}`}>
+                      {moment.name}: {side} bound {specification.id}
+                      <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
+                        label={`Edit cyclic ${side} bound for Moment ${moment.name}, assertion ${specification.id}`} />
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}</ul>
         </div>
       ) : null}
       <p className="muted">Cycle warnings cover loaded Duration start → end and authored
