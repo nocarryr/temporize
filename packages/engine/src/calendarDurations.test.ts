@@ -1,7 +1,15 @@
 import { Temporal } from "@js-temporal/polyfill";
-import type { CalendarDurationExpression } from "@temporize/core";
+import {
+  parseEntityId,
+  type CalendarDurationConstraint,
+  type CalendarDurationExpression,
+  type DefinedCalendarDuration,
+} from "@temporize/core";
 import { describe, expect, it } from "vitest";
-import { evaluateCalendarDurationExpressions } from "./index.js";
+import {
+  evaluateCalendarDurationConstraint,
+  evaluateCalendarDurationExpressions,
+} from "./index.js";
 
 describe("evaluateCalendarDurationExpressions", () => {
   it("retains expressions as unresolved when no anchor is available", () => {
@@ -13,6 +21,87 @@ describe("evaluateCalendarDurationExpressions", () => {
       kind: "unresolved",
       reason: "missing-anchor",
       expressions,
+    });
+  });
+
+  describe("evaluateCalendarDurationConstraint", () => {
+    const duration: DefinedCalendarDuration = {
+      id: parseEntityId("duration-1"),
+      kind: "duration",
+      name: "One month and one day",
+      expression: {
+        components: [
+          { unit: "months", value: 1 },
+          { unit: "days", value: 1 },
+        ],
+      },
+      provenance: { kind: "authored" },
+    };
+    const constraint: CalendarDurationConstraint = {
+      id: parseEntityId("constraint-1"),
+      start: { kind: "moment", id: parseEntityId("start") },
+      end: { kind: "moment", id: parseEntityId("end") },
+      duration: { kind: "duration", id: duration.id },
+      provenance: { kind: "authored" },
+    };
+
+    it("remains unresolved without a real start date", () => {
+      expect(
+        evaluateCalendarDurationConstraint(
+          constraint,
+          duration,
+          undefined,
+          Temporal.PlainDate.from("2020-03-01"),
+        ),
+      ).toEqual({ kind: "unresolved", reason: "missing-anchor" });
+    });
+
+    it("derives an end with ordered calendar arithmetic and provenance", () => {
+      const result = evaluateCalendarDurationConstraint(
+        constraint,
+        duration,
+        Temporal.PlainDate.from("2020-01-30"),
+      );
+      expect(result.kind).toBe("derived");
+      if (result.kind === "unresolved") {
+        throw new Error("The anchored constraint should derive an end.");
+      }
+      expect(result.expectedEnd.toString()).toBe("2020-03-01");
+      expect(result.evaluation.steps).toHaveLength(2);
+      expect(result.provenance.inputs).toEqual([
+        constraint.start,
+        constraint.duration,
+        { kind: "constraint", id: constraint.id },
+      ]);
+    });
+
+    it("distinguishes a matching end date from a contradiction", () => {
+      const anchor = Temporal.PlainDate.from("2020-01-30");
+      expect(
+        evaluateCalendarDurationConstraint(
+          constraint,
+          duration,
+          anchor,
+          Temporal.PlainDate.from("2020-03-01"),
+        ).kind,
+      ).toBe("consistent");
+      expect(
+        evaluateCalendarDurationConstraint(
+          constraint,
+          duration,
+          anchor,
+          Temporal.PlainDate.from("2020-02-29"),
+        ).kind,
+      ).toBe("contradiction");
+    });
+
+    it("rejects a duration that does not match the typed reference", () => {
+      expect(() =>
+        evaluateCalendarDurationConstraint(constraint, {
+          ...duration,
+          id: parseEntityId("other-duration"),
+        }),
+      ).toThrow("Duration does not match the constraint reference.");
     });
   });
 

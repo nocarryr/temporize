@@ -1,4 +1,9 @@
-import type { CalendarDurationExpression } from "@temporize/core";
+import type {
+  CalendarDurationConstraint,
+  CalendarDurationExpression,
+  DefinedCalendarDuration,
+  DerivedProvenance,
+} from "@temporize/core";
 import type { Temporal } from "@js-temporal/polyfill";
 
 export interface CalendarDurationEvaluationStep {
@@ -24,6 +29,60 @@ export type CalendarDurationEvaluation =
       readonly end: Temporal.PlainDate;
       readonly elapsedDays: number;
     };
+
+export type CalendarDurationConstraintEvaluation =
+  | {
+      readonly kind: "unresolved";
+      readonly reason: "missing-anchor";
+    }
+  | {
+      readonly kind: "derived" | "consistent" | "contradiction";
+      readonly expectedEnd: Temporal.PlainDate;
+      readonly evaluation: Extract<
+        CalendarDurationEvaluation,
+        { kind: "resolved" }
+      >;
+      readonly provenance: DerivedProvenance;
+    };
+
+export function evaluateCalendarDurationConstraint(
+  constraint: CalendarDurationConstraint,
+  duration: DefinedCalendarDuration,
+  anchor?: Temporal.PlainDate,
+  assertedEnd?: Temporal.PlainDate,
+): CalendarDurationConstraintEvaluation {
+  if (constraint.duration.id !== duration.id) {
+    throw new Error("Duration does not match the constraint reference.");
+  }
+
+  const evaluation = evaluateCalendarDurationExpressions(
+    [duration.expression],
+    anchor,
+  );
+  if (evaluation.kind === "unresolved") {
+    return { kind: "unresolved", reason: evaluation.reason };
+  }
+
+  return {
+    kind:
+      assertedEnd === undefined
+        ? "derived"
+        : evaluation.end.equals(assertedEnd)
+          ? "consistent"
+          : "contradiction",
+    expectedEnd: evaluation.end,
+    evaluation,
+    provenance: {
+      kind: "derived",
+      inputs: [
+        constraint.start,
+        constraint.duration,
+        { id: constraint.id, kind: "constraint" },
+      ],
+      method: "calendar-duration-constraint",
+    },
+  };
+}
 
 export function evaluateCalendarDurationExpressions(
   expressions: readonly CalendarDurationExpression[],

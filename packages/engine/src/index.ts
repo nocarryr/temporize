@@ -1,5 +1,9 @@
-export { evaluateCalendarDurationExpressions } from "./calendarDurations.js";
+export {
+  evaluateCalendarDurationConstraint,
+  evaluateCalendarDurationExpressions,
+} from "./calendarDurations.js";
 export type {
+  CalendarDurationConstraintEvaluation,
   CalendarDurationEvaluation,
   CalendarDurationEvaluationStep,
 } from "./calendarDurations.js";

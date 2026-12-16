@@ -1,3 +1,6 @@
+import type { EntityId, EntityReference, NamedEntity } from "./identity.js";
+import type { AuthoredProvenance } from "./specifications.js";
+
 export type CalendarDurationUnit = "years" | "months" | "weeks" | "days";
 
 export interface CalendarDurationComponent {
@@ -7,4 +10,17 @@ export interface CalendarDurationComponent {
 
 export interface CalendarDurationExpression {
   readonly components: readonly CalendarDurationComponent[];
+}
+
+export interface DefinedCalendarDuration extends NamedEntity<"duration"> {
+  readonly expression: CalendarDurationExpression;
+  readonly provenance: AuthoredProvenance;
+}
+
+export interface CalendarDurationConstraint {
+  readonly id: EntityId;
+  readonly start: EntityReference<"moment">;
+  readonly end: EntityReference<"moment">;
+  readonly duration: EntityReference<"duration">;
+  readonly provenance: AuthoredProvenance;
 }
