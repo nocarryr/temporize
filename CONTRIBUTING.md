@@ -22,12 +22,19 @@ pnpm build
 ```
 
 Run the relevant checks before committing. `pnpm build` builds the web app;
-`pnpm test` runs the Vitest suite. GitHub Actions runs these checks and the
-Convex CLI's dedicated typecheck with a frozen lockfile on pushes and pull requests.
+`pnpm test` runs the Vitest suite, and `pnpm typecheck` includes the Convex
+configuration. GitHub Actions runs these checks with a frozen lockfile.
+Turborepo caches successful checks and web build outputs locally in `.turbo/`.
+The first run executes normally; subsequent runs reuse results when their
+inputs are unchanged. Run `pnpm exec turbo run <task> --force` to bypass the
+cache. No remote cache is configured.
 
 ## Tooling decisions
 
 - **Workspace:** pnpm workspaces with a shared dependency catalog.
+- **Task orchestration:** Turborepo caches local checks and web build output.
+  Root environment files, Convex files, shared configuration, and Vite
+  environment variables are included in cache invalidation.
 - **Web app:** React and Vite.
 - **Language:** TypeScript with strict compiler options shared from the repository root.
 - **Convex TypeScript:** `convex/tsconfig.json` extends the shared settings and

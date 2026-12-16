@@ -8,10 +8,13 @@
   },
   "scripts": {
     "dev": "pnpm --filter @temporize/web dev",
-    "build": "pnpm --filter @temporize/web build",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm --filter @temporize/web typecheck && pnpm --filter @temporize/core typecheck && pnpm --filter @temporize/engine typecheck && pnpm --filter @temporize/serialization typecheck",
-    "test": "vitest run"
+    "build": "turbo run build",
+    "lint": "turbo run lint:repo",
+    "lint:repo": "eslint .",
+    "typecheck": "turbo run typecheck typecheck:repo",
+    "typecheck:repo": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p convex/tsconfig.json",
+    "test": "turbo run test:repo",
+    "test:repo": "vitest run"
   },
   "devDependencies": {
     "@convex-dev/auth": "catalog:",
@@ -27,6 +30,7 @@
     "eslint-plugin-react": "catalog:",
     "eslint-plugin-react-hooks": "catalog:",
     "globals": "catalog:",
+    "turbo": "^2.11.16",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
     "vite": "catalog:",
