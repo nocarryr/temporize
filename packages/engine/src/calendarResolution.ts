@@ -79,6 +79,14 @@ interface Candidate {
   readonly value: DateValue;
 }
 
+/** A date projected without calendar-derived inputs, not an authored specification.
+ * The caller must establish order consistency and absence of missing references.
+ */
+export interface CalendarOrderAnchor {
+  readonly value: DateValue;
+  readonly provenance: DerivedProvenance;
+}
+
 const compareIds = (left: EntityId, right: EntityId): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
@@ -89,6 +97,15 @@ export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
   durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
   constraints: readonly CalendarDurationConstraint[],
+): CalendarResolution {
+  return resolveCalendarDurationsWithOrderAnchors(moments, durations, constraints, new Map());
+}
+
+export function resolveCalendarDurationsWithOrderAnchors(
+  moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
+  constraints: readonly CalendarDurationConstraint[],
+  orderAnchors: ReadonlyMap<EntityId, CalendarOrderAnchor>,
 ): CalendarResolution {
   for (const [id, moment] of moments) {
     if (id !== moment.id) throw new Error(`Moment map key does not match entity ID ${moment.id}.`);
@@ -148,6 +165,14 @@ export function resolveCalendarDurations(
   const cycles = analyzeCalculationDependencies(edges
     .filter((edge) => moments.has(edge.start.id) && moments.has(edge.end.id))
     .map((edge) => ({ result: edge.end, input: edge.start })));
+  for (const id of orderAnchors.keys()) {
+    const state = states.get(id);
+    if (state === undefined || cycles.kind === "cyclic" ||
+        (incoming.get(id)?.length ?? 0) !== 0 ||
+        state.asserted !== undefined || state.relative || state.incompatible) {
+      throw new Error(`Invalid order-derived calendar anchor for Moment ${id}.`);
+    }
+  }
   const blocked = new Set<EntityId>();
   const queue: EntityId[] = [];
   if (cycles.kind === "cyclic") {
@@ -202,6 +227,7 @@ export function resolveCalendarDurations(
   const rangeAnchors = new Set<EntityId>();
   const derived = new Map<EntityId, CalendarResolutionMoment["derived"]>();
   const bounded = new Map<EntityId, CalendarResolutionMoment["bounded"]>();
+  const orderProvenance = new Map<EntityId, readonly DerivedProvenance[]>();
   const inverseSeeds = new Map<EntityId, {
     readonly range: LiteralRange<DateValue>;
     readonly provenance: DerivedProvenance;
@@ -370,7 +396,18 @@ export function resolveCalendarDurations(
     const candidates: Candidate[] = [];
     const candidateRanges: LiteralRange<DateValue>[] = [];
     const provenances: DerivedProvenance[] = [];
+    const inheritedOrderProvenance = new Set<DerivedProvenance>();
     let hasBoundedIncoming = false;
+    const orderAnchor = orderAnchors.get(id);
+    if (orderAnchor !== undefined) {
+      candidates.push({ value: orderAnchor.value });
+      candidateRanges.push({
+        lower: { value: orderAnchor.value, inclusive: true },
+        upper: { value: orderAnchor.value, inclusive: true },
+      });
+      provenances.push(orderAnchor.provenance);
+      inheritedOrderProvenance.add(orderAnchor.provenance);
+    }
     for (const seed of inverseSeeds.get(id) ?? []) {
       const value = singleDateInRange(seed.range);
       if (value !== undefined) candidates.push({ value });
@@ -398,6 +435,9 @@ export function resolveCalendarDurations(
         continue;
       }
       try {
+        for (const provenance of orderProvenance.get(edge.start.id) ?? []) {
+          inheritedOrderProvenance.add(provenance);
+        }
         if (anchor === undefined) {
           rangeAnchors.add(edge.start.id);
           const lower = anchorRange!.lower!;
@@ -540,6 +580,12 @@ export function resolveCalendarDurations(
       }
     }
     if (!invalid && !incomplete && !state.relative) {
+      for (const provenance of inheritedOrderProvenance) {
+        if (!provenances.includes(provenance)) provenances.push(provenance);
+      }
+      if (inheritedOrderProvenance.size > 0) {
+        orderProvenance.set(id, [...new Set(provenances)]);
+      }
       const availableRange = feasibleRange ?? (candidateRanges.length === 0 ? state.range : undefined);
       if (availableRange !== undefined) ranges.set(id, availableRange);
       const value = state.asserted ?? (feasibleRange === undefined

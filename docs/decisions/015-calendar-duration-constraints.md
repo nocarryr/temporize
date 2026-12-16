@@ -84,6 +84,17 @@ Accepted for the portable exact-date calculation slice.
   without rewriting authored assertions. Other missing or blocked inputs
   remain unresolved. Derived values remain conditional while the combined
   analysis is unresolved or contradictory.
+- An independent order-only projection can anchor a calendar root when its
+  feasible date range contains exactly one representable date. The projection
+  uses authored Moment specifications and supplied order/reference constraints
+  only, never calendar-derived ranges. It must have no order contradiction or
+  missing references; the calendar network must have no cycle or previously
+  known contradiction. Roots with incoming calendar edges, relative bounds,
+  conflicting literal assertions, or an authored singleton are excluded.
+  Order-derived provenance records assertion and ordering constraint IDs, and
+  forward calendar results retain that provenance and the relationship chain.
+  Original Moments and their authored assertions are never rewritten. Missing
+  and unsupported calendar dependencies remain unresolved.
 
 ## Consequences
 
@@ -97,8 +108,9 @@ authored Duration or a validation of the complete model. Finite, literal
 authored date ranges can also show an elapsed-day envelope computed by
 interpreting the two inputs independently; it explicitly ignores relationships
 and is not presented as the complete model's feasible range. Portable combined
-analysis projects derived calendar ranges through ordering constraints, but
-does not yet feed projected ranges back into calendar resolution, derive
+analysis projects derived calendar ranges through ordering constraints and
+uses independently order-projected singletons as conservative root anchors,
+but does not feed calendar-dependent projections back into resolution, derive
 intermediate Moments backward outside the isolated-chain slice, or fully
 resolve relative Moment bounds. Bounded and
 unresolved Moment assertions are persisted and editable, subject to the

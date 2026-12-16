@@ -9,7 +9,10 @@ import {
   type UnresolvedCalendarDuration,
 } from "@temporize/core";
 import { describe, expect, it } from "vitest";
-import { resolveCalendarDurations } from "./calendarResolution.js";
+import {
+  resolveCalendarDurations,
+  resolveCalendarDurationsWithOrderAnchors,
+} from "./calendarResolution.js";
 
 const id = parseEntityId;
 const date = (value: string) => Temporal.PlainDate.from(value);
@@ -156,6 +159,37 @@ describe("resolveCalendarDurations", () => {
       ab.start, ab.duration, { kind: "constraint", id: ab.id },
     ]);
     expect(resolve([b, c, a], [month, day], [ab, bc])).toEqual(result);
+  });
+
+  it("intersects typed order anchors with authored and inverse constraints", () => {
+    const root = moment("a");
+    const target = moment("b");
+    const one = duration("one", 1);
+    const ab = edge("ab", "a", "b", "one");
+    const anchor = {
+      value: date("2020-01-01"),
+      provenance: {
+        kind: "derived" as const, method: "independent-order-projection",
+        inputs: [{ kind: "constraint", id: id("order") }],
+      },
+    };
+    const seeds = new Map([[root.id, anchor]]);
+    const result = resolveCalendarDurationsWithOrderAnchors(byId([root, target]), byId([one]), [ab], seeds);
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "a").moment).toBe(root);
+    expect(resultFor(result, "a").derived?.provenance).toEqual([anchor.provenance]);
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2020-01-02");
+    const incompatibleEnd = moment("b", [exact("2020-01-05")]);
+    const conflict = resolveCalendarDurationsWithOrderAnchors(byId([root, incompatibleEnd]), byId([one]), [ab], seeds);
+    expect(conflict.status).toBe("contradiction");
+    expect(resultFor(conflict, "a").derived).toBeUndefined();
+    expect(() => resolveCalendarDurationsWithOrderAnchors(
+      byId([root, target, moment("c")]), byId([one]),
+      [edge("ca", "c", "a", "one"), ab], seeds,
+    )).toThrow("Invalid order-derived calendar anchor");
+    expect(() => resolveCalendarDurationsWithOrderAnchors(
+      byId([target]), byId([one]), [], seeds,
+    )).toThrow("Invalid order-derived calendar anchor");
   });
 
   it("does not propagate conflicting incoming candidates or asserted mismatches", () => {

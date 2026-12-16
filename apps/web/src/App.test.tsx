@@ -480,6 +480,44 @@ describe("App", () => {
     expect(markup).toContain("Spacing is for readability, not elapsed-time scale.");
   });
 
+  it("shows calendar dates derived from an independently order-projected root", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const base = { _creationTime: 1, ownerId: "user-1", projectId: project._id,
+      timelineId: timeline._id, createdAt: 1, updatedAt: 1 };
+    const provenance = { kind: "authored" };
+    queryState.pages = [
+      { status: "Exhausted", results: [
+        { ...base, _id: "before", entityId: "before", name: "Before",
+          assertionId: "before-date", date: "2020-01-30" },
+        { ...base, _id: "after", entityId: "after", name: "After",
+          assertionId: "after-date", date: "2020-02-01" },
+        { ...base, _id: "root", entityId: "root", name: "Root", specifications: [] },
+        { ...base, _id: "end", entityId: "end", name: "End", specifications: [] },
+      ] },
+      { status: "Exhausted", results: [
+        { ...base, _id: "lower", constraintId: "lower", subjectEntityId: "root",
+          referenceEntityId: "before", relation: "after", provenance },
+        { ...base, _id: "upper", constraintId: "upper", subjectEntityId: "root",
+          referenceEntityId: "after", relation: "before", provenance },
+      ] },
+      { status: "Exhausted", results: [
+        { ...base, _id: "month", entityId: "month", name: "Month", provenance,
+          components: [{ unit: "months", value: 1 }] },
+      ] },
+      { status: "Exhausted", results: [
+        { ...base, _id: "edge", constraintId: "edge", startEntityId: "root",
+          endEntityId: "end", durationEntityId: "month", provenance },
+      ] },
+    ];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain("Calculated date: 2020-01-31");
+    expect(markup).toContain("Calculated date: 2020-02-29");
+    expect(markup).toContain("Calculated timeline uses all loaded assertions.");
+  });
+
   it("integrates the constraint map with the workspace selection and editing forms", () => {
     const project = projectFixture();
     const timeline = timelineFixture(project);

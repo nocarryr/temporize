@@ -11,9 +11,10 @@ import type {
 import {
   rangeHasDate,
   resolveCalendarDurations,
+  resolveCalendarDurationsWithOrderAnchors,
   singleDateInRange,
 } from "./calendarResolution.js";
-import type { CalendarResolution } from "./calendarResolution.js";
+import type { CalendarOrderAnchor, CalendarResolution } from "./calendarResolution.js";
 import { checkMomentConstraintValueMap } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
 import type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
@@ -47,11 +48,46 @@ export function analyzeCalendarMomentModel(
 ): CalendarMomentModelAnalysis {
   const compare = (left: Temporal.PlainDate, right: Temporal.PlainDate) =>
     Temporal.PlainDate.compare(left, right);
-  const calendar = resolveCalendarDurations(moments, durations, calendarConstraints);
   const allOrderConstraints = [
     ...momentConstraints,
     ...[...moments.values()].flatMap(extractMomentReferenceConstraints),
   ];
+  const orderConsistency = checkMomentConstraints(allOrderConstraints);
+  const independentOrder = propagateMomentRanges(
+    moments, allOrderConstraints, compare, undefined, rangeHasDate,
+  );
+  const baseline = resolveCalendarDurations(moments, durations, calendarConstraints);
+  const anchors = new Map<EntityId, CalendarOrderAnchor>();
+  if (orderConsistency.kind === "consistent" && independentOrder.kind === "consistent" &&
+      baseline.status !== "contradiction" && baseline.cycles.kind !== "cyclic") {
+    for (const result of independentOrder.momentRanges) {
+      if (result.kind !== "feasible" ||
+          calendarConstraints.some((edge) => edge.end.id === result.moment.id) ||
+          !calendarConstraints.some((edge) => edge.start.id === result.moment.id)) continue;
+      const moment = moments.get(result.moment.id)!;
+      const analysis = analyzeMomentSpecifications(moment.specifications, compare);
+      if (analysis.kind === "contradiction" ||
+          (analysis.kind === "unresolved" && analysis.reason === "relative-reference")) continue;
+      const authoredRange = analysis.kind === "feasible" ? analysis.range : analysis.knownRange;
+      if (authoredRange !== undefined && singleDateInRange(authoredRange) !== undefined) continue;
+      const value = singleDateInRange(result.range);
+      if (value === undefined) continue;
+      anchors.set(moment.id, {
+        value,
+        provenance: {
+          kind: "derived",
+          method: "independent-order-projection",
+          inputs: [
+            ...result.assertionIds.map((id) => ({ kind: "assertion", id })),
+            ...result.constraintIds.map((id) => ({ kind: "constraint", id })),
+          ],
+        },
+      });
+    }
+  }
+  const calendar = anchors.size === 0
+    ? baseline
+    : resolveCalendarDurationsWithOrderAnchors(moments, durations, calendarConstraints, anchors);
   const values = new Map<EntityId, Temporal.PlainDate>();
   const derivedRanges = new Map<EntityId, DerivedMomentRangeSeed<Temporal.PlainDate>>();
   for (const { moment, derived, bounded } of calendar.moments) {
@@ -99,7 +135,6 @@ export function analyzeCalendarMomentModel(
   const exactOrderChecks = checkMomentConstraintValueMap(
     values, allOrderConstraints, compare,
   );
-  const orderConsistency = checkMomentConstraints(allOrderConstraints);
   const checkedIds = new Set(exactOrderChecks.checkedConstraintIds);
   const unresolvedIds = new Set(
     exactOrderChecks.kind === "consistent"

@@ -163,10 +163,9 @@ describe("analyzeCalendarMomentModel", () => {
       durations, [{ ...calendarConstraint, start: reference("middle") }], constraints,
     );
     expect(withCalendarDependency.exactOrderChecks.kind).toBe("consistent");
-    expect(withCalendarDependency.status).toBe("unresolved");
-    expect(withCalendarDependency.calendar.unresolved).toContainEqual({
-      reason: "missing-anchor", momentId: middle.id,
-    });
+    expect(withCalendarDependency.status).toBe("consistent");
+    expect(withCalendarDependency.calendar.moments.find((item) => item.moment.id === end.id)
+      ?.derived?.value.toString()).toBe("2020-03-01");
   });
 
   it("does not claim consistency when a date cannot be derived", () => {
@@ -377,5 +376,194 @@ describe("analyzeCalendarMomentModel", () => {
     const conflictAtEnd = propagation.conflicts.find((item) => item.moment.id === end.id);
     expect(conflictAtEnd?.derivedFrom).toEqual([reference("end")]);
     expect(conflictAtEnd?.constraintIds).toEqual([id("calendar"), id("order")]);
+  });
+
+  it("uses an independent strict order window to anchor a forward month and day chain", () => {
+    const root: MomentEntity<Temporal.PlainDate> = {
+      ...reference("root"), name: "Root", specifications: [{
+        kind: "unresolved", id: id("root-unknown"), provenance: authored,
+      }],
+    };
+    const before: MomentEntity<Temporal.PlainDate> = {
+      ...reference("before"), name: "Before", specifications: [{
+        kind: "exact", id: id("before-date"),
+        value: Temporal.PlainDate.from("2020-01-30"), provenance: authored,
+      }],
+    };
+    const after: MomentEntity<Temporal.PlainDate> = {
+      ...reference("after"), name: "After", specifications: [{
+        kind: "exact", id: id("after-date"),
+        value: Temporal.PlainDate.from("2020-02-01"), provenance: authored,
+      }],
+    };
+    const middle = { ...end, ...reference("middle") };
+    const last = { ...end, ...reference("last") };
+    const day: DefinedCalendarDuration = {
+      ...duration, id: id("day"), expression: { components: [{ unit: "days", value: 1 }] },
+    };
+    const first = { ...calendarConstraint, id: id("first"), start: reference("root"), end: reference("middle") };
+    const second = {
+      ...calendarConstraint, id: id("second"), start: reference("middle"), end: reference("last"),
+      duration: { kind: "duration" as const, id: day.id },
+    };
+    const orders: MomentConstraint[] = [{
+      ...order("after"), id: id("root-after"), subject: reference("root"), reference: reference("before"),
+    }, {
+      ...order("before"), id: id("root-before"), subject: reference("root"), reference: reference("after"),
+    }];
+    const modelMoments = new Map([before, root, after, middle, last].map((item) => [item.id, item]));
+    const modelDurations = new Map([[duration.id, duration], [day.id, day]]);
+    const result = analyzeCalendarMomentModel(modelMoments, modelDurations, [first, second], orders);
+    const entry = (name: string) => result.calendar.moments.find((item) => item.moment.id === id(name))!;
+    expect(result.status).toBe("consistent");
+    expect(entry("root").moment).toBe(root);
+    expect(root.specifications).toEqual([{ kind: "unresolved", id: id("root-unknown"), provenance: authored }]);
+    expect(entry("root").derived?.value.toString()).toBe("2020-01-31");
+    const projection = {
+      kind: "derived",
+      method: "independent-order-projection",
+      inputs: [
+        { kind: "assertion", id: id("after-date") },
+        { kind: "assertion", id: id("before-date") },
+        { kind: "constraint", id: id("root-after") },
+        { kind: "constraint", id: id("root-before") },
+      ],
+    };
+    expect(entry("root").derived?.provenance).toEqual([projection]);
+    expect(entry("middle").derived?.value.toString()).toBe("2020-02-29");
+    expect(entry("last").derived?.value.toString()).toBe("2020-03-01");
+    expect(entry("last").derived?.provenance).toEqual(expect.arrayContaining([
+      projection,
+      expect.objectContaining({ inputs: [first.start, first.duration, { kind: "constraint", id: first.id }] }),
+      expect.objectContaining({ inputs: [second.start, second.duration, { kind: "constraint", id: second.id }] }),
+    ]));
+    const conflict = analyzeCalendarMomentModel(modelMoments, modelDurations, [first, second], [
+      ...orders, { ...order("before"), id: id("last-before-root"),
+        subject: reference("last"), reference: reference("root") },
+    ]);
+    expect(conflict.status).toBe("contradiction");
+    expect(conflict.exactOrderChecks.kind).toBe("contradiction");
+  });
+
+  it("does not use projected anchors with inconsistent or missing order inputs or calendar cycles", () => {
+    const root: MomentEntity<Temporal.PlainDate> = { ...reference("root"), name: "Root", specifications: [] };
+    const lower = { ...start, id: id("lower") };
+    const upper: MomentEntity<Temporal.PlainDate> = {
+      ...start, id: id("upper"), specifications: [{
+        kind: "exact", id: id("upper-date"), value: Temporal.PlainDate.from("2020-02-02"), provenance: authored,
+      }],
+    };
+    const rootEdge = { ...calendarConstraint, start: reference("root") };
+    const orders: MomentConstraint[] = [{
+      ...order("after"), id: id("lower-order"), subject: reference("root"), reference: reference("lower"),
+    }, {
+      ...order("before"), id: id("upper-order"), subject: reference("root"), reference: reference("upper"),
+    }];
+    const modelMoments = new Map([lower, root, upper, end].map((item) => [item.id, item]));
+    const cases = [
+      { edges: [rootEdge], constraints: [...orders, { ...orders[0]!, id: id("missing-order"), reference: reference("missing") }] },
+      { edges: [rootEdge], constraints: [...orders, { ...orders[0]!, id: id("contrary"), relation: "before" as const }] },
+      { edges: [rootEdge, { ...rootEdge, id: id("reverse"), start: reference("end"), end: reference("root") }], constraints: orders },
+    ];
+    for (const test of cases) {
+      const result = analyzeCalendarMomentModel(modelMoments, durations, test.edges, test.constraints);
+      expect(result.status).not.toBe("consistent");
+      expect(result.calendar.moments.find((item) => item.moment.id === end.id)?.derived).toBeUndefined();
+      expect(result.calendar.moments.find((item) => item.moment.id === root.id)?.derived).toBeUndefined();
+    }
+    const relativeRoot: MomentEntity<Temporal.PlainDate> = {
+      ...root, specifications: [{
+        kind: "bounded", id: id("relative-root"), provenance: authored,
+        range: { minimum: { kind: "reference", reference: reference("lower"), inclusive: false } },
+      }],
+    };
+    const relative = analyzeCalendarMomentModel(
+      new Map([lower, relativeRoot, upper, end].map((item) => [item.id, item])),
+      durations, [rootEdge], orders,
+    );
+    expect(relative.status).toBe("unresolved");
+    expect(relative.calendar.moments.find((item) => item.moment.id === end.id)?.derived).toBeUndefined();
+
+    const conflictingRoot: MomentEntity<Temporal.PlainDate> = {
+      ...root, specifications: [
+        { kind: "exact", id: id("root-a"), value: Temporal.PlainDate.from("2020-02-01"), provenance: authored },
+        { kind: "exact", id: id("root-b"), value: Temporal.PlainDate.from("2020-02-02"), provenance: authored },
+      ],
+    };
+    const conflicting = analyzeCalendarMomentModel(
+      new Map([lower, conflictingRoot, upper, end].map((item) => [item.id, item])),
+      durations, [rootEdge], orders,
+    );
+    expect(conflicting.status).toBe("contradiction");
+    expect(conflicting.calendar.moments.find((item) => item.moment.id === root.id)?.derived).toBeUndefined();
+
+    const unknown: UnresolvedCalendarDuration = {
+      kind: "duration", id: id("unknown-duration"), name: "Unknown", unresolved: true, provenance: authored,
+    };
+    const incomplete = analyzeCalendarMomentModel(modelMoments, new Map<typeof duration.id, DefinedCalendarDuration | UnresolvedCalendarDuration>([
+      [duration.id, duration], [unknown.id, unknown],
+    ] as const), [
+      rootEdge, { ...rootEdge, id: id("unknown-edge"), duration: { kind: "duration", id: unknown.id } },
+    ], orders);
+    expect(incomplete.status).toBe("unresolved");
+    expect(incomplete.calendar.unresolved).toContainEqual({ reason: "unresolved-duration", constraintId: id("unknown-edge") });
+    expect(incomplete.calendar.moments.find((item) => item.moment.id === end.id)?.derived).toBeUndefined();
+
+    const missing = analyzeCalendarMomentModel(modelMoments, durations, [
+      rootEdge, { ...rootEdge, id: id("missing-edge"), start: reference("absent") },
+    ], orders);
+    expect(missing.status).toBe("unresolved");
+    expect(missing.calendar.unresolved).toContainEqual({
+      reason: "missing-moment", momentId: id("absent"), constraintId: id("missing-edge"),
+    });
+    expect(missing.calendar.moments.find((item) => item.moment.id === end.id)?.derived).toBeUndefined();
+  });
+
+  it("does not feed calendar-derived order projections back as anchors", () => {
+    const root: MomentEntity<Temporal.PlainDate> = { ...reference("root"), name: "Root", specifications: [] };
+    const projected: MomentEntity<Temporal.PlainDate> = { ...reference("projected"), name: "Projected", specifications: [] };
+    const modelMoments = new Map([start, root, projected, end].map((item) => [item.id, item]));
+    const edges = [
+      { ...calendarConstraint, id: id("known-to-projected"), end: reference("projected") },
+      { ...calendarConstraint, id: id("root-to-end"), start: reference("root") },
+    ];
+    const result = analyzeCalendarMomentModel(modelMoments, durations, edges, [{
+      ...order("at"), subject: reference("root"), reference: reference("projected"),
+    }]);
+    expect(result.status).toBe("unresolved");
+    expect(result.calendar.moments.find((item) => item.moment.id === projected.id)
+      ?.derived?.value.toString()).toBe("2020-02-29");
+    expect(result.calendar.moments.find((item) => item.moment.id === root.id)?.derived).toBeUndefined();
+    expect(result.calendar.moments.find((item) => item.moment.id === end.id)?.derived).toBeUndefined();
+    expect(result.calendar.unresolved).toContainEqual({ reason: "missing-anchor", momentId: root.id });
+  });
+
+  it("retains relative assertion constraint IDs in independent root provenance", () => {
+    const root: MomentEntity<Temporal.PlainDate> = { ...reference("root"), name: "Root", specifications: [] };
+    const lower: MomentEntity<Temporal.PlainDate> = {
+      ...start, id: id("lower"), specifications: [start.specifications[0]!, {
+        kind: "bounded", id: id("lower-before-root"), provenance: authored,
+        range: { maximum: { kind: "reference", reference: reference("root"), inclusive: false } },
+      }],
+    };
+    const upper: MomentEntity<Temporal.PlainDate> = {
+      ...start, id: id("upper"), specifications: [{
+        kind: "exact", id: id("upper-date"), value: Temporal.PlainDate.from("2020-02-02"), provenance: authored,
+      }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([lower, root, upper, end].map((item) => [item.id, item])),
+      durations, [{ ...calendarConstraint, start: reference("root") }],
+      [{ ...order("before"), id: id("root-before-upper"), subject: reference("root"), reference: reference("upper") }],
+    );
+    expect(result.status).toBe("consistent");
+    const derived = result.calendar.moments.find((item) => item.moment.id === root.id)?.derived;
+    expect(derived?.value.toString()).toBe("2020-02-01");
+    expect(derived?.provenance[0]?.inputs).toEqual(expect.arrayContaining([
+      { kind: "assertion", id: id("start-date") },
+      { kind: "assertion", id: id("upper-date") },
+      { kind: "constraint", id: id("lower-before-root") },
+      { kind: "constraint", id: id("root-before-upper") },
+    ]));
   });
 });
