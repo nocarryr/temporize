@@ -236,6 +236,14 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(valid, "a").derived?.value.toString()).toBe("2020-01-02");
     expect(resultFor(valid, "b").derived?.value.toString()).toBe("2020-01-03");
     expect(valid.unresolved).toContainEqual({ reason: "relative-bound", momentId: root.id });
+    const conflictingRoot = moment("a", [relative, exact("2020-01-03")]);
+    expect(() => resolveCalendarDurationsWithOrderAnchors(
+      byId([conflictingRoot, lower, upper, target]), byId([one]), [ab],
+      new Map([[root.id, {
+        ...anchor,
+        verifiedRelativeValues: new Map([[lower.id, date("2020-01-01")], [upper.id, date("2020-01-02")]]),
+      }]]),
+    )).toThrow("Invalid order-derived calendar anchor");
   });
 
   it("does not propagate conflicting incoming candidates or asserted mismatches", () => {

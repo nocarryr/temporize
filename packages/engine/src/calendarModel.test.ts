@@ -175,7 +175,7 @@ describe("relative order-derived calendar roots", () => {
     expect(result.exactOrderChecks.unresolvedConstraintIds).toContain(id("partial-window"));
   });
 
-  it("does not use a calendar-derived reference singleton or an authored singleton root as a new anchor", () => {
+  it("does not use a calendar-derived reference singleton as an independent anchor", () => {
     const calendarReference = analyze(all, [first, second, {
       ...first, id: id("prior-loose"), start: reference("prior"), end: reference("loose"),
       duration: { kind: "duration", id: oneDay.id },
@@ -184,6 +184,9 @@ describe("relative order-derived calendar roots", () => {
     expect(derived(calendarReference, "loose")?.value.toString()).toBe("2020-01-02");
     expect(derived(calendarReference, "root")).toBeUndefined();
     expect(derived(calendarReference, "next")).toBeUndefined();
+  });
+
+  it("uses an authored singleton root once every relative bound is independently verified", () => {
     const fixedRoot: MomentEntity<Temporal.PlainDate> = {
       ...root, specifications: [...root.specifications, {
         kind: "exact", id: id("root-date"),
@@ -191,9 +194,21 @@ describe("relative order-derived calendar roots", () => {
       }],
     };
     const fixed = analyze(all.map((item) => item === root ? fixedRoot : item));
-    expect(fixed.status).toBe("unresolved");
+    expect(fixed.status).toBe("consistent");
     expect(derived(fixed, "root")).toBeUndefined();
-    expect(derived(fixed, "next")).toBeUndefined();
+    expect(derived(fixed, "next")?.value.toString()).toBe("2020-02-29");
+    const projection = derived(fixed, "next")?.provenance.find(
+      (item) => item.method === "independent-order-projection",
+    );
+    expect(projection?.inputs).toEqual(expect.arrayContaining([
+      { kind: "assertion", id: id("root-date") },
+      { kind: "constraint", id: id("root-window") },
+      { kind: "constraint", id: id("loose-bound") },
+    ]));
+    expect(fixedRoot.specifications).toHaveLength(3);
+    const unchecked = analyze(all.map((item) => item === root ? fixedRoot : item), [first, second], []);
+    expect(unchecked.status).toBe("unresolved");
+    expect(derived(unchecked, "next")).toBeUndefined();
   });
 
   it("rejects competing bounds, calendar cycles and incoming edges", () => {

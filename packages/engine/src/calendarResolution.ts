@@ -167,15 +167,15 @@ export function resolveCalendarDurationsWithOrderAnchors(
   const cycles = analyzeCalculationDependencies(edges
     .filter((edge) => moments.has(edge.start.id) && moments.has(edge.end.id))
     .map((edge) => ({ result: edge.end, input: edge.start })));
-  for (const id of orderAnchors.keys()) {
+  for (const [id, anchor] of orderAnchors) {
     const state = states.get(id);
     if (state === undefined || cycles.kind === "cyclic" ||
         (incoming.get(id)?.length ?? 0) !== 0 ||
-        state.asserted !== undefined || state.incompatible) {
+        state.incompatible || (state.asserted !== undefined &&
+          (!state.relative || !state.asserted.equals(anchor.value)))) {
       throw new Error(`Invalid order-derived calendar anchor for Moment ${id}.`);
     }
     if (state.relative) {
-      const anchor = orderAnchors.get(id)!;
       const analysis = analyzeMomentSpecifications(
         moments.get(id)!.specifications, (left, right) => Temporal.PlainDate.compare(left, right),
       );

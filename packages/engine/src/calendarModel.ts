@@ -79,7 +79,8 @@ export function analyzeCalendarMomentModel(
       const analysis = analyzeMomentSpecifications(moment.specifications, compare);
       if (analysis.kind === "contradiction") continue;
       const authoredRange = analysis.kind === "feasible" ? analysis.range : analysis.knownRange;
-      if (authoredRange !== undefined && singleDateInRange(authoredRange) !== undefined) continue;
+      if (authoredRange !== undefined && singleDateInRange(authoredRange) !== undefined &&
+          (analysis.kind !== "unresolved" || analysis.reason !== "relative-reference")) continue;
       const value = singleDateInRange(result.range);
       if (value === undefined) continue;
       const relativeConstraints = extractMomentReferenceConstraints(moment);
