@@ -102,4 +102,29 @@ describe("analyzeCalendarMomentModel", () => {
     expect(result.calendar.cycles.kind).toBe("cyclic");
     expect(result.orderConsistency.kind).toBe("consistent");
   });
+
+  it("reports a proven contradiction even when another region is unresolved", () => {
+    const unknown: MomentEntity<Temporal.PlainDate> = {
+      ...reference("unknown"),
+      name: "Unknown",
+      specifications: [],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([...moments, [unknown.id, unknown]]),
+      durations,
+      [calendarConstraint],
+      [order("before"), {
+        ...order("after"),
+        id: id("unresolved-order"),
+        subject: reference("unknown"),
+      }],
+    );
+    expect(result.status).toBe("contradiction");
+    expect(result.calendar.status).toBe("unresolved");
+    expect(result.exactOrderChecks).toMatchObject({
+      kind: "contradiction",
+      unresolvedConstraintIds: [id("unresolved-order")],
+      conflicts: [{ constraintId: id("order") }],
+    });
+  });
 });
