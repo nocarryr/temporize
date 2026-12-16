@@ -7,7 +7,7 @@ import type {
   MomentConstraint,
   MomentEntity,
 } from "@temporize/core";
-import { resolveCalendarDurations } from "./calendarResolution.js";
+import { resolveCalendarDurations, singleDateInRange } from "./calendarResolution.js";
 import type { CalendarResolution } from "./calendarResolution.js";
 import { checkMomentConstraintValueMap } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
@@ -76,12 +76,8 @@ export function analyzeCalendarMomentModel(
       : analysis.kind === "unresolved"
         ? analysis.knownRange
         : undefined;
-    const lower = range?.lower;
-    const upper = range?.upper;
-    if (lower && upper && lower.inclusive && upper.inclusive &&
-      compare(lower.value, upper.value) === 0) {
-      values.set(moment.id, lower.value);
-    }
+    const value = range === undefined ? undefined : singleDateInRange(range);
+    if (value !== undefined) values.set(moment.id, value);
   }
   const exactOrderChecks = checkMomentConstraintValueMap(
     values, allOrderConstraints, compare,

@@ -41,7 +41,8 @@ Accepted for the portable exact-date calculation slice.
   authored range that contains exactly one date. Ends already known to
   contradict another assertion are not used as inverse anchors. Competing
   candidates are checked before propagation; month/year inversion remains
-  unresolved.
+  unresolved. Exact Moment ordering and relative-bound checks use the same
+  single-date interpretation of authored ranges.
 - From an exact start date, bounded relationships can produce feasible end
   ranges. Intersect independent ranges and literal bounds, preserving their
   provenance. A finite bounded anchor can propagate forward through day/week

@@ -109,7 +109,7 @@ export function resolveCalendarDurations(
     const range = analysis.kind === "feasible" ? analysis.range :
       analysis.kind === "unresolved" ? analysis.knownRange : undefined;
     const incompatible = analysis.kind === "contradiction" || !rangeHasDate(range);
-    const asserted = range === undefined ? undefined : singleDate(range);
+    const asserted = range === undefined ? undefined : singleDateInRange(range);
     const relative = analysis.kind === "unresolved" && analysis.reason === "relative-reference";
     states.set(moment.id, { range, asserted, relative, incompatible });
     incoming.set(moment.id, []);
@@ -257,7 +257,7 @@ export function resolveCalendarDurations(
     for (const edge of incoming.get(id) ?? []) {
       const anchorRange = ranges.get(edge.start.id);
       const anchor = values.get(edge.start.id) ??
-        (anchorRange === undefined ? undefined : singleDate(anchorRange));
+        (anchorRange === undefined ? undefined : singleDateInRange(anchorRange));
       const duration = durations.get(edge.duration.id);
       if ((anchor === undefined && (anchorRange?.lower === undefined || anchorRange.upper === undefined)) ||
           duration === undefined) {
@@ -414,7 +414,7 @@ export function resolveCalendarDurations(
       if (availableRange !== undefined) ranges.set(id, availableRange);
       const value = state.asserted ?? (feasibleRange === undefined
         ? candidates[0]?.value
-        : singleDate(feasibleRange));
+        : singleDateInRange(feasibleRange));
       if (value !== undefined) {
         values.set(id, value);
         if (state.asserted === undefined) {
@@ -447,7 +447,7 @@ export function resolveCalendarDurations(
     unresolved.push({ reason: "blocked-dependency", momentId: id });
   }
   for (const [id, result] of bounded) {
-    if (result !== undefined && singleDate(result.range) === undefined) {
+    if (result !== undefined && singleDateInRange(result.range) === undefined) {
       rangeAnchors.add(id);
     }
   }
@@ -467,7 +467,7 @@ export function resolveCalendarDurations(
   };
 }
 
-function singleDate(range: LiteralRange<DateValue>): DateValue | undefined {
+export function singleDateInRange(range: LiteralRange<DateValue>): DateValue | undefined {
   try {
     const first = range.lower === undefined
       ? earliestDate

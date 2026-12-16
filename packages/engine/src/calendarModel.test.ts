@@ -193,6 +193,63 @@ describe("analyzeCalendarMomentModel", () => {
     });
   });
 
+  it("checks relative bounds against an authored single-date open range", () => {
+    const boundedEnd: MomentEntity<Temporal.PlainDate> = {
+      ...end,
+      specifications: [{
+        kind: "bounded",
+        id: id("end-range"),
+        range: {
+          minimum: { kind: "value", value: Temporal.PlainDate.from("2020-01-31"), inclusive: false },
+          maximum: { kind: "value", value: Temporal.PlainDate.from("2020-02-02"), inclusive: false },
+        },
+        provenance: authored,
+      }, {
+        kind: "bounded",
+        id: id("relative"),
+        range: {
+          minimum: { kind: "reference", reference: reference("start"), inclusive: false },
+        },
+        provenance: authored,
+      }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [boundedEnd.id, boundedEnd]]), durations, [], [],
+    );
+    expect(result.status).toBe("consistent");
+    expect(result.exactOrderChecks).toMatchObject({
+      kind: "consistent",
+      checkedConstraintIds: [id("relative")],
+    });
+    expect(result.calendar.moments.find((item) => item.moment.id === end.id)?.derived)
+      .toBeUndefined();
+    const conflict = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [boundedEnd.id, boundedEnd]]),
+      durations, [], [order("before")],
+    );
+    expect(conflict.exactOrderChecks).toMatchObject({
+      kind: "contradiction",
+      conflicts: [{ constraintId: id("order") }],
+    });
+    const wider: MomentEntity<Temporal.PlainDate> = {
+      ...boundedEnd,
+      specifications: [{
+        kind: "bounded",
+        id: id("wider-range"),
+        range: {
+          minimum: { kind: "value", value: Temporal.PlainDate.from("2020-01-31"), inclusive: false },
+          maximum: { kind: "value", value: Temporal.PlainDate.from("2020-02-03"), inclusive: false },
+        },
+        provenance: authored,
+      }, boundedEnd.specifications[1]!],
+    };
+    const unresolved = analyzeCalendarMomentModel(
+      new Map([[start.id, start], [wider.id, wider]]), durations, [], [],
+    );
+    expect(unresolved.status).toBe("unresolved");
+    expect(unresolved.exactOrderChecks.kind).toBe("unresolved");
+  });
+
   it("preserves bounded results without treating them as exact ordering values", () => {
     const bounded: BoundedCalendarDuration = {
       kind: "duration",
