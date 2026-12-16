@@ -28,8 +28,9 @@ import { analyzeMomentModel } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
+import { BoundEditor } from "./BoundEditor";
 import { DurationManager } from "./DurationManager";
-import { describeMomentSpecification, momentDateLabel } from "./momentDisplay";
+import { momentDateLabel } from "./momentDisplay";
 import "./App.css";
 
 const momentRelations: readonly MomentRelation[] = [
@@ -871,6 +872,18 @@ export function MomentManager({
             const momentDate = momentDates[moment._id] ?? moment.date ?? "";
             const complex = moment.specifications !== undefined &&
               (moment.specifications.length !== 1 || moment.specifications[0]?.kind === "bounded");
+            const specifications = moment.specifications ??
+              (moment.assertionId !== undefined && moment.date !== undefined
+                ? [{
+                  kind: "exact" as const,
+                  id: moment.assertionId,
+                  value: moment.date,
+                  provenance: {
+                    kind: "authored" as const,
+                    ...(moment.provenanceSource === undefined ? {} : { source: moment.provenanceSource }),
+                  },
+                }]
+                : []);
             const nameId = `moment-name-${moment._id}`;
             const dateId = `moment-date-${moment._id}`;
             return (
@@ -987,17 +1000,15 @@ export function MomentManager({
                     Delete
                   </button>
                 </form>
-                {complex && moment.specifications !== undefined ? (
-                  <>
-                    <p className="muted">These assertions are read-only here.</p>
-                    <ul aria-label={`Assertions for ${moment.name}`}>
-                      {moment.specifications.map((specification) => (
-                        <li key={specification.id}>
-                          {describeMomentSpecification(specification, momentByEntityId)}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
+                {specifications.length > 0 ? (
+                  <ul aria-label={`Assertions for ${moment.name}`}>
+                    {specifications.map((specification, index) => (
+                      <BoundEditor key={specification.id} project={project} timeline={timeline}
+                        moment={moment} specification={specification} index={index}
+                        moments={orderedMoments} momentStatus={status}
+                        pending={pending} setPending={setPending} />
+                    ))}
+                  </ul>
                 ) : null}
               </li>
             );

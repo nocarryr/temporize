@@ -11,7 +11,7 @@ const authoredProvenance = v.object({
   source: v.optional(v.string()),
 });
 
-const endpoint = v.union(
+export const momentBoundEndpoint = v.union(
   v.object({
     kind: v.literal("value"),
     value: v.string(),
@@ -40,8 +40,8 @@ export const momentSpecification = v.union(
     kind: v.literal("bounded"),
     id: v.string(),
     range: v.union(
-      v.object({ minimum: endpoint, maximum: v.optional(endpoint) }),
-      v.object({ minimum: v.optional(endpoint), maximum: endpoint }),
+      v.object({ minimum: momentBoundEndpoint, maximum: v.optional(momentBoundEndpoint) }),
+      v.object({ minimum: v.optional(momentBoundEndpoint), maximum: momentBoundEndpoint }),
     ),
     provenance: authoredProvenance,
   }),

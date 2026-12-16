@@ -38,10 +38,12 @@ are present.
 ## Consequences
 
 Versions 1 and 2 remain backward-compatible import contracts. The workspace
-can create unresolved Moments and convert individual unresolved or exact
-assertions; imported bounded and multiple assertions can be inspected but not
-yet edited in the workspace. Metadata, bounded Durations, cross-timeline
-relationships, anchors, and additional entity kinds require further schema
-extensions. The limits avoid unbounded work in one Convex transaction. Import
-creates a new owner-scoped project atomically; export is available from the
-project's timeline workspace, while import is available from the project list.
+can create unresolved Moments, edit existing assertions as literal or
+same-timeline reference bounds, and convert a single bounded assertion to
+exact or unresolved. Multiple assertions remain independently editable as
+bounds; adding or removing assertions is not yet supported. Metadata, bounded
+Durations, cross-timeline relationships, anchors, and additional entity kinds
+require further schema extensions. The limits avoid unbounded work in one
+Convex transaction. Import creates a new owner-scoped project atomically;
+export is available from the project's timeline workspace, while import is
+available from the project list.

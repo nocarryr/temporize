@@ -271,6 +271,100 @@ describe("moments", () => {
     }]);
   });
 
+  it("edits a bound without losing its assertion and protects scoped references", async () => {
+    const t = createTest();
+    const { client, projectId, timelineId } = await createTimeline(t);
+    const anchorId = await client.mutation(api.moments.create, {
+      projectId, timelineId, name: "Anchor", date: "2024-01-01",
+    });
+    const targetId = await client.mutation(api.moments.create, {
+      projectId, timelineId, name: "Target",
+    });
+    const moments = (await client.query(api.moments.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page;
+    const anchor = moments.find((moment) => moment._id === anchorId)!;
+    const target = moments.find((moment) => moment._id === targetId)!;
+    const assertionId = target.specifications![0]!.id;
+    const args = { projectId, timelineId, momentId: targetId, assertionId };
+    const reference = {
+      kind: "reference" as const,
+      reference: { kind: "moment" as const, id: anchor.entityId },
+      inclusive: false,
+    };
+    await client.mutation(api.moments.updateBound, {
+      ...args,
+      minimum: reference,
+      maximum: { kind: "value", value: "2024-02-01", inclusive: true },
+    });
+    const listTarget = async () => (await client.query(api.moments.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page.find((moment) => moment._id === targetId)!;
+    expect((await listTarget()).specifications).toEqual([{
+      kind: "bounded", id: assertionId, provenance: { kind: "authored" },
+      range: {
+        minimum: reference,
+        maximum: { kind: "value", value: "2024-02-01", inclusive: true },
+      },
+    }]);
+    await expect(client.mutation(api.moments.remove, {
+      projectId, timelineId, momentId: anchorId,
+    })).rejects.toThrow("referenced by a Moment bound");
+    const before = await listTarget();
+    await expect(client.mutation(api.moments.updateBound, args)).rejects.toThrow("at least one endpoint");
+    await expect(client.mutation(api.moments.updateBound, {
+      ...args, minimum: { kind: "value", value: "2024-02-30", inclusive: true },
+    })).rejects.toThrow("Invalid moment date");
+    await expect(client.mutation(api.moments.updateBound, {
+      ...args, minimum: { ...reference, reference: { kind: "moment", id: "missing" } },
+    })).rejects.toThrow("Referenced Moment not found");
+    const otherTimelineId = await client.mutation(api.timelines.create, {
+      projectId, name: "Other timeline",
+    });
+    await client.mutation(api.moments.create, {
+      projectId, timelineId: otherTimelineId, name: "Out of scope",
+    });
+    const otherMoment = (await client.query(api.moments.list, {
+      projectId, timelineId: otherTimelineId, paginationOpts: page,
+    })).page[0]!;
+    await expect(client.mutation(api.moments.updateBound, {
+      ...args, minimum: { ...reference, reference: { kind: "moment", id: otherMoment.entityId } },
+    })).rejects.toThrow("Referenced Moment not found");
+    await expect(client.mutation(api.moments.updateBound, {
+      ...args, assertionId: "missing", minimum: reference,
+    })).rejects.toThrow("Moment assertion not found");
+    const other = await createAuthenticatedClient(t);
+    await expect(other.mutation(api.moments.updateBound, {
+      ...args, minimum: reference,
+    })).rejects.toThrow("Project not found");
+    expect(await listTarget()).toEqual(before);
+    await client.mutation(api.moments.updateBound, {
+      ...args, minimum: { kind: "value", value: "2024-01-02", inclusive: true },
+    });
+    expect((await listTarget()).specifications?.[0]).toMatchObject({
+      kind: "bounded", id: assertionId,
+      range: { minimum: { kind: "value", value: "2024-01-02", inclusive: true } },
+    });
+    await client.mutation(api.moments.updateBound, { ...args, minimum: reference });
+    await client.mutation(api.moments.update, {
+      projectId, timelineId, momentId: targetId, name: "Target", date: "2024-01-03",
+    });
+    expect(await listTarget()).toMatchObject({
+      date: "2024-01-03",
+      specifications: [{ kind: "exact", id: assertionId, value: "2024-01-03" }],
+    });
+    await client.mutation(api.moments.updateBound, { ...args, minimum: reference });
+    await client.mutation(api.moments.update, {
+      projectId, timelineId, momentId: targetId, name: "Target",
+    });
+    await client.mutation(api.moments.remove, {
+      projectId, timelineId, momentId: anchorId,
+    });
+    expect((await listTarget()).specifications?.[0]).toMatchObject({
+      kind: "unresolved", id: assertionId,
+    });
+  });
+
   it("cascades more than 100 moments through timeline and project removal", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

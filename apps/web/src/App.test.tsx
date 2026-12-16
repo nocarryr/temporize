@@ -250,6 +250,46 @@ describe("App", () => {
     expect(markup).toMatch(/id="moment-date-bounded"[^>]*disabled/);
     expect(markup).toContain("On or after 2024-01-01");
     expect(markup).toContain("Exact date (optional)");
+    expect(markup).toContain("Convert assertion to");
+    expect(markup).toContain("Choose a conversion");
+    expect(markup).toContain("This removes its bounds and references.");
+  });
+
+  it("offers a bound editor for each existing assertion and preserves unloaded references", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    queryState.pages = [{
+      status: "CanLoadMore",
+      results: [{
+        _id: "moment", _creationTime: 3, ownerId: "user-1",
+        projectId: project._id, timelineId: timeline._id, createdAt: 3, updatedAt: 3,
+        entityId: "entity", name: "Event",
+        specifications: [
+          { kind: "unresolved", id: "one", provenance: { kind: "authored" } },
+          {
+            kind: "bounded", id: "two", provenance: { kind: "authored" },
+            range: {
+              minimum: {
+                kind: "reference", reference: { kind: "moment", id: "unloaded" }, inclusive: false,
+              },
+            },
+          },
+        ],
+      }],
+    }, { results: [], status: "Exhausted" }];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain("Assertion 1: Unresolved");
+    expect(markup).toContain("Assertion 2:");
+    expect(markup).toContain("Moment choices may be incomplete");
+    expect(markup).toContain('value="unloaded" selected=""');
+    expect(markup).toContain("Moment not loaded or unavailable (unloaded)");
+    expect(markup).toContain('<option value="exclusive" selected="">Exclusive</option>');
+    expect(markup).toContain("Minimum type");
+    expect(markup).toContain("Maximum type");
+    expect(markup).not.toContain("These assertions are read-only here.");
+    expect(markup).not.toContain("Convert assertion to");
   });
 
   it("labels relationship endpoints outside the loaded Moment pages accurately", () => {

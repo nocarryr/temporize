@@ -1,9 +1,13 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { createEntityId } from "@temporize/core";
+import {
+  createEntityId,
+  parseEntityId,
+  type BoundEndpoint,
+} from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
 import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import {
   mutation,
@@ -11,7 +15,11 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { momentSpecification } from "./momentSpecifications";
+import {
+  authoredMomentSpecifications,
+  momentBoundEndpoint,
+  momentSpecification,
+} from "./momentSpecifications";
 
 const MAX_MOMENT_NAME_LENGTH = 100;
 const momentValidator = v.object({
@@ -78,6 +86,23 @@ async function getOwnedMoment(
     throw new Error("Moment not found.");
   }
   return moment;
+}
+
+async function removeSourceReferences(
+  ctx: MutationCtx,
+  timelineId: Id<"timelines">,
+  entityId: string,
+) {
+  const references = await ctx.db
+    .query("momentReferences")
+    .withIndex("by_timeline_source", (q) =>
+      q.eq("timelineId", timelineId).eq("sourceEntityId", entityId),
+    )
+    .take(PROJECT_ARCHIVE_LIMITS.maxRecords * 2 + 1);
+  if (references.length > PROJECT_ARCHIVE_LIMITS.maxRecords * 2) {
+    throw new Error("Moment contains too many bound references to remove.");
+  }
+  for (const reference of references) await ctx.db.delete(reference._id);
 }
 
 function normalizeName(name: string) {
@@ -178,11 +203,13 @@ export const update = mutation({
     const normalizedName = normalizeName(name);
     const normalizedDate = date === undefined ? undefined : normalizeDate(date);
     if (moment.specifications !== undefined) {
-      if (moment.specifications.length !== 1 ||
-          moment.specifications[0]?.kind === "bounded") {
-        throw new Error("Cannot replace multiple or bounded Moment specifications with a date.");
+      if (moment.specifications.length !== 1) {
+        throw new Error("Cannot replace multiple Moment specifications with a date.");
       }
       const specification = moment.specifications[0]!;
+      if (specification.kind === "bounded") {
+        await removeSourceReferences(ctx, timelineId, moment.entityId);
+      }
       await ctx.db.patch(momentId, {
         name: normalizedName,
         date: normalizedDate,
@@ -231,6 +258,99 @@ export const rename = mutation({
     const ownerId = await getOwnerId(ctx);
     await getOwnedMoment(ctx, projectId, timelineId, momentId, ownerId);
     await ctx.db.patch(momentId, { name: normalizeName(name), updatedAt: Date.now() });
+    return null;
+  },
+});
+
+export const updateBound = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    momentId: v.id("moments"),
+    assertionId: v.string(),
+    minimum: v.optional(momentBoundEndpoint),
+    maximum: v.optional(momentBoundEndpoint),
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, timelineId, momentId, assertionId, minimum, maximum }) => {
+    const ownerId = await getOwnerId(ctx);
+    const moment = await getOwnedMoment(ctx, projectId, timelineId, momentId, ownerId);
+    if (minimum === undefined && maximum === undefined) {
+      throw new Error("A bounded Moment must have at least one endpoint.");
+    }
+    const normalizeEndpoint = async (
+      endpoint: Infer<typeof momentBoundEndpoint> | undefined,
+    ): Promise<BoundEndpoint<string, "moment"> | undefined> => {
+      if (endpoint === undefined) return undefined;
+      if (endpoint.kind === "value") {
+        return { ...endpoint, value: normalizeDate(endpoint.value) };
+      }
+      const id = parseEntityId(endpoint.reference.id);
+      const referenced = await ctx.db
+        .query("moments")
+        .withIndex("by_timeline_entity_id", (q) =>
+          q.eq("timelineId", timelineId).eq("entityId", id),
+        )
+        .first();
+      if (referenced === null || referenced.ownerId !== ownerId || referenced.projectId !== projectId) {
+        throw new Error("Referenced Moment not found in this timeline.");
+      }
+      return { ...endpoint, reference: { kind: "moment", id } };
+    };
+    const [lower, upper] = await Promise.all([
+      normalizeEndpoint(minimum),
+      normalizeEndpoint(maximum),
+    ]);
+    if (lower === undefined && upper === undefined) {
+      throw new Error("A bounded Moment must have at least one endpoint.");
+    }
+    const specifications = authoredMomentSpecifications(moment);
+    const index = specifications.findIndex((specification) => specification.id === assertionId);
+    if (index < 0) throw new Error("Moment assertion not found.");
+    const previous = specifications[index]!;
+    specifications[index] = {
+      kind: "bounded",
+      id: previous.id,
+      provenance: previous.provenance,
+      range: lower === undefined
+        ? { maximum: upper! }
+        : { minimum: lower, ...(upper === undefined ? {} : { maximum: upper }) },
+    };
+
+    const targets = new Set<string>();
+    for (const specification of specifications) {
+      if (specification.kind !== "bounded") continue;
+      for (const endpoint of [specification.range.minimum, specification.range.maximum]) {
+        if (endpoint?.kind === "reference") targets.add(endpoint.reference.id);
+      }
+    }
+    const oldReferences = await ctx.db
+      .query("momentReferences")
+      .withIndex("by_timeline_source", (q) =>
+        q.eq("timelineId", timelineId).eq("sourceEntityId", moment.entityId),
+      )
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords * 2 + 1);
+    if (oldReferences.length > PROJECT_ARCHIVE_LIMITS.maxRecords * 2) {
+      throw new Error("Moment contains too many bound references to update.");
+    }
+    for (const reference of oldReferences) {
+      if (targets.delete(reference.targetEntityId)) continue;
+      await ctx.db.delete(reference._id);
+    }
+    for (const targetEntityId of targets) {
+      await ctx.db.insert("momentReferences", {
+        ownerId, projectId, timelineId,
+        sourceEntityId: moment.entityId,
+        targetEntityId,
+      });
+    }
+    await ctx.db.patch(momentId, {
+      assertionId: undefined,
+      date: undefined,
+      provenanceSource: undefined,
+      specifications,
+      updatedAt: Date.now(),
+    });
     return null;
   },
 });
@@ -302,18 +422,7 @@ export const remove = mutation({
         "Cannot remove Moment because it is referenced by a Moment bound. Remove the referring Moment or its bound first.",
       );
     }
-    const outgoingReferences = await ctx.db
-      .query("momentReferences")
-      .withIndex("by_timeline_source", (q) =>
-        q.eq("timelineId", timelineId).eq("sourceEntityId", moment.entityId),
-      )
-      .take(PROJECT_ARCHIVE_LIMITS.maxRecords * 2 + 1);
-    if (outgoingReferences.length > PROJECT_ARCHIVE_LIMITS.maxRecords * 2) {
-      throw new Error("Moment contains too many bound references to remove.");
-    }
-    for (const reference of outgoingReferences) {
-      await ctx.db.delete(reference._id);
-    }
+    await removeSourceReferences(ctx, timelineId, moment.entityId);
     await ctx.db.delete(momentId);
     return null;
   },

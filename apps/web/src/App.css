@@ -262,6 +262,32 @@ select:focus {
   background: #fbfcfb;
 }
 
+.bound-editor {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.bound-editor .muted {
+  margin-bottom: 0;
+}
+
+.bound-editor fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  border: 1px solid #d6e0db;
+  border-radius: 0.7rem;
+}
+
+.bound-editor .field {
+  flex: 1 1 10rem;
+}
+
+.bound-editor button {
+  justify-self: start;
+}
+
 .project-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;

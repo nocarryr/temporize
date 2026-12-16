@@ -74,7 +74,7 @@ describe("projects", () => {
     const bounded = moments.find((moment) => moment.entityId === "bounded")!;
     await expect(alice.mutation(api.moments.update, {
       projectId, timelineId: timeline._id, momentId: bounded._id, name: "Changed", date: "2024-01-03",
-    })).rejects.toThrow("Cannot replace multiple or bounded");
+    })).rejects.toThrow("Cannot replace multiple Moment specifications");
     await alice.mutation(api.moments.rename, {
       projectId, timelineId: timeline._id, momentId: bounded._id, name: "Renamed",
     });
@@ -82,6 +82,18 @@ describe("projects", () => {
       projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
     })).page.find((moment) => moment._id === bounded._id);
     expect(renamed?.specifications).toEqual(archive.timelines[0]!.moments[1]!.specifications);
+    await alice.mutation(api.moments.updateBound, {
+      projectId, timelineId: timeline._id, momentId: bounded._id, assertionId: "other-bound",
+      maximum: { kind: "value", value: "2024-02-02", inclusive: false },
+    });
+    const updated = (await alice.query(api.moments.list, {
+      projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
+    })).page.find((moment) => moment._id === bounded._id)!;
+    expect(updated.specifications?.[0]).toEqual(archive.timelines[0]!.moments[1]!.specifications[0]);
+    expect(updated.specifications?.[1]).toMatchObject({
+      id: "other-bound", provenance: authored,
+      range: { maximum: { kind: "value", value: "2024-02-02", inclusive: false } },
+    });
     const durationConstraint = (await alice.query(api.durations.listConstraints, {
       projectId, timelineId: timeline._id, paginationOpts: { numItems: 10, cursor: null },
     })).page[0]!;
