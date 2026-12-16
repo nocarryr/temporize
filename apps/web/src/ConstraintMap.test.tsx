@@ -1,0 +1,97 @@
+import { Children, isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import { ConstraintMap } from "./ConstraintMap";
+
+const moment = (id: string, specifications: unknown[] = []) => ({
+  _id: id, entityId: id, name: id.toUpperCase(), specifications,
+}) as Doc<"moments">;
+const order = (subject: string, reference: string) => ({
+  _id: "order", subjectEntityId: subject, referenceEntityId: reference, relation: "after",
+}) as Doc<"momentConstraints">;
+const edge = (id: string, start: string, end: string, duration = "d") => ({
+  _id: id, startEntityId: start, endEntityId: end, durationEntityId: duration,
+}) as Doc<"durationConstraints">;
+const duration = { _id: "d", entityId: "d", name: "Delay" } as Doc<"durations">;
+const reference = (id: string, inclusive: boolean) => ({
+  kind: "reference", reference: { kind: "moment", id }, inclusive,
+});
+const props = () => ({
+  moments: [moment("a", [{
+    id: "bound", kind: "bounded", provenance: { kind: "authored" },
+    range: { minimum: reference("b", false), maximum: reference("c", true) },
+  }]), moment("b")],
+  orders: [order("a", "b")],
+  durations: [duration],
+  durationConstraints: [edge("ab", "a", "b")],
+  momentStatus: "Exhausted", orderStatus: "Exhausted", durationStatus: "Exhausted",
+  durationConstraintStatus: "Exhausted", selectedEntityId: "a", onSelectMoment: vi.fn(),
+});
+
+describe("ConstraintMap", () => {
+  it("renders typed directed relations, reference bounds, and missing references", () => {
+    const markup = renderToStaticMarkup(<ConstraintMap {...props()} />);
+    expect(markup).toContain("Order:");
+    expect(markup).toContain("is after →");
+    expect(markup).toContain("start ");
+    expect(markup).toContain("→ end");
+    expect(markup).toContain("Duration: Delay (d)");
+    expect(markup).toContain("Authored minimum bound:");
+    expect(markup).toContain("(exclusive)");
+    expect(markup).toContain("Authored maximum bound:");
+    expect(markup).toContain("Moment missing (c)");
+    expect(markup).toContain("(inclusive)");
+  });
+
+  it("distinguishes incomplete pages from missing references by type", () => {
+    const input = {
+      ...props(), momentStatus: "LoadingMore", orderStatus: "CanLoadMore",
+      durationStatus: "LoadingFirstPage", durationConstraintStatus: "CanLoadMore",
+      durationConstraints: [edge("missing", "unknown", "a", "unknown-duration")],
+    };
+    const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
+    expect(markup).toContain("Incomplete pages: Moments, Moment relationships, Durations, Duration relationships");
+    expect(markup).toContain("Moment not loaded (or missing) (unknown)");
+    expect(markup).toContain("Duration: not loaded (or missing) (unknown-duration)");
+    expect(markup).not.toContain("Moment missing (c)");
+
+    const complete = renderToStaticMarkup(<ConstraintMap {...input}
+      momentStatus="Exhausted" durationStatus="Exhausted" />);
+    expect(complete).toContain("Moment missing (unknown)");
+    expect(complete).toContain("Duration: missing (unknown-duration)");
+  });
+
+  it("warns about loaded Duration dependency cycles without calling them contradictions", () => {
+    const input = { ...props(), durationConstraints: [edge("ab", "a", "b"), edge("ba", "b", "a")] };
+    const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
+    expect(markup).toContain("Dependency cycle warning");
+    expect(markup).toContain("not necessarily contradictions");
+    expect(markup).toContain("order relationships and reference bounds are not included");
+    expect(renderToStaticMarkup(<ConstraintMap {...props()} />)).not.toContain("Dependency cycle warning");
+    expect(renderToStaticMarkup(<ConstraintMap {...props()}
+      durationConstraints={[edge("self", "a", "a")]} />)).toContain("Dependency cycle warning");
+  });
+
+  it("selects relation endpoints and reflects the selection supplied by the workspace", () => {
+    const input = props();
+    const tree = ConstraintMap(input);
+    type ButtonProps = { children?: ReactNode; "aria-label"?: string; onClick?: () => void };
+    function buttons(node: ReactNode): ButtonProps[] {
+      return Children.toArray(node).flatMap((child) => {
+        if (!isValidElement<ButtonProps>(child)) return [];
+        return [
+          ...(child.type === "button" ? [child.props] : []),
+          ...buttons(child.props.children),
+        ];
+      });
+    }
+    const endpoint = buttons(tree).find((button) => button["aria-label"] === "Select Moment B (b)");
+    expect(endpoint).toBeDefined();
+    endpoint?.onClick?.();
+    expect(input.onSelectMoment).toHaveBeenCalledWith("b");
+    const updated = renderToStaticMarkup(<ConstraintMap {...input} selectedEntityId="b" />);
+    expect(updated).toMatch(/aria-pressed="true" aria-label="Select Moment B \(b\)"/);
+    expect(updated).toMatch(/aria-pressed="false" aria-label="Select Moment A \(a\)"/);
+  });
+});

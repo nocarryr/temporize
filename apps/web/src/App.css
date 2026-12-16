@@ -404,6 +404,7 @@ select:focus {
   background: #edf7f1;
 }
 
+.constraint-map,
 .relationship-panel,
 .analysis-panel {
   margin-top: 1.5rem;
@@ -411,10 +412,52 @@ select:focus {
   border-top: 1px solid #e1e9e5;
 }
 
+.constraint-map h3,
 .relationship-panel h3,
 .analysis-panel h3 {
   margin-bottom: 0.5rem;
   font-size: 1.1rem;
+}
+
+.map-relations {
+  display: grid;
+  gap: 0.8rem;
+  padding-left: 1.5rem;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.map-moment {
+  padding: 0.2rem 0.45rem;
+  border: 1px solid #a9c7b9;
+  border-radius: 0.4rem;
+  color: #174e3d;
+  background: #f3faf6;
+  text-align: left;
+}
+
+.map-moment[aria-pressed="true"] {
+  border-color: #176b54;
+  background: #dcefe4;
+  font-weight: 700;
+}
+
+.map-duration {
+  padding: 0.2rem 0.45rem;
+  border: 1px dashed #7b6ba0;
+  border-radius: 0.4rem;
+  color: #4a376e;
+  background: #f7f4fb;
+}
+
+.map-warning {
+  padding: 0.75rem;
+  border-left: 4px solid #ad720e;
+  background: #fff8e9;
+}
+
+.map-warning p {
+  margin-bottom: 0.5rem;
 }
 
 .create-constraint {

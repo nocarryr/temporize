@@ -29,6 +29,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
 import { BoundEditor } from "./BoundEditor";
+import { ConstraintMap } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
 import { momentDateLabel } from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
@@ -917,6 +918,18 @@ export function MomentManager({
           </ol>
         )}
       </section>
+      <ConstraintMap
+        moments={orderedMoments}
+        orders={orderedConstraints}
+        durations={durations}
+        durationConstraints={durationConstraints}
+        momentStatus={status}
+        orderStatus={constraintStatus}
+        durationStatus={durationStatus}
+        durationConstraintStatus={durationConstraintStatus}
+        selectedEntityId={activeEntityId}
+        onSelectMoment={setSelectedEntityId}
+      />
       <ol className="project-list moment-list" aria-live="polite">
         {status === "LoadingFirstPage" ? (
           <li className="empty-state">Loading moments...</li>

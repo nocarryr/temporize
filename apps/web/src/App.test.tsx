@@ -388,6 +388,26 @@ describe("App", () => {
     expect(markup).toContain("Spacing is for readability, not elapsed-time scale.");
   });
 
+  it("integrates the constraint map with the workspace selection and editing forms", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    queryState.pages = [
+      { results: moments, status: "Exhausted" },
+      { results: [], status: "Exhausted" },
+      { results: durations, status: "Exhausted" },
+      { results: edges, status: "Exhausted" },
+    ];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain('aria-pressed="true" aria-label="Select Moment Start (start)"');
+    expect(markup).toContain('aria-pressed="false" aria-label="Select Moment End (end)"');
+    expect(markup).toContain('aria-label="Select Start, 2020-01-31" aria-pressed="true"');
+    expect(markup).toContain('aria-label="Update Start"');
+    expect(markup).toContain("Duration: Month (month)");
+  });
+
   it.each(["CanLoadMore", "LoadingMore", "LoadingFirstPage"])(
     "does not calculate while Duration pages are %s",
     (status) => {
