@@ -84,12 +84,15 @@ Accepted for the portable exact-date calculation slice.
 The workspace persists and exposes exact, bounded, and unresolved Durations
 and their relationships; version-5 project archives preserve unresolved
 Durations.
-Duration diagnostics are currently
-per relationship. Portable combined analysis projects derived calendar ranges
-through ordering constraints, but does not yet feed projected ranges back into
-calendar resolution, derive intermediate Moments backward outside the isolated
-isolated-chain slice, or fully resolve relative Moment bounds. Bounded and
+Duration diagnostics and the elapsed calendar-day difference between two
+independently authored exact Moment dates are displayed per relationship.
+The elapsed value is a separate calculation, not a replacement for the
+authored Duration or a validation of the complete model. Portable combined
+analysis projects derived calendar ranges through ordering constraints, but
+does not yet feed projected ranges back into calendar resolution, derive
+intermediate Moments backward outside the isolated-chain slice, or fully
+resolve relative Moment bounds. Bounded and
 unresolved Moment assertions are persisted and editable, subject to the
-limitations in decision 014. Derived calendar-day values are not yet persisted
-or exposed in the workspace or archives. Persisted derived Duration entities,
+limitations in decision 014. Derived calendar-day values are not persisted
+or included in archives. Persisted derived Duration entities,
 mixed precision, and cross-timeline relationships remain future work.

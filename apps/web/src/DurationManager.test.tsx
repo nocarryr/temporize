@@ -273,6 +273,213 @@ describe("DurationManager", () => {
     expect(unresolvedMarkup).not.toContain("This relationship conflicts");
   });
 
+  it("shows signed elapsed calendar days across leap dates separately from the Duration assertion", () => {
+    const duration = {
+      _id: "duration",
+      entityId: "duration-domain",
+      name: "One day",
+      components: [{ unit: "days", value: 1 }],
+      provenance: { kind: "authored" },
+    };
+    const constraint = {
+      constraintId: "constraint",
+      startEntityId: "start",
+      endEntityId: "end",
+      durationEntityId: "duration-domain",
+      provenance: { kind: "authored" },
+    };
+    const render = (items: Doc<"moments">[], startEntityId = "start", endEntityId = "end") => {
+      queryState.pages = [
+        { results: [duration], status: "Exhausted" },
+        { results: [{ ...constraint, startEntityId, endEntityId }], status: "Exhausted" },
+      ];
+      return renderToStaticMarkup(
+        <DurationManager project={project} timeline={timeline}
+          moments={items} momentStatus="Exhausted" />,
+      );
+    };
+    const leapDates: Doc<"moments">[] = [
+      { ...moments[0]!, date: "2020-02-28" },
+      { ...moments[1]!, date: "2020-03-01" },
+    ];
+
+    const forward = render(leapDates);
+    expect(forward).toContain(
+      "Derived signed elapsed calendar days (start to end): +2 days.",
+    );
+    expect(forward).toContain("This relationship conflicts: expected 2020-02-29.");
+
+    const backward = render(leapDates, "end", "start");
+    expect(backward).toContain(
+      "Derived signed elapsed calendar days (start to end): -2 days.",
+    );
+  });
+
+  it("does not derive elapsed days when either authored exact endpoint is unavailable", () => {
+    const duration = {
+      _id: "duration",
+      entityId: "duration-domain",
+      name: "One day",
+      components: [{ unit: "days", value: 1 }],
+      provenance: { kind: "authored" },
+    };
+    queryState.pages = [
+      { results: [duration], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint",
+        startEntityId: "start",
+        endEntityId: "end",
+        durationEntityId: "duration-domain",
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const undatedStart = { ...moments[0]! };
+    const undatedEnd = { ...moments[1]! };
+    delete undatedStart.date;
+    delete undatedEnd.date;
+
+    for (const items of [
+      [undatedStart, moments[1]!],
+      [moments[0]!, undatedEnd],
+    ]) {
+      const markup = renderToStaticMarkup(
+        <DurationManager project={project} timeline={timeline}
+          moments={items} momentStatus="Exhausted" />,
+      );
+      expect(markup).not.toContain("Derived signed elapsed calendar days");
+    }
+  });
+
+  it("keeps invalid authored dates within the relationship error convention", () => {
+    const duration = {
+      _id: "duration",
+      entityId: "duration-domain",
+      name: "One day",
+      components: [{ unit: "days", value: 1 }],
+      provenance: { kind: "authored" },
+    };
+    queryState.pages = [
+      { results: [duration], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint",
+        startEntityId: "start",
+        endEntityId: "end",
+        durationEntityId: "duration-domain",
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const markup = renderToStaticMarkup(
+      <DurationManager project={project} timeline={timeline}
+        moments={[{ ...moments[0]!, date: "not-a-date" }, moments[1]!]}
+        momentStatus="Exhausted" />,
+    );
+
+    expect(markup).toContain("Cannot calculate relationship:");
+    expect(markup).toContain("Cannot calculate elapsed calendar days:");
+    expect(markup).not.toContain("Derived signed elapsed calendar days");
+
+    queryState.pages = [
+      { results: [{ ...duration, components: undefined, unresolved: true }], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint",
+        startEntityId: "start",
+        endEntityId: "end",
+        durationEntityId: "duration-domain",
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const unresolvedMarkup = renderToStaticMarkup(
+      <DurationManager project={project} timeline={timeline}
+        moments={[{ ...moments[0]!, date: "not-a-date" }, moments[1]!]}
+        momentStatus="Exhausted" />,
+    );
+    expect(unresolvedMarkup).toContain("Cannot calculate elapsed calendar days:");
+    expect(unresolvedMarkup).not.toContain("Derived signed elapsed calendar days");
+  });
+
+  it("uses only a single exact authored Moment specification as an elapsed-day endpoint", () => {
+    const duration = {
+      _id: "duration",
+      entityId: "duration-domain",
+      name: "One day",
+      components: [{ unit: "days", value: 1 }],
+      provenance: { kind: "authored" },
+    };
+    queryState.pages = [
+      { results: [duration], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint",
+        startEntityId: "start",
+        endEntityId: "end",
+        durationEntityId: "duration-domain",
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const startWithoutDate = { ...moments[0]! };
+    const endWithoutDate = { ...moments[1]! };
+    delete startWithoutDate.date;
+    delete endWithoutDate.date;
+    const exactSpecifications: Doc<"moments">[] = [
+      {
+        ...startWithoutDate,
+        specifications: [{
+          id: "start-exact",
+          kind: "exact",
+          value: "2020-02-28",
+          provenance: { kind: "authored" },
+        }],
+      },
+      {
+        ...endWithoutDate,
+        specifications: [{
+          id: "end-exact",
+          kind: "exact",
+          value: "2020-03-01",
+          provenance: { kind: "authored" },
+        }],
+      },
+    ];
+    const markup = renderToStaticMarkup(
+      <DurationManager project={project} timeline={timeline}
+        moments={exactSpecifications} momentStatus="Exhausted" />,
+    );
+    expect(markup).toContain(
+      "Derived signed elapsed calendar days (start to end): +2 days.",
+    );
+    expect(markup).toContain("This relationship conflicts: expected 2020-02-29.");
+
+    queryState.pages = [
+      { results: [duration], status: "Exhausted" },
+      { results: [{
+        constraintId: "constraint",
+        startEntityId: "start",
+        endEntityId: "end",
+        durationEntityId: "duration-domain",
+        provenance: { kind: "authored" },
+      }], status: "Exhausted" },
+    ];
+    const multipleSpecifications: Doc<"moments">[] = [
+      exactSpecifications[0]!,
+      {
+        ...exactSpecifications[1]!,
+        specifications: [
+          exactSpecifications[1]!.specifications![0]!,
+          {
+            id: "end-conflict",
+            kind: "exact",
+            value: "2020-03-02",
+            provenance: { kind: "authored" },
+          },
+        ],
+      },
+    ];
+    const unavailableMarkup = renderToStaticMarkup(
+      <DurationManager project={project} timeline={timeline}
+        moments={multipleSpecifications} momentStatus="Exhausted" />,
+    );
+    expect(unavailableMarkup).not.toContain("Derived signed elapsed calendar days");
+  });
+
   it("distinguishes unloaded references from missing ones", () => {
     queryState.pages = [
       { results: [], status: "CanLoadMore" },

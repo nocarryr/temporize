@@ -7,6 +7,7 @@ import {
   type CalendarDurationUnit,
 } from "@temporize/core";
 import {
+  deriveCalendarDuration,
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
   parseIsoPlainDate,
@@ -15,6 +16,15 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { momentDateLabel } from "./momentDisplay";
 import { relationshipTarget } from "./relationshipNavigation";
+
+function authoredExactDate(moment: Doc<"moments">): string | undefined {
+  if (moment.specifications !== undefined) {
+    if (moment.specifications.length !== 1) return undefined;
+    const specification = moment.specifications[0];
+    return specification?.kind === "exact" ? specification.value : undefined;
+  }
+  return moment.date;
+}
 
 const units: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
 
@@ -747,6 +757,24 @@ export function DurationManager({
             const duration = durations.find((item) => item.entityId === constraint.durationEntityId);
             const missingMoment = momentStatus === "Exhausted" ? "Missing Moment" : "Moment not loaded";
             const missingDuration = status === "Exhausted" ? "Missing Duration" : "Duration not loaded";
+            let elapsedDays: number | undefined;
+            let elapsedError: string | undefined;
+            const startDate = start && authoredExactDate(start);
+            const endDate = end && authoredExactDate(end);
+            if (start && end && startDate !== undefined && endDate !== undefined) {
+              try {
+                const derived = deriveCalendarDuration(
+                  { kind: "moment", id: parseEntityId(start.entityId) },
+                  { kind: "moment", id: parseEntityId(end.entityId) },
+                  parseIsoPlainDate(startDate),
+                  parseIsoPlainDate(endDate),
+                );
+                if (derived.kind === "resolved") elapsedDays = derived.elapsedDays;
+              } catch (cause) {
+                if (!(cause instanceof RangeError)) throw cause;
+                elapsedError = `Cannot calculate elapsed calendar days: ${cause.message}`;
+              }
+            }
             const draft = constraintDrafts[constraint.constraintId] ?? {
               startEntityId: constraint.startEntityId,
               endEntityId: constraint.endEntityId,
@@ -762,9 +790,9 @@ export function DurationManager({
             } else if (duration?.unresolved === true && start && end) {
               result = "This relationship is unresolved because the Duration is unresolved.";
             } else if (start && end && duration &&
-              (start.date === undefined || (end.date === undefined && !duration.bounds))) {
+              (startDate === undefined || (endDate === undefined && !duration.bounds))) {
               result = "This relationship is unresolved until both Moments have exact dates.";
-            } else if (start && end && duration && start.date !== undefined) {
+            } else if (start && end && duration && startDate !== undefined) {
               try {
                 const relationship = {
                   id: parseEntityId(constraint.constraintId),
@@ -782,8 +810,8 @@ export function DurationManager({
                 if (duration.bounds) {
                   const evaluation = evaluateBoundedCalendarDurationConstraint(
                     relationship, { ...base, bounds: checkedBounds(duration.bounds) },
-                    parseIsoPlainDate(start.date),
-                    end.date === undefined ? undefined : parseIsoPlainDate(end.date),
+                    parseIsoPlainDate(startDate),
+                    endDate === undefined ? undefined : parseIsoPlainDate(endDate),
                   );
                   if (evaluation.kind === "unresolved") {
                     result = "This relationship is unresolved.";
@@ -799,10 +827,10 @@ export function DurationManager({
                         ? "This relationship has a derived end range"
                         : "This relationship conflicts"}: expected ${range}.`;
                   }
-                } else if (duration.components && end.date !== undefined) {
+                } else if (duration.components && endDate !== undefined) {
                   const evaluation = evaluateCalendarDurationConstraint(
                     relationship, { ...base, expression: { components: duration.components } },
-                    parseIsoPlainDate(start.date), parseIsoPlainDate(end.date),
+                    parseIsoPlainDate(startDate), parseIsoPlainDate(endDate),
                   );
                   result = evaluation.kind === "unresolved"
                     ? "This relationship is unresolved."
@@ -947,6 +975,15 @@ export function DurationManager({
                     </button>
                   </div>
                   <p role="status">{result}</p>
+                  {elapsedError === undefined ? null : <p role="alert">{elapsedError}</p>}
+                  {elapsedDays === undefined ? null : (
+                    <p className="muted">
+                      Derived signed elapsed calendar days (start to end):{" "}
+                      {elapsedDays >= 0 ? "+" : ""}{elapsedDays} days. This is separate
+                      from the authored Duration assertion and does not establish
+                      full-model consistency.
+                    </p>
+                  )}
                   <button
                     type="button"
                     className="danger-button"
