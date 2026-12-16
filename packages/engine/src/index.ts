@@ -25,6 +25,12 @@ export type {
 } from "./exactRelations.js";
 export { analyzeMomentModel } from "./model.js";
 export type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
+export { propagateMomentRanges } from "./rangePropagation.js";
+export type {
+  MomentRangeConflict,
+  MomentRangePropagation,
+  PropagatedMomentRange,
+} from "./rangePropagation.js";
 export { analyzeCalculationDependencies } from "./dependencies.js";
 export type {
   CalculationDependencyAnalysis,

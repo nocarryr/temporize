@@ -73,6 +73,25 @@ describe("analyzeMomentModel", () => {
       status: "consistent",
       relationConsistency: { kind: "consistent" },
       exactRelationAnalysis: { kind: "consistent" },
+      rangePropagation: {
+        kind: "consistent",
+        momentRanges: [
+          {
+            moment: reference("first"),
+            range: {
+              lower: { value: 1, inclusive: true },
+              upper: { value: 1, inclusive: true },
+            },
+          },
+          {
+            moment: reference("second"),
+            range: {
+              lower: { value: 2, inclusive: true },
+              upper: { value: 2, inclusive: true },
+            },
+          },
+        ],
+      },
       missingReferences: [],
     });
   });
@@ -103,6 +122,60 @@ describe("analyzeMomentModel", () => {
     });
   });
 
+  it("detects contradictions propagated across multiple relations", () => {
+    const moments = momentMap(
+      moment("first", [exact("first", 5)]),
+      moment("middle", []),
+      moment("last", [exact("last", 4)]),
+    );
+
+    const analysis = analyzeMomentModel(
+      moments,
+      [
+        constraint(
+          "first-at-or-before-middle",
+          "first",
+          "atOrBefore",
+          "middle",
+        ),
+        constraint(
+          "middle-at-or-before-last",
+          "middle",
+          "atOrBefore",
+          "last",
+        ),
+      ],
+      compareNumbers,
+    );
+    expect(analysis).toMatchObject({
+      status: "contradiction",
+      relationConsistency: { kind: "consistent" },
+      exactRelationAnalysis: { kind: "unresolved" },
+      rangePropagation: { kind: "contradiction" },
+    });
+    if (analysis.rangePropagation.kind !== "contradiction") {
+      throw new Error("The propagated ranges should contradict.");
+    }
+    expect(analysis.rangePropagation.conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: "empty-propagated-range",
+          moment: reference("middle"),
+          lower: { value: 5, inclusive: true },
+          upper: { value: 4, inclusive: true },
+          assertionIds: [
+            parseEntityId("first-specification"),
+            parseEntityId("last-specification"),
+          ],
+          constraintIds: [
+            parseEntityId("first-at-or-before-middle"),
+            parseEntityId("middle-at-or-before-last"),
+          ],
+        }),
+      ]),
+    );
+  });
+
   it("retains unresolved relative bounds and reports missing moments", () => {
     const moments = momentMap(
       moment("first", [
@@ -125,6 +198,21 @@ describe("analyzeMomentModel", () => {
     expect(analyzeMomentModel(moments, [], compareNumbers)).toMatchObject({
       status: "unresolved",
       missingReferences: [reference("missing")],
+      rangePropagation: {
+        kind: "unresolved",
+        momentRanges: [
+          {
+            kind: "feasible",
+            moment: reference("first"),
+            range: { upper: { value: 10, inclusive: true } },
+          },
+          {
+            kind: "unresolved",
+            moment: reference("missing"),
+            range: { upper: { value: 10, inclusive: false } },
+          },
+        ],
+      },
       specificationAnalyses: [
         {
           analysis: {

@@ -21,7 +21,7 @@ export type MomentConstraintConsistency =
       readonly conflicts: readonly MomentConstraintConflict[];
     };
 
-interface RelationEdge {
+export interface MomentOrderEdge {
   readonly from: EntityId;
   readonly to: EntityId;
   readonly strict: boolean;
@@ -32,12 +32,12 @@ export function checkMomentConstraints(
   constraints: Iterable<MomentConstraint>,
 ): MomentConstraintConsistency {
   const references = new Map<EntityId, EntityReference<"moment">>();
-  const edges: RelationEdge[] = [];
+  const edges: MomentOrderEdge[] = [];
 
   for (const constraint of constraints) {
     references.set(constraint.subject.id, constraint.subject);
     references.set(constraint.reference.id, constraint.reference);
-    edges.push(...normalizeConstraint(constraint));
+    edges.push(...normalizeMomentOrderConstraint(constraint));
   }
 
   edges.sort(compareEdges);
@@ -47,7 +47,7 @@ export function checkMomentConstraints(
     nodes,
     (node) => adjacency.get(node)?.map((edge) => edge.to) ?? [],
   );
-  const strictEdgesByComponent = new Map<number, RelationEdge[]>();
+  const strictEdgesByComponent = new Map<number, MomentOrderEdge[]>();
 
   for (const edge of edges) {
     const component = componentByNode.get(edge.from);
@@ -139,7 +139,9 @@ export function extractMomentReferenceConstraints<Value>(
   return constraints;
 }
 
-function normalizeConstraint(constraint: MomentConstraint): RelationEdge[] {
+export function normalizeMomentOrderConstraint(
+  constraint: MomentConstraint,
+): MomentOrderEdge[] {
   switch (constraint.relation) {
     case "before":
       return [
@@ -197,9 +199,9 @@ function normalizeConstraint(constraint: MomentConstraint): RelationEdge[] {
 
 function buildAdjacency(
   nodes: readonly EntityId[],
-  edges: readonly RelationEdge[],
-): Map<EntityId, readonly RelationEdge[]> {
-  const adjacency = new Map<EntityId, RelationEdge[]>(
+  edges: readonly MomentOrderEdge[],
+): Map<EntityId, readonly MomentOrderEdge[]> {
+  const adjacency = new Map<EntityId, MomentOrderEdge[]>(
     nodes.map((node) => [node, []]),
   );
 
@@ -217,15 +219,15 @@ function buildAdjacency(
 function findPath(
   from: EntityId,
   to: EntityId,
-  adjacency: ReadonlyMap<EntityId, readonly RelationEdge[]>,
-): readonly RelationEdge[] | undefined {
+  adjacency: ReadonlyMap<EntityId, readonly MomentOrderEdge[]>,
+): readonly MomentOrderEdge[] | undefined {
   if (from === to) {
     return [];
   }
 
   const queue = [from];
   const visited = new Set([from]);
-  const predecessor = new Map<EntityId, RelationEdge>();
+  const predecessor = new Map<EntityId, MomentOrderEdge>();
 
   for (let position = 0; position < queue.length; position += 1) {
     const node = queue[position];
@@ -241,7 +243,7 @@ function findPath(
       visited.add(edge.to);
       predecessor.set(edge.to, edge);
       if (edge.to === to) {
-        const path: RelationEdge[] = [];
+        const path: MomentOrderEdge[] = [];
         let cursor = to;
         while (cursor !== from) {
           const previous = predecessor.get(cursor);
@@ -260,7 +262,7 @@ function findPath(
   return undefined;
 }
 
-function compareEdges(left: RelationEdge, right: RelationEdge): number {
+function compareEdges(left: MomentOrderEdge, right: MomentOrderEdge): number {
   return (
     compareIds(left.from, right.from) ||
     compareIds(left.to, right.to) ||

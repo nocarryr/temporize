@@ -6,11 +6,16 @@ import type {
 } from "@temporize/core";
 import { checkExactMomentConstraintValues } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
-import { checkMomentConstraints, extractMomentReferenceConstraints } from "./relations.js";
+import {
+  checkMomentConstraints,
+  extractMomentReferenceConstraints,
+} from "./relations.js";
 import type { MomentConstraintConsistency } from "./relations.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
 import type { MomentSpecificationAnalysis } from "./specifications.js";
 import type { RangeComparator } from "./ranges.js";
+import { propagateMomentRanges } from "./rangePropagation.js";
+import type { MomentRangePropagation } from "./rangePropagation.js";
 
 export type MomentModelStatus =
   | "consistent"
@@ -25,6 +30,7 @@ export interface MomentModelAnalysis<Value> {
   }[];
   readonly relationConsistency: MomentConstraintConsistency;
   readonly exactRelationAnalysis: ExactMomentConstraintAnalysis<Value>;
+  readonly rangePropagation: MomentRangePropagation<Value>;
   readonly missingReferences: readonly EntityReference<"moment">[];
 }
 
@@ -54,6 +60,11 @@ export function analyzeMomentModel<Value>(
     allConstraints,
     compare,
   );
+  const rangePropagation = propagateMomentRanges(
+    moments,
+    allConstraints,
+    compare,
+  );
   const missingReferences = findMissingReferences(moments, allConstraints);
   const hasSpecificationContradiction = specificationAnalyses.some(
     ({ analysis }) => analysis.kind === "contradiction",
@@ -61,10 +72,14 @@ export function analyzeMomentModel<Value>(
   const hasContradiction =
     hasSpecificationContradiction ||
     relationConsistency.kind === "contradiction" ||
-    exactRelationAnalysis.kind === "contradiction";
+    exactRelationAnalysis.kind === "contradiction" ||
+    rangePropagation.kind === "contradiction";
   const hasUnresolved =
     missingReferences.length > 0 ||
-    specificationAnalyses.some(({ analysis }) => analysis.kind === "unresolved") ||
+    rangePropagation.kind === "unresolved" ||
+    specificationAnalyses.some(
+      ({ analysis }) => analysis.kind === "unresolved",
+    ) ||
     exactRelationAnalysis.kind === "unresolved";
 
   return {
@@ -76,6 +91,7 @@ export function analyzeMomentModel<Value>(
     specificationAnalyses,
     relationConsistency,
     exactRelationAnalysis,
+    rangePropagation,
     missingReferences,
   };
 }
