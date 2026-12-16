@@ -31,7 +31,7 @@ import { authoredMomentSpecifications } from "../../../convex/momentSpecificatio
 import { BoundEditor } from "./BoundEditor";
 import { ConstraintMap } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
-import { momentDateLabel } from "./momentDisplay";
+import { authoredExactDate, momentDateLabel } from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
 import { relationshipTarget } from "./relationshipNavigation";
 import "./App.css";
@@ -694,10 +694,12 @@ export function MomentManager({
   const removeConstraint = useMutation(api.momentConstraints.remove);
   const orderedMoments = useMemo(
     () =>
-      [...results].sort((left, right) =>
-        left.date === undefined ? (right.date === undefined ? 0 : 1)
-          : right.date === undefined ? -1 : compareIsoDates(left.date, right.date),
-      ),
+      [...results].sort((left, right) => {
+        const leftDate = authoredExactDate(left);
+        const rightDate = authoredExactDate(right);
+        return leftDate === undefined ? (rightDate === undefined ? 0 : 1)
+          : rightDate === undefined ? -1 : compareIsoDates(leftDate, rightDate);
+      }),
     [results],
   );
   const orderedConstraints = useMemo(
@@ -893,7 +895,9 @@ export function MomentManager({
             className="timeline-rail"
             aria-label="Moments ordered by authored date"
           >
-            {orderedMoments.map((moment) => (
+            {orderedMoments.map((moment) => {
+              const date = authoredExactDate(moment);
+              return (
               <li key={moment.entityId}>
                 <button
                   className="timeline-marker"
@@ -904,9 +908,9 @@ export function MomentManager({
                   aria-pressed={moment.entityId === activeEntityId}
                   onClick={() => setSelectedEntityId(moment.entityId)}
                 >
-                  {moment.date === undefined
+                  {date === undefined
                     ? <span>{momentDateLabel(moment)}</span>
-                    : <time dateTime={moment.date}>{moment.date}</time>}
+                    : <time dateTime={date}>{date}</time>}
                   <span>{moment.name}</span>
                   {projection?.labels.has(moment.entityId) ? (
                     <span id={`projection-${moment._id}`}>
@@ -915,7 +919,8 @@ export function MomentManager({
                   ) : null}
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ol>
         )}
       </section>
@@ -939,7 +944,8 @@ export function MomentManager({
         ) : (
           orderedMoments.map((moment) => {
             const momentName = momentNames[moment._id] ?? moment.name;
-            const momentDate = momentDates[moment._id] ?? moment.date ?? "";
+            const authoredDate = authoredExactDate(moment);
+            const momentDate = momentDates[moment._id] ?? authoredDate ?? "";
             const complex = moment.specifications !== undefined &&
               (moment.specifications.length !== 1 || moment.specifications[0]?.kind === "bounded");
             const specifications = moment.specifications ??
@@ -1006,9 +1012,9 @@ export function MomentManager({
                     >
                       {moment.name}
                     </button>
-                    {moment.date === undefined
+                    {authoredDate === undefined
                       ? <span>{momentDateLabel(moment)}</span>
-                      : <time dateTime={moment.date}>{moment.date}</time>}
+                      : <time dateTime={authoredDate}>{authoredDate}</time>}
                   </div>
                   <label className="visually-hidden" htmlFor={nameId}>
                     Edit label for {moment.name}

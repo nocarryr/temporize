@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactNode } from "react";
+import { getFunctionName } from "convex/server";
+import { Children, isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import App, { MomentManager, TimelineManager } from "./App";
@@ -12,7 +13,21 @@ const queryState = vi.hoisted(() => ({
     results: Array<Record<string, unknown>>;
     status: string;
   }>,
+  manualHooks: false,
+  mutations: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
+
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) => queryState.manualHooks
+      ? [typeof initial === "function" ? (initial as () => unknown)() : initial, vi.fn()]
+      : react.useState(initial),
+    useMemo: (factory: () => unknown, deps: unknown[]) => queryState.manualHooks
+      ? factory() : react.useMemo(factory, deps),
+  };
+});
 
 vi.mock("@convex-dev/auth/react", () => ({
   useAuthActions: () => ({ signOut: vi.fn() }),
@@ -34,7 +49,8 @@ vi.mock("convex/react", () => ({
   AuthLoading: () => null,
   Unauthenticated: () => null,
   useConvex: () => ({ query: vi.fn() }),
-  useMutation: () => vi.fn(),
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
+    queryState.mutations[getFunctionName(reference)] ?? vi.fn(),
   usePaginatedQuery: () => {
     queryState.calls++;
     const page = queryState.pages.shift();
@@ -52,6 +68,8 @@ describe("App", () => {
     queryState.status = "Exhausted";
     queryState.calls = 0;
     queryState.pages = [];
+    queryState.manualHooks = false;
+    queryState.mutations = {};
   });
 
   it("renders the signed-in project workspace", () => {
@@ -219,6 +237,76 @@ describe("App", () => {
     expect(markup).not.toContain(
       "All order-only relationships are consistent with the exact dates.",
     );
+  });
+
+  it("orders, displays, and preserves a single exact authored specification without a legacy date", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const base = {
+      _creationTime: 3, ownerId: "user-1", projectId: project._id,
+      timelineId: timeline._id, createdAt: 3, updatedAt: 3,
+    };
+    queryState.pages = [{
+      status: "Exhausted",
+      results: [{
+        ...base, _id: "later", entityId: "later", name: "Later",
+        assertionId: "later-assertion", date: "2024-02-01",
+      }, {
+        ...base, _id: "modern", entityId: "modern", name: "Modern",
+        specifications: [{
+          kind: "exact", id: "modern-date", value: "2024-01-01",
+          provenance: { kind: "authored" },
+        }],
+      }],
+    }, { results: [], status: "Exhausted" }];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain('aria-label="Select Modern, 2024-01-01"');
+    expect(markup.indexOf('aria-label="Select Modern')).toBeLessThan(
+      markup.indexOf('aria-label="Select Later'),
+    );
+    expect(markup).toMatch(/id="moment-date-modern"[^>]*value="2024-01-01"/);
+    expect(markup).not.toContain("Calculated date: 2024-01-01");
+  });
+
+  it("submits a single exact specification's date when updating its Moment", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    queryState.manualHooks = true;
+    queryState.mutations["moments:update"] = vi.fn().mockResolvedValue(null);
+    queryState.pages = [{
+      status: "Exhausted",
+      results: [{
+        _id: "modern", _creationTime: 3, ownerId: "user-1",
+        projectId: project._id, timelineId: timeline._id, createdAt: 3, updatedAt: 3,
+        entityId: "modern", name: "Modern",
+        specifications: [{
+          kind: "exact", id: "modern-date", value: "2024-01-01",
+          provenance: { kind: "authored" },
+        }],
+      }],
+    }, { results: [], status: "Exhausted" }];
+    const tree = MomentManager({ project, timeline, onBack: vi.fn() });
+    function findForm(node: ReactNode): { onSubmit: (event: unknown) => void } | undefined {
+      for (const child of Children.toArray(node)) {
+        if (!isValidElement<{ children?: ReactNode; onSubmit?: (event: unknown) => void }>(child)) continue;
+        if (child.type === "form" && child.props.onSubmit !== undefined &&
+            renderToStaticMarkup(child).includes("Update Modern")) {
+          return { onSubmit: child.props.onSubmit };
+        }
+        const found = findForm(child.props.children);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    const form = findForm(tree);
+    expect(form).toBeDefined();
+    form?.onSubmit({ preventDefault() {} });
+    expect(queryState.mutations["moments:update"]).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, momentId: "modern",
+      name: "Modern", date: "2024-01-01",
+    });
   });
 
   it("shows unresolved and bounded Moments without replacing their assertions", () => {

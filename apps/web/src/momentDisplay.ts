@@ -1,7 +1,17 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
 
+export function authoredExactDate(moment: Doc<"moments">): string | undefined {
+  if (moment.specifications !== undefined) {
+    if (moment.specifications.length !== 1) return undefined;
+    const specification = moment.specifications[0];
+    return specification?.kind === "exact" ? specification.value : undefined;
+  }
+  return moment.date;
+}
+
 export function momentDateLabel(moment: Doc<"moments">): string {
-  if (moment.date !== undefined) return moment.date;
+  const date = authoredExactDate(moment);
+  if (date !== undefined) return date;
   if (moment.specifications?.some((specification) => specification.kind === "bounded")) {
     return "bounded";
   }

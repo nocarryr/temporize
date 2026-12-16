@@ -17,6 +17,7 @@ import {
 } from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
+import { authoredExactDate } from "./momentDisplay";
 
 type DateValue = ReturnType<typeof parseIsoPlainDate>;
 
@@ -101,7 +102,7 @@ export function projectTimeline(
   const propagatedById = new Map(
     analysis.orderRangePropagation.momentRanges.map((item) => [item.moment.id, item]),
   );
-  const authoredDates = new Map(moments.map((moment) => [moment.entityId, moment.date]));
+  const authoredDates = new Map(moments.map((moment) => [moment.entityId, authoredExactDate(moment)]));
   for (const result of analysis.calendar.moments) {
     const propagated = propagatedById.get(result.moment.id);
     const range = propagated?.kind !== "contradiction" ? propagated?.range : undefined;

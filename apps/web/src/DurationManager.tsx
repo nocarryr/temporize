@@ -14,17 +14,8 @@ import {
 } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { momentDateLabel } from "./momentDisplay";
+import { authoredExactDate, momentDateLabel } from "./momentDisplay";
 import { relationshipTarget } from "./relationshipNavigation";
-
-function authoredExactDate(moment: Doc<"moments">): string | undefined {
-  if (moment.specifications !== undefined) {
-    if (moment.specifications.length !== 1) return undefined;
-    const specification = moment.specifications[0];
-    return specification?.kind === "exact" ? specification.value : undefined;
-  }
-  return moment.date;
-}
 
 const units: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
 
