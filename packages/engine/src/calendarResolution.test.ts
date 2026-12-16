@@ -121,8 +121,40 @@ describe("resolveCalendarDurations", () => {
       { reason: "missing-duration", constraintId: id("missing-duration") },
     ]));
     const backwards = resolve([moment("a"), moment("b", [exact("2020-01-02")])], [one], [edge("ab", "a", "b", "one")]);
-    expect(resultFor(backwards, "a").derived).toBeUndefined();
-    expect(backwards.status).toBe("unresolved");
+    expect(resultFor(backwards, "a").derived?.value.toString()).toBe("2020-01-01");
+    expect(backwards.status).toBe("consistent");
+  });
+
+  it("uses asserted ends to derive root starts without inverting months", () => {
+    const ab = edge("ab", "a", "b", "one");
+    const result = resolve(
+      [moment("a"), moment("b", [exact("2020-01-02")]), moment("c")],
+      [duration("one", 1)],
+      [ab, edge("ac", "a", "c", "one")],
+    );
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "a").derived?.value.toString()).toBe("2020-01-01");
+    expect(resultFor(result, "a").derived?.provenance[0]?.inputs).toEqual([
+      ab.end, ab.duration, { kind: "constraint", id: ab.id },
+    ]);
+    expect(resultFor(result, "c").derived?.value.toString()).toBe("2020-01-02");
+    const conflict = resolve(
+      [moment("a"), moment("b", [exact("2020-01-02")]), moment("c", [exact("2020-01-03")])],
+      [duration("one", 1)],
+      [ab, edge("ac", "a", "c", "one")],
+    );
+    expect(conflict.status).toBe("contradiction");
+    expect(conflict.contradictions).toContainEqual({
+      reason: "conflicting-candidates", momentId: id("a"),
+    });
+    expect(resultFor(conflict, "a").derived).toBeUndefined();
+    const month = resolve(
+      [moment("a"), moment("b", [exact("2020-02-29")])],
+      [duration("month", 1, "months")],
+      [edge("ab", "a", "b", "month")],
+    );
+    expect(month.status).toBe("unresolved");
+    expect(resultFor(month, "a").derived).toBeUndefined();
   });
 
   it("reports cycles separately, blocks downstream, and checks independent assertions", () => {
@@ -404,9 +436,9 @@ describe("resolveCalendarDurations", () => {
       [duration("one", 1), duration("two", 2)],
       [edge("first", "a", "b", "one"), edge("second", "a", "b", "two")],
     );
-    expect(fixedEnd.status).toBe("unresolved");
-    expect(fixedEnd.unresolved).toContainEqual({
-      reason: "range-dependencies-unresolved",
+    expect(fixedEnd.status).toBe("contradiction");
+    expect(fixedEnd.contradictions).toContainEqual({
+      reason: "conflicting-candidates",
       momentId: id("a"),
     });
   });

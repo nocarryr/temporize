@@ -36,6 +36,9 @@ Accepted for the portable exact-date calculation slice.
   keeps derived values separate from authored specifications. Dependency cycles
   and their downstream results remain blocked rather than being treated as
   contradictions or inverted.
+- For root Moments without incoming relationships, an independently asserted
+  end can also supply a backward day/week-only candidate. Competing candidates
+  are checked before propagation; month/year inversion remains unresolved.
 - From an exact start date, bounded relationships can produce feasible end
   ranges. Intersect independent ranges and literal bounds, preserving their
   provenance. A finite bounded anchor can propagate forward through day/week
@@ -55,7 +58,7 @@ The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
 per relationship. Portable combined analysis projects derived calendar ranges
 through ordering constraints, but does not yet feed projected ranges back into
-calendar resolution, use backward evaluation in network resolution, or fully
+calendar resolution, derive arbitrary intermediate Moments backward, or fully
 resolve relative Moment bounds. The bounded
 Duration type, date-range evaluation, network resolution, and derived
 calendar-day values are not yet persisted or exposed in the workspace or

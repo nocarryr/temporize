@@ -10,6 +10,7 @@ import type {
 import {
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
+  evaluateInverseCalendarDurationConstraint,
 } from "./calendarDurations.js";
 import { analyzeCalculationDependencies } from "./dependencies.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
@@ -194,6 +195,42 @@ export function resolveCalendarDurations(
   const rangeAnchors = new Set<EntityId>();
   const derived = new Map<EntityId, CalendarResolutionMoment["derived"]>();
   const bounded = new Map<EntityId, CalendarResolutionMoment["bounded"]>();
+  const inverseSeeds = new Map<EntityId, {
+    readonly value: DateValue;
+    readonly provenance: DerivedProvenance;
+  }[]>();
+  for (const edge of edges) {
+    const source = states.get(edge.start.id);
+    const target = states.get(edge.end.id);
+    const duration = durations.get(edge.duration.id);
+    if (
+      source === undefined || source.asserted !== undefined ||
+      source.incompatible || source.relative ||
+      (incoming.get(edge.start.id)?.length ?? 0) > 0 ||
+      blocked.has(edge.start.id) ||
+      target?.asserted === undefined || target.incompatible || target.relative ||
+      duration === undefined || "bounds" in duration
+    ) {
+      continue;
+    }
+    try {
+      const evaluation = evaluateInverseCalendarDurationConstraint(
+        edge, duration, target.asserted,
+      );
+      if (evaluation.kind === "derived") {
+        const seeds = inverseSeeds.get(edge.start.id) ?? [];
+        seeds.push({ value: evaluation.expectedStart, provenance: evaluation.provenance });
+        inverseSeeds.set(edge.start.id, seeds);
+      }
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      unresolved.push({
+        reason: "unsupported-evaluation",
+        constraintId: edge.id,
+        message: error.message,
+      });
+    }
+  }
   const indegree = new Map<EntityId, number>();
   for (const moment of orderedMoments) {
     if (!blocked.has(moment.id)) {
@@ -208,6 +245,14 @@ export function resolveCalendarDurations(
     const candidates: Candidate[] = [];
     const candidateRanges: LiteralRange<DateValue>[] = [];
     const provenances: DerivedProvenance[] = [];
+    for (const seed of inverseSeeds.get(id) ?? []) {
+      candidates.push({ value: seed.value });
+      candidateRanges.push({
+        lower: { value: seed.value, inclusive: true },
+        upper: { value: seed.value, inclusive: true },
+      });
+      provenances.push(seed.provenance);
+    }
     let hasBoundedIncoming = false;
     let incomplete = false;
     let invalid = state.incompatible || invalidAssertions.has(id);
