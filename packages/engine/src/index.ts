@@ -10,3 +10,8 @@ export type {
   MomentConstraintConflict,
   MomentConstraintConsistency,
 } from "./relations.js";
+export { analyzeMomentSpecifications } from "./specifications.js";
+export type {
+  MomentSpecificationAnalysis,
+  RelativeMomentBound,
+} from "./specifications.js";
