@@ -1,0 +1,14 @@
+export { createEntityId, parseEntityId } from "./identity.js";
+export type {
+  EntityId,
+  EntityReference,
+  NamedEntity,
+} from "./identity.js";
+export type {
+  AuthoredProvenance,
+  BoundEndpoint,
+  DerivedProvenance,
+  DerivedValue,
+  TemporalRange,
+  TemporalSpecification,
+} from "./specifications.js";
