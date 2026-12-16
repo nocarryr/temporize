@@ -108,6 +108,18 @@ export const remove = mutation({
         break;
       }
       for (const timeline of timelines) {
+        while (true) {
+          const moments = await ctx.db
+            .query("moments")
+            .withIndex("by_timeline", (q) => q.eq("timelineId", timeline._id))
+            .take(100);
+          if (moments.length === 0) {
+            break;
+          }
+          for (const moment of moments) {
+            await ctx.db.delete(moment._id);
+          }
+        }
         await ctx.db.delete(timeline._id);
       }
     }

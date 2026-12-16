@@ -261,7 +261,43 @@ input:focus {
 }
 
 .timeline-row {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.create-moment {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.moment-list {
+  list-style: none;
+}
+
+.moment-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(9rem, 1fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.moment-summary {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.3rem;
+}
+
+.moment-label {
+  font-weight: 700;
+}
+
+.moment-summary time {
+  color: #52716a;
+  font-variant-numeric: tabular-nums;
 }
 
 .empty-state {
@@ -306,5 +342,10 @@ input:focus {
 
   .project-row input {
     grid-column: 1 / -1;
+  }
+
+  .create-moment,
+  .moment-row {
+    grid-template-columns: 1fr;
   }
 }

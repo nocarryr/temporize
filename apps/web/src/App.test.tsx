@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import App, { TimelineManager } from "./App";
+import App, { MomentManager, TimelineManager } from "./App";
 
 const queryState = vi.hoisted(() => ({
   results: [] as Array<Record<string, unknown>>,
@@ -92,7 +92,76 @@ describe("App", () => {
     expect(markup).toContain("Timeline name");
     expect(markup).toContain("Rename Main timeline");
     expect(markup).toContain('aria-label="Rename Main timeline"');
+    expect(markup).toContain('aria-label="Open Main timeline"');
     expect(markup).toContain('aria-label="Delete Main timeline"');
     expect(markup).toContain("Delete");
   });
+
+  it("renders chronological exact-date moment controls", () => {
+    queryState.results = [
+      {
+        _id: "moment-later",
+        _creationTime: 3,
+        ownerId: "user-1",
+        projectId: "project-1",
+        timelineId: "timeline-1",
+        entityId: "entity-later",
+        assertionId: "assertion-later",
+        name: "Later",
+        date: "2025-02-01",
+        createdAt: 3,
+        updatedAt: 3,
+      },
+      {
+        _id: "moment-earlier",
+        _creationTime: 4,
+        ownerId: "user-1",
+        projectId: "project-1",
+        timelineId: "timeline-1",
+        entityId: "entity-earlier",
+        assertionId: "assertion-earlier",
+        name: "Earlier",
+        date: "2024-02-01",
+        createdAt: 4,
+        updatedAt: 4,
+      },
+    ];
+    const project = projectFixture();
+    const timeline: Doc<"timelines"> = {
+      _id: "timeline-1" as Id<"timelines">,
+      _creationTime: 2,
+      ownerId: "user-1" as Id<"users">,
+      projectId: project._id,
+      name: "Main timeline",
+      createdAt: 2,
+      updatedAt: 2,
+    };
+
+    const markup = renderToStaticMarkup(
+      <MomentManager
+        project={project}
+        timeline={timeline}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain("Back to timelines");
+    expect(markup).toContain("Moment label");
+    expect(markup).toContain("Exact date");
+    expect(markup).toContain('aria-label="Update Earlier"');
+    expect(markup).toContain('aria-label="Delete Earlier"');
+    expect(markup.indexOf("Earlier")).toBeLessThan(markup.indexOf("Later"));
+    expect(markup).toContain('dateTime="2024-02-01"');
+  });
 });
+
+function projectFixture(): Doc<"projects"> {
+  return {
+    _id: "project-1" as Id<"projects">,
+    _creationTime: 1,
+    ownerId: "user-1" as Id<"users">,
+    name: "A project",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}

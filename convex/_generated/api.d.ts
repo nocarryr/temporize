@@ -9,6 +9,7 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as moments from "../moments.js";
 import type * as projects from "../projects.js";
 import type * as timelines from "../timelines.js";
 import type * as users from "../users.js";
@@ -21,6 +22,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  moments: typeof moments;
   projects: typeof projects;
   timelines: typeof timelines;
   users: typeof users;

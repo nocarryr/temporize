@@ -365,6 +365,7 @@ export function TimelineManager({
 }) {
   const [newTimelineName, setNewTimelineName] = useState("");
   const [timelineNames, setTimelineNames] = useState<Record<string, string>>({});
+  const [openTimeline, setOpenTimeline] = useState<Doc<"timelines"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const { results, status, loadMore } = usePaginatedQuery(
@@ -392,6 +393,21 @@ export function TimelineManager({
     } finally {
       setPending(false);
     }
+  }
+
+  if (openTimeline) {
+    return (
+      <section
+        className="panel workspace-panel"
+        aria-labelledby="timelines-heading"
+      >
+        <MomentManager
+          project={project}
+          timeline={openTimeline}
+          onBack={() => setOpenTimeline(null)}
+        />
+      </section>
+    );
   }
 
   return (
@@ -505,6 +521,15 @@ export function TimelineManager({
                     Rename
                   </button>
                   <button
+                    className="secondary-button"
+                    type="button"
+                    aria-label={`Open ${timeline.name}`}
+                    disabled={pending}
+                    onClick={() => setOpenTimeline(timeline)}
+                  >
+                    Open
+                  </button>
+                  <button
                     className="danger-button"
                     type="button"
                     aria-label={`Delete ${timeline.name}`}
@@ -534,6 +559,245 @@ export function TimelineManager({
         </button>
       ) : null}
     </section>
+  );
+}
+
+export function MomentManager({
+  project,
+  timeline,
+  onBack,
+}: {
+  project: Doc<"projects">;
+  timeline: Doc<"timelines">;
+  onBack: () => void;
+}) {
+  const [newMomentName, setNewMomentName] = useState("");
+  const [newMomentDate, setNewMomentDate] = useState("");
+  const [momentNames, setMomentNames] = useState<Record<string, string>>({});
+  const [momentDates, setMomentDates] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.moments.list,
+    { projectId: project._id, timelineId: timeline._id },
+    { initialNumItems: 25 },
+  );
+  const createMoment = useMutation(api.moments.create);
+  const updateMoment = useMutation(api.moments.update);
+  const removeMoment = useMutation(api.moments.remove);
+  const orderedMoments = [...results].sort((left, right) =>
+    left.date < right.date ? -1 : left.date > right.date ? 1 : 0,
+  );
+
+  async function runAction(action: () => Promise<unknown>, onSuccess?: () => void) {
+    setError(null);
+    setPending(true);
+    try {
+      await action();
+      onSuccess?.();
+    } catch (cause) {
+      console.error("Moment request failed:", cause);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "We couldn't complete the request. Please try again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div>
+      <div className="section-heading timeline-heading">
+        <button
+          className="secondary-button back-button"
+          type="button"
+          disabled={pending}
+          onClick={onBack}
+        >
+          Back to timelines
+        </button>
+        <p className="eyebrow">{project.name}</p>
+        <h2 id="timelines-heading">{timeline.name}</h2>
+        <p className="muted">
+          Add exact date-only moments. Dates use the ISO YYYY-MM-DD format.
+        </p>
+      </div>
+      <form
+        className="create-moment"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void runAction(
+            () =>
+              createMoment({
+                projectId: project._id,
+                timelineId: timeline._id,
+                name: newMomentName,
+                date: newMomentDate,
+              }),
+            () => {
+              setNewMomentName("");
+              setNewMomentDate("");
+            },
+          );
+        }}
+      >
+        <label className="field">
+          <span>Moment label</span>
+          <input
+            name="momentName"
+            type="text"
+            value={newMomentName}
+            onChange={(event) => setNewMomentName(event.target.value)}
+            placeholder="Name a moment"
+            maxLength={100}
+            required
+            disabled={pending}
+          />
+        </label>
+        <label className="field">
+          <span>Exact date</span>
+          <input
+            name="momentDate"
+            type="date"
+            value={newMomentDate}
+            onChange={(event) => setNewMomentDate(event.target.value)}
+            required
+            disabled={pending}
+          />
+        </label>
+        <button className="primary-button" type="submit" disabled={pending}>
+          Create moment
+        </button>
+      </form>
+      {error ? (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <ol className="project-list moment-list" aria-live="polite">
+        {status === "LoadingFirstPage" ? (
+          <li className="empty-state">Loading moments...</li>
+        ) : orderedMoments.length === 0 ? (
+          <li className="empty-state">No moments yet. Add the first date.</li>
+        ) : (
+          orderedMoments.map((moment) => {
+            const momentName = momentNames[moment._id] ?? moment.name;
+            const momentDate = momentDates[moment._id] ?? moment.date;
+            const nameId = `moment-name-${moment._id}`;
+            const dateId = `moment-date-${moment._id}`;
+            return (
+              <li className="project-item" key={moment._id}>
+                <form
+                  className="moment-row"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void runAction(
+                      () =>
+                        updateMoment({
+                          projectId: project._id,
+                          timelineId: timeline._id,
+                          momentId: moment._id,
+                          name: momentName,
+                          date: momentDate,
+                        }),
+                      () => {
+                        setMomentNames((current) => {
+                          const next = { ...current };
+                          delete next[moment._id];
+                          return next;
+                        });
+                        setMomentDates((current) => {
+                          const next = { ...current };
+                          delete next[moment._id];
+                          return next;
+                        });
+                      },
+                    );
+                  }}
+                >
+                  <div className="moment-summary">
+                    <span className="moment-label">{moment.name}</span>
+                    <time dateTime={moment.date}>{moment.date}</time>
+                  </div>
+                  <label className="visually-hidden" htmlFor={nameId}>
+                    Edit label for {moment.name}
+                  </label>
+                  <input
+                    id={nameId}
+                    name="momentName"
+                    type="text"
+                    value={momentName}
+                    onChange={(event) =>
+                      setMomentNames((current) => ({
+                        ...current,
+                        [moment._id]: event.target.value,
+                      }))
+                    }
+                    maxLength={100}
+                    required
+                    disabled={pending}
+                  />
+                  <label className="visually-hidden" htmlFor={dateId}>
+                    Edit exact date for {moment.name}
+                  </label>
+                  <input
+                    id={dateId}
+                    name="momentDate"
+                    type="date"
+                    value={momentDate}
+                    onChange={(event) =>
+                      setMomentDates((current) => ({
+                        ...current,
+                        [moment._id]: event.target.value,
+                      }))
+                    }
+                    required
+                    disabled={pending}
+                  />
+                  <button
+                    className="secondary-button"
+                    type="submit"
+                    aria-label={`Update ${moment.name}`}
+                    disabled={pending}
+                  >
+                    Update
+                  </button>
+                  <button
+                    className="danger-button"
+                    type="button"
+                    aria-label={`Delete ${moment.name}`}
+                    disabled={pending}
+                    onClick={() => {
+                      void runAction(() =>
+                        removeMoment({
+                          projectId: project._id,
+                          timelineId: timeline._id,
+                          momentId: moment._id,
+                        }),
+                      );
+                    }}
+                  >
+                    Delete
+                  </button>
+                </form>
+              </li>
+            );
+          })
+        )}
+      </ol>
+      {status === "CanLoadMore" || status === "LoadingMore" ? (
+        <button
+          className="secondary-button load-more"
+          type="button"
+          disabled={status === "LoadingMore"}
+          onClick={() => loadMore(25)}
+        >
+          {status === "LoadingMore" ? "Loading..." : "Load more"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

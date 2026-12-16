@@ -125,6 +125,18 @@ export const remove = mutation({
   handler: async (ctx, { timelineId }) => {
     const ownerId = await getOwnerId(ctx);
     await getOwnedTimeline(ctx, timelineId, ownerId);
+    while (true) {
+      const moments = await ctx.db
+        .query("moments")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (moments.length === 0) {
+        break;
+      }
+      for (const moment of moments) {
+        await ctx.db.delete(moment._id);
+      }
+    }
     await ctx.db.delete(timelineId);
     return null;
   },

@@ -41,3 +41,4 @@ export type {
   CalculationDependencyAnalysis,
   CalculationDependencyCycle,
 } from "./dependencies.js";
+export { parseIsoPlainDate } from "./dates.js";
