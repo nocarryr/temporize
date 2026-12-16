@@ -581,6 +581,53 @@ describe("evaluateCalendarDurationExpressions", () => {
         .toBe(latest.subtract({ days: 2 }).toString());
     });
 
+    it("matches forward evaluation across date limits and exclusive endpoints", () => {
+      const bases = [
+        Temporal.PlainDate.from("-271821-04-19"),
+        Temporal.PlainDate.from("2020-01-01"),
+        Temporal.PlainDate.from("+275760-09-01"),
+      ];
+      const expressions: CalendarDurationExpression[] = [
+        { components: [{ unit: "days", value: 2 }] },
+        { components: [{ unit: "weeks", value: -1 }] },
+        { components: [{ unit: "days", value: 2 }, { unit: "weeks", value: -1 }] },
+      ];
+      for (const base of bases) {
+        for (const expression of expressions) {
+          for (const inclusive of [false, true]) {
+            const lower = base.add({ days: 1 });
+            const upper = base.add({ days: 10 });
+            const inverse = evaluateInverseCalendarDurationRangeConstraint(
+              constraint, { ...duration, expression },
+              { lower: { value: lower, inclusive }, upper: { value: upper, inclusive } },
+            );
+            expect(inverse.kind).not.toBe("unresolved");
+            for (let offset = 0; offset <= 12; offset += 1) {
+              const start = base.add({ days: offset });
+              let expected = false;
+              try {
+                const forward = evaluateCalendarDurationExpressions([expression], start);
+                if (forward.kind !== "resolved") throw new Error("Missing anchor.");
+                const afterLower = Temporal.PlainDate.compare(forward.end, lower);
+                const beforeUpper = Temporal.PlainDate.compare(forward.end, upper);
+                expected = (inclusive ? afterLower >= 0 : afterLower > 0) &&
+                  (inclusive ? beforeUpper <= 0 : beforeUpper < 0);
+              } catch (error) {
+                if (!(error instanceof RangeError)) throw error;
+              }
+              const range = inverse.kind === "derived" ? inverse.expectedStart : undefined;
+              const actual = range !== undefined && range.lower !== undefined && range.upper !== undefined &&
+                (Temporal.PlainDate.compare(start, range.lower.value) > 0 ||
+                  (range.lower.inclusive && start.equals(range.lower.value))) &&
+                (Temporal.PlainDate.compare(start, range.upper.value) < 0 ||
+                  (range.upper.inclusive && start.equals(range.upper.value)));
+              expect(actual).toBe(expected);
+            }
+          }
+        }
+      }
+    });
+
     it("requires finite end ranges and leaves month/year inversions unresolved", () => {
       expect(evaluateInverseCalendarDurationRangeConstraint(
         constraint,
