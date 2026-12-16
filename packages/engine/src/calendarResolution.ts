@@ -234,7 +234,10 @@ export function resolveCalendarDurations(
     const seeds: { id: EntityId; range: LiteralRange<DateValue>; provenance: DerivedProvenance }[] = [];
     let complete = true;
     for (const edge of [...chain].reverse()) {
-      const duration = durations.get(edge.duration.id)! as DefinedCalendarDuration;
+      const duration = durations.get(edge.duration.id);
+      if (duration === undefined || "bounds" in duration) {
+        throw new Error("Inverse chain Duration is missing or bounded.");
+      }
       try {
         const range = {
           lower: { value: end, inclusive: true },
