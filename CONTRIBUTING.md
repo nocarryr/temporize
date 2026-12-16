@@ -21,7 +21,9 @@ pnpm test
 pnpm build
 ```
 
-Run the relevant checks before committing. `pnpm build` builds the web app; `pnpm test` runs the Vitest suite.
+Run the relevant checks before committing. `pnpm build` builds the web app;
+`pnpm test` runs the Vitest suite. GitHub Actions runs these checks and the
+Convex CLI's dedicated typecheck with a frozen lockfile on pushes and pull requests.
 
 ## Tooling decisions
 
