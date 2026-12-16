@@ -23,3 +23,5 @@ export type {
   ExactMomentConstraintAnalysis,
   ExactMomentConstraintConflict,
 } from "./exactRelations.js";
+export { analyzeMomentModel } from "./model.js";
+export type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
