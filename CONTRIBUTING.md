@@ -30,6 +30,9 @@ Convex CLI's dedicated typecheck with a frozen lockfile on pushes and pull reque
 - **Workspace:** pnpm workspaces with a shared dependency catalog.
 - **Web app:** React and Vite.
 - **Language:** TypeScript with strict compiler options shared from the repository root.
+- **Convex TypeScript:** `convex/tsconfig.json` extends the shared settings and
+  follows the installed Convex CLI's runtime target and libraries. Check it
+  with `pnpm exec tsc --noEmit -p convex/tsconfig.json`.
 - **Linting:** ESLint 9 with type-aware TypeScript rules, plus React, hooks, and accessibility rules. Keep TypeScript on 6.0.x until `typescript-eslint` supports a newer major or minor.
 - **Testing:** Vitest with `convex-test` for backend functions. Convex tests use the `edge-runtime` environment and register Convex Auth components explicitly.
 - **Backend:** Convex owns persisted state and enforces authentication and project ownership in its functions. The current authentication method is Convex Auth username/password; the web app reads the linked development deployment URL from root `.env.local`.

@@ -1,7 +1,12 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "allowImportingTsExtensions": true
+    "target": "ESNext",
+    "lib": ["ES2023", "DOM"],
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "jsx": "react-jsx"
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*"],
+  "exclude": ["./_generated"]
 }
