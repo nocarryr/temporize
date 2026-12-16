@@ -797,7 +797,9 @@ export function MomentManager({
             elapsed-time scale.
           </p>
         </div>
-        {orderedMoments.length === 0 ? (
+        {orderedMoments.length === 0 && status !== "Exhausted" ? (
+          <p className="empty-state">Loading timeline moments...</p>
+        ) : orderedMoments.length === 0 ? (
           <p className="empty-state">Add Moments to see the timeline.</p>
         ) : (
           <ol
@@ -1058,8 +1060,10 @@ export function MomentManager({
               const reference = momentByEntityId.get(
                 constraint.referenceEntityId,
               );
-              const subjectName = subject?.name ?? "Missing Moment";
-              const referenceName = reference?.name ?? "Missing Moment";
+              const unloadedLabel =
+                status === "Exhausted" ? "Missing Moment" : "Moment not loaded";
+              const subjectName = subject?.name ?? unloadedLabel;
+              const referenceName = reference?.name ?? unloadedLabel;
               const constraintRelation =
                 constraintRelations[constraint.constraintId] ??
                 constraint.relation;

@@ -156,15 +156,7 @@ describe("App", () => {
       },
     ];
     const project = projectFixture();
-    const timeline: Doc<"timelines"> = {
-      _id: "timeline-1" as Id<"timelines">,
-      _creationTime: 2,
-      ownerId: "user-1" as Id<"users">,
-      projectId: project._id,
-      name: "Main timeline",
-      createdAt: 2,
-      updatedAt: 2,
-    };
+    const timeline = timelineFixture(project);
 
     const markup = renderToStaticMarkup(
       <MomentManager
@@ -222,6 +214,81 @@ describe("App", () => {
       "All authored relationships are consistent with the exact dates.",
     );
   });
+
+  it("labels relationship endpoints outside the loaded Moment pages accurately", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    queryState.pages = [
+      {
+        results: [
+          {
+            _id: "moment-loaded",
+            _creationTime: 1,
+            ownerId: "user-1",
+            projectId: project._id,
+            timelineId: timeline._id,
+            entityId: "entity-loaded",
+            assertionId: "assertion-loaded",
+            name: "Loaded Moment",
+            date: "2024-01-01",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        status: "CanLoadMore",
+      },
+      {
+        results: [
+          {
+            _id: "constraint-unloaded-endpoint",
+            _creationTime: 2,
+            ownerId: "user-1",
+            projectId: project._id,
+            timelineId: timeline._id,
+            constraintId: "constraint-domain-id",
+            subjectEntityId: "entity-not-loaded",
+            relation: "before",
+            referenceEntityId: "entity-loaded",
+            provenance: { kind: "authored" },
+            createdAt: 2,
+            updatedAt: 2,
+          },
+        ],
+        status: "Exhausted",
+      },
+    ];
+
+    const markup = renderToStaticMarkup(
+      <MomentManager
+        project={project}
+        timeline={timeline}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain("Moment not loaded");
+    expect(markup).not.toContain("Missing Moment");
+  });
+
+  it("shows a loading state instead of an empty timeline while the first page loads", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    queryState.pages = [
+      { results: [], status: "LoadingFirstPage" },
+      { results: [], status: "Exhausted" },
+    ];
+
+    const markup = renderToStaticMarkup(
+      <MomentManager
+        project={project}
+        timeline={timeline}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain("Loading timeline moments...");
+    expect(markup).not.toContain("Add Moments to see the timeline.");
+  });
 });
 
 function projectFixture(): Doc<"projects"> {
@@ -232,5 +299,17 @@ function projectFixture(): Doc<"projects"> {
     name: "A project",
     createdAt: 1,
     updatedAt: 1,
+  };
+}
+
+function timelineFixture(project: Doc<"projects">): Doc<"timelines"> {
+  return {
+    _id: "timeline-1" as Id<"timelines">,
+    _creationTime: 2,
+    ownerId: project.ownerId,
+    projectId: project._id,
+    name: "Main timeline",
+    createdAt: 2,
+    updatedAt: 2,
   };
 }
