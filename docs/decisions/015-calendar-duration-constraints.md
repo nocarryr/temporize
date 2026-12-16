@@ -16,8 +16,12 @@ Accepted for the portable exact-date calculation slice.
   or contradiction; without an asserted end, the candidate is only a derived
   value, not a complete analysis of the model.
 - Without a sufficiently precise anchor, retain the assertion as unresolved;
-  never infer an anchor or invert calendar arithmetic. The derived provenance
-  records the start, duration, and constraint as inputs.
+  never infer an anchor or invert month/year calendar arithmetic. Forward
+  provenance records the start, duration, and constraint as inputs.
+- A known end can anchor a backward day/week-only calculation. Apply the
+  components in reverse order using Temporal subtraction, validate the result
+  forward, and record the end, duration, and constraint as derived inputs.
+  Month/year expressions remain unresolved in this direction.
 - Portable bounded Durations retain separately authored minimum and maximum
   expressions and inclusive or exclusive endpoints. With an exact date anchor,
   evaluate each expression independently in its authored order; compare only
@@ -51,7 +55,8 @@ The workspace persists and exposes defined Durations and their relationships;
 version-2 project archives preserve them. Duration diagnostics are currently
 per relationship. Portable combined analysis projects derived calendar ranges
 through ordering constraints, but does not yet feed projected ranges back into
-calendar resolution or fully resolve relative Moment bounds. The bounded
+calendar resolution, use backward evaluation in network resolution, or fully
+resolve relative Moment bounds. The bounded
 Duration type, date-range evaluation, network resolution, and derived
 calendar-day values are not yet persisted or exposed in the workspace or
 archives. Moments still require exact dates in persistence. Unresolved Moments,

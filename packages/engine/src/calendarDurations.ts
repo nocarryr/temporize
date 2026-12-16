@@ -76,6 +76,84 @@ export type BoundedCalendarDurationConstraintEvaluation =
       readonly provenance: DerivedProvenance;
     };
 
+export type InverseCalendarDurationConstraintEvaluation =
+  | {
+      readonly kind: "unresolved";
+      readonly reason: "missing-end" | "non-invertible-expression";
+    }
+  | {
+      readonly kind: "derived" | "consistent" | "contradiction";
+      readonly expectedStart: Temporal.PlainDate;
+      readonly evaluation: Extract<CalendarDurationEvaluation, { kind: "resolved" }>;
+      readonly provenance: DerivedProvenance;
+    };
+
+export function evaluateInverseCalendarDurationConstraint(
+  constraint: CalendarDurationConstraint,
+  duration: DefinedCalendarDuration,
+  end?: Temporal.PlainDate,
+  assertedStart?: Temporal.PlainDate,
+): InverseCalendarDurationConstraintEvaluation {
+  if (constraint.duration.id !== duration.id) {
+    throw new Error("Duration does not match the constraint reference.");
+  }
+  if (
+    constraint.start.id === constraint.end.id &&
+    end !== undefined &&
+    assertedStart !== undefined &&
+    !end.equals(assertedStart)
+  ) {
+    throw new Error("The same Moment cannot have two different exact dates.");
+  }
+  if (end === undefined) {
+    return { kind: "unresolved", reason: "missing-end" };
+  }
+  if (duration.expression.components.some((component) =>
+    component.unit !== "days" && component.unit !== "weeks",
+  )) {
+    return { kind: "unresolved", reason: "non-invertible-expression" };
+  }
+
+  let start = end;
+  for (const component of [...duration.expression.components].reverse()) {
+    switch (component.unit) {
+      case "days":
+        start = start.subtract({ days: component.value });
+        break;
+      case "weeks":
+        start = start.subtract({ weeks: component.value });
+        break;
+      default:
+        throw new Error("Only day and week components are invertible.");
+    }
+  }
+  const evaluation = evaluateCalendarDurationExpressions([duration.expression], start);
+  if (evaluation.kind !== "resolved" || !evaluation.end.equals(end)) {
+    throw new Error("Inverse calendar duration failed forward validation.");
+  }
+  const expected = assertedStart ??
+    (constraint.start.id === constraint.end.id ? end : undefined);
+
+  return {
+    kind: expected === undefined
+      ? "derived"
+      : start.equals(expected)
+        ? "consistent"
+        : "contradiction",
+    expectedStart: start,
+    evaluation,
+    provenance: {
+      kind: "derived",
+      inputs: [
+        constraint.end,
+        constraint.duration,
+        { id: constraint.id, kind: "constraint" },
+      ],
+      method: "inverse-day-week-duration-constraint",
+    },
+  };
+}
+
 export function evaluateBoundedCalendarDurationConstraint(
   constraint: CalendarDurationConstraint,
   duration: BoundedCalendarDuration,
