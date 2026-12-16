@@ -1,5 +1,6 @@
 export {
   parseProjectArchive,
+  PROJECT_ARCHIVE_LIMITS,
   ProjectArchiveError,
   stringifyProjectArchive,
 } from "./project.js";

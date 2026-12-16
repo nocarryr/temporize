@@ -12,6 +12,7 @@ import {
   Authenticated,
   AuthLoading,
   Unauthenticated,
+  useConvex,
   useMutation,
   usePaginatedQuery,
 } from "convex/react";
@@ -189,6 +190,7 @@ function ProjectDashboard() {
     { initialNumItems: 25 },
   );
   const createProject = useMutation(api.projects.create);
+  const importProject = useMutation(api.projects.importArchive);
   const renameProject = useMutation(api.projects.rename);
   const removeProject = useMutation(api.projects.remove);
 
@@ -276,6 +278,25 @@ function ProjectDashboard() {
             Create project
           </button>
         </form>
+        <label className="field archive-import-field">
+          <span>Import project JSON</span>
+          <input
+            type="file"
+            accept=".json,application/json"
+            disabled={pending}
+            onChange={(event) => {
+              const input = event.currentTarget;
+              const file = input.files?.[0];
+              input.value = "";
+              if (file === undefined) {
+                return;
+              }
+              void runAction(async () => {
+                await importProject({ json: await file.text() });
+              });
+            }}
+          />
+        </label>
         {error ? (
           <p className="error-message" role="alert">
             {error}
@@ -387,6 +408,7 @@ export function TimelineManager({
   project: Doc<"projects">;
   onBack: () => void;
 }) {
+  const convex = useConvex();
   const [newTimelineName, setNewTimelineName] = useState("");
   const [timelineNames, setTimelineNames] = useState<Record<string, string>>({});
   const [openTimeline, setOpenTimeline] = useState<Doc<"timelines"> | null>(null);
@@ -448,6 +470,22 @@ export function TimelineManager({
           </button>
           <h2 id="timelines-heading">{project.name}</h2>
           <p className="muted">Manage the timelines in this project.</p>
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              void runAction(async () => {
+                const json = await convex.query(
+                  api.projects.exportArchive,
+                  { projectId: project._id },
+                );
+                downloadProjectArchive(project.name, json);
+              });
+            }}
+          >
+            Export project JSON
+          </button>
         </div>
       </div>
       <form
@@ -673,7 +711,12 @@ export function MomentManager({
                 kind: "exact",
                 id: parseEntityId(moment.assertionId),
                 value: moment.date,
-                provenance: { kind: "authored" },
+                provenance: {
+                  kind: "authored",
+                  ...(moment.provenanceSource === undefined
+                    ? {}
+                    : { source: moment.provenanceSource }),
+                },
               },
             ],
           };
@@ -692,7 +735,7 @@ export function MomentManager({
             id: parseEntityId(constraint.referenceEntityId),
             kind: "moment",
           },
-          provenance: { kind: "authored" },
+          provenance: constraint.provenance,
         }),
       ),
       compareIsoDates,
@@ -1274,6 +1317,24 @@ export function MomentManager({
 
 function compareIsoDates(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function downloadProjectArchive(projectName: string, json: string): void {
+  const safeName =
+    projectName
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "project";
+  const url = URL.createObjectURL(
+    new Blob([json], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${safeName}.temporize.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function authErrorMessage(userError: UsernamePasswordError) {

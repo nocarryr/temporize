@@ -32,6 +32,7 @@ vi.mock("convex/react", () => ({
   Authenticated: ({ children }: { children: ReactNode }) => children,
   AuthLoading: () => null,
   Unauthenticated: () => null,
+  useConvex: () => ({ query: vi.fn() }),
   useMutation: () => vi.fn(),
   usePaginatedQuery: () => {
     const page = queryState.pages.shift();
@@ -68,6 +69,7 @@ describe("App", () => {
     expect(markup).toContain("Your projects");
     expect(markup).toContain('aria-label="Open A project"');
     expect(markup).toContain("Rename A project");
+    expect(markup).toContain("Import project JSON");
   });
 
   it("renders accessible timeline management controls", () => {
@@ -96,6 +98,7 @@ describe("App", () => {
     );
 
     expect(markup).toContain("Back to projects");
+    expect(markup).toContain("Export project JSON");
     expect(markup).toContain("Create timeline");
     expect(markup).toContain("Timeline name");
     expect(markup).toContain("Rename Main timeline");

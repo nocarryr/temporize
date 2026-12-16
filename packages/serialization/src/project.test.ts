@@ -173,9 +173,29 @@ describe("project archive serialization", () => {
       parseProjectArchive(JSON.stringify(tooManyRecords)),
     ).toThrow(/1000-record limit/);
 
+    const project = validProject();
+    const firstTimeline = project.timelines[0]!;
+    const firstMoment = firstTimeline.moments[0]!;
     const oversizedProject: PortableProject = {
-      ...validProject(),
-      name: "é".repeat(250_000),
+      ...project,
+      timelines: [
+        {
+          ...firstTimeline,
+          moments: [
+            {
+              ...firstMoment,
+              specifications: firstMoment.specifications.map((specification) => ({
+                ...specification,
+                provenance: {
+                  kind: "authored",
+                  source: "é".repeat(250_000),
+                },
+              })),
+            },
+            ...firstTimeline.moments.slice(1),
+          ],
+        },
+      ],
     };
     expect(() =>
       parseProjectArchive(JSON.stringify(oversizedProject)),
@@ -208,4 +228,16 @@ describe("project archive serialization", () => {
       /unsupported field.*ownerId/,
     );
   });
+
+  it.each([" padded ", "x".repeat(101)])(
+    "rejects names that cannot be persisted without changing them",
+    (name) => {
+      const archive = asJsonValue(validProject());
+      archive.name = name;
+
+      expect(() => parseProjectArchive(JSON.stringify(archive))).toThrow(
+        /surrounding whitespace|at most 100 characters/,
+      );
+    },
+  );
 });

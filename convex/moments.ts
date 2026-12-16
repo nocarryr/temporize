@@ -22,6 +22,7 @@ const momentValidator = v.object({
   assertionId: v.string(),
   name: v.string(),
   date: v.string(),
+  provenanceSource: v.optional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
 });

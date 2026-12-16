@@ -32,4 +32,10 @@ Run the relevant checks before committing. `pnpm build` builds the web app; `pnp
 - **Testing:** Vitest with `convex-test` for backend functions. Convex tests use the `edge-runtime` environment and register Convex Auth components explicitly.
 - **Backend:** Convex owns persisted state and enforces authentication and project ownership in its functions. The current authentication method is Convex Auth username/password; the web app reads the linked development deployment URL from root `.env.local`.
 
-Keep temporal domain and calculation code independent of Convex. Preserve the project outline as the specification; record decisions that resolve its open questions separately rather than editing the outline. Portable domain types and calculations live in [`packages/core`](./packages/core/) and [`packages/engine`](./packages/engine/); resolved choices are recorded in [`docs/decisions/`](./docs/decisions/).
+Keep temporal domain and calculation code independent of Convex. Preserve the
+project outline as the specification; record decisions that resolve its open
+questions separately rather than editing the outline. Portable domain types
+and calculations live in [`packages/core`](./packages/core/) and
+[`packages/engine`](./packages/engine/), while versioned JSON archive validation
+and serialization live in [`packages/serialization`](./packages/serialization/).
+Resolved choices are recorded in [`docs/decisions/`](./docs/decisions/).

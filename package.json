@@ -19,6 +19,7 @@
     "@eslint/js": "catalog:",
     "@temporize/core": "workspace:*",
     "@temporize/engine": "workspace:*",
+    "@temporize/serialization": "workspace:*",
     "convex": "catalog:",
     "convex-test": "catalog:",
     "eslint": "catalog:",

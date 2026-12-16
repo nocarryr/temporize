@@ -263,6 +263,9 @@ importers:
       '@temporize/engine':
         specifier: workspace:*
         version: link:packages/engine
+      '@temporize/serialization':
+        specifier: workspace:*
+        version: link:packages/serialization
       convex:
         specifier: 'catalog:'
         version: 1.51.2(react@19.3.1)

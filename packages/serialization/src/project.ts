@@ -13,8 +13,11 @@ import type { PortableProject, PortableTimeline } from "./types.js";
 
 const PROJECT_FORMAT = "temporize-project";
 const PROJECT_VERSION = 1;
-const MAX_ARCHIVE_BYTES = 500_000;
-const MAX_RECORDS = 1_000;
+export const PROJECT_ARCHIVE_LIMITS = {
+  maxBytes: 500_000,
+  maxRecords: 1_000,
+} as const;
+const MAX_NAME_LENGTH = 100;
 const MOMENT_RELATIONS = new Set<MomentRelation>([
   "before",
   "after",
@@ -30,8 +33,14 @@ export class ProjectArchiveError extends Error {
 }
 
 export function parseProjectArchive(json: string): PortableProject {
-  if (new TextEncoder().encode(json).byteLength > MAX_ARCHIVE_BYTES) {
-    fail("$", `archive exceeds the ${MAX_ARCHIVE_BYTES}-byte limit`);
+  if (
+    new TextEncoder().encode(json).byteLength >
+    PROJECT_ARCHIVE_LIMITS.maxBytes
+  ) {
+    fail(
+      "$",
+      `archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxBytes}-byte limit`,
+    );
   }
 
   let value: unknown;
@@ -47,8 +56,14 @@ export function parseProjectArchive(json: string): PortableProject {
 
 export function stringifyProjectArchive(project: PortableProject): string {
   const json = JSON.stringify(parseArchive(project), null, 2);
-  if (new TextEncoder().encode(json).byteLength > MAX_ARCHIVE_BYTES) {
-    fail("$", `archive exceeds the ${MAX_ARCHIVE_BYTES}-byte limit`);
+  if (
+    new TextEncoder().encode(json).byteLength >
+    PROJECT_ARCHIVE_LIMITS.maxBytes
+  ) {
+    fail(
+      "$",
+      `archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxBytes}-byte limit`,
+    );
   }
   return json;
 }
@@ -80,8 +95,11 @@ function parseArchive(value: unknown): PortableProject {
       total + 1 + timeline.moments.length + timeline.constraints.length,
     0,
   );
-  if (recordCount > MAX_RECORDS) {
-    fail("$.timelines", `archive exceeds the ${MAX_RECORDS}-record limit`);
+  if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
+    fail(
+      "$.timelines",
+      `archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit`,
+    );
   }
 
   return {
@@ -317,6 +335,12 @@ function expectName(value: unknown, path: string): string {
   const name = expectString(value, path);
   if (name.trim().length === 0) {
     fail(path, "must be a non-empty name");
+  }
+  if (name !== name.trim()) {
+    fail(path, "must not have surrounding whitespace");
+  }
+  if (name.length > MAX_NAME_LENGTH) {
+    fail(path, `must be at most ${MAX_NAME_LENGTH} characters`);
   }
   return name;
 }
