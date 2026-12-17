@@ -4,6 +4,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   describeMomentSpecification,
+  entityDisplayName,
   momentResolutionLabel,
 } from "./momentDisplay";
 import type { MomentResolution } from "./momentDisplay";
@@ -207,10 +208,10 @@ export function BoundEditor({
                       ) : null}
                       {moments.map((choice) => (
                         <option key={choice.entityId} value={choice.entityId}>
-                          {choice.name} ({momentResolutionLabel(
+                          {entityDisplayName(choice, moments)} ({momentResolutionLabel(
                             choice,
                             momentResolutions?.get(choice.entityId),
-                          )}) — {choice.entityId}
+                          )})
                         </option>
                       ))}
                     </select>

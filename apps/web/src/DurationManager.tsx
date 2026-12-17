@@ -17,6 +17,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   authoredExactDate,
+  entityDisplayName,
   momentResolutionLabel,
 } from "./momentDisplay";
 import type { MomentResolution } from "./momentDisplay";
@@ -29,6 +30,27 @@ type BoundDraft = {
   inclusive: boolean;
 };
 type BoundsDraft = { minimum?: BoundDraft; maximum?: BoundDraft };
+
+function describeComponents(components: readonly CalendarDurationComponent[]): string {
+  return components.map(({ value, unit }) =>
+    `${value} ${Math.abs(value) === 1 ? unit.slice(0, -1) : unit}`,
+  ).join(", then ");
+}
+
+function describeDuration(duration: Doc<"durations">): string {
+  if (Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
+    Number(duration.unresolved === true) !== 1) return "Invalid specification";
+  if (duration.unresolved) return "Unresolved";
+  if (duration.components) return `Exact: ${describeComponents(duration.components)}`;
+  if (duration.bounds) {
+    const { minimum, maximum } = duration.bounds;
+    return [
+      minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeComponents(minimum.expression.components)}`,
+      maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeComponents(maximum.expression.components)}`,
+    ].filter(Boolean).join("; ");
+  }
+  return "Invalid specification";
+}
 
 function authoredDateRange(moment: Doc<"moments">) {
   const exact = authoredExactDate(moment);
@@ -246,6 +268,14 @@ export function DurationManager({
   const selectedDuration = durations.some((item) => item.entityId === durationId)
     ? durationId
     : durations[0]?.entityId ?? "";
+  const momentHint = (id: string) => {
+    const moment = moments.find((item) => item.entityId === id);
+    return moment ? momentResolutionLabel(moment, momentResolutions?.get(id)) : undefined;
+  };
+  const durationHint = (id: string) => {
+    const duration = durations.find((item) => item.entityId === id);
+    return duration ? describeDuration(duration) : undefined;
+  };
 
   async function runAction(action: () => Promise<unknown>, onSuccess?: () => void) {
     setError(null);
@@ -288,7 +318,7 @@ export function DurationManager({
           compares the resulting date with the end Moment.
         </p>
       </div>
-      <form onSubmit={create}>
+      <form className="duration-create" onSubmit={create}>
         <label className="field">
           <span>Duration name</span>
           <input value={name} onChange={(event) => setName(event.target.value)}
@@ -391,6 +421,11 @@ export function DurationManager({
             }));
             return (
               <li className="project-item" key={duration.entityId}>
+                <details className="duration-details">
+                <summary>
+                  <strong>{entityDisplayName(duration, durations)}</strong>
+                  <span>{describeDuration(duration)}</span>
+                </summary>
                 <form
                   id={relationshipTarget("duration-entity", duration._id)}
                   tabIndex={-1}
@@ -711,6 +746,7 @@ export function DurationManager({
                       }))}>Convert to unresolved (discard saved specification)</button>
                   ) : null}
                 </details>
+                </details>
               </li>
             );
           })}
@@ -742,31 +778,31 @@ export function DurationManager({
           }));
         }}>
           <label className="field"><span>Start Moment</span>
-            <select value={selectedStart} onChange={(event) => setStartId(event.target.value)} disabled={pending}>
+            <select aria-label="Start Moment" aria-describedby="new-duration-start-hint"
+              value={selectedStart} onChange={(event) => setStartId(event.target.value)} disabled={pending}>
               {moments.map((moment) => <option key={moment.entityId} value={moment.entityId}>
-                {moment.name} ({momentResolutionLabel(
-                  moment,
-                  momentResolutions?.get(moment.entityId),
-                )})
+                {entityDisplayName(moment, moments)}
               </option>)}
             </select>
+            <small id="new-duration-start-hint" className="field-hint">{momentHint(selectedStart)}</small>
           </label>
           <label className="field"><span>Duration</span>
-            <select value={selectedDuration} onChange={(event) => setDurationId(event.target.value)} disabled={pending}>
+            <select aria-label="Duration" aria-describedby="new-duration-value-hint"
+              value={selectedDuration} onChange={(event) => setDurationId(event.target.value)} disabled={pending}>
               {durations.map((duration) => <option key={duration.entityId} value={duration.entityId}>
-                {duration.name}
+                {entityDisplayName(duration, durations)}
               </option>)}
             </select>
+            <small id="new-duration-value-hint" className="field-hint">{durationHint(selectedDuration)}</small>
           </label>
           <label className="field"><span>End Moment</span>
-            <select value={selectedEnd} onChange={(event) => setEndId(event.target.value)} disabled={pending}>
+            <select aria-label="End Moment" aria-describedby="new-duration-end-hint"
+              value={selectedEnd} onChange={(event) => setEndId(event.target.value)} disabled={pending}>
               {moments.map((moment) => <option key={moment.entityId} value={moment.entityId}>
-                {moment.name} ({momentResolutionLabel(
-                  moment,
-                  momentResolutions?.get(moment.entityId),
-                )})
+                {entityDisplayName(moment, moments)}
               </option>)}
             </select>
+            <small id="new-duration-end-hint" className="field-hint">{momentHint(selectedEnd)}</small>
           </label>
           <button type="submit" className="primary-button" disabled={pending}>Add duration relationship</button>
         </form>
@@ -790,6 +826,15 @@ export function DurationManager({
             const duration = durations.find((item) => item.entityId === constraint.durationEntityId);
             const missingMoment = momentStatus === "Exhausted" ? "Missing Moment" : "Moment not loaded";
             const missingDuration = status === "Exhausted" ? "Missing Duration" : "Duration not loaded";
+            const relationshipName = `${start ? entityDisplayName(start, moments) : missingMoment} + ${
+              duration ? entityDisplayName(duration, durations) : missingDuration
+            } = ${end ? entityDisplayName(end, moments) : missingMoment}`;
+            const duplicate = constraints.some((other) =>
+              other._id !== constraint._id && other.startEntityId === constraint.startEntityId &&
+              other.endEntityId === constraint.endEntityId && other.durationEntityId === constraint.durationEntityId,
+            );
+            const accessibleRelationshipName = duplicate
+              ? `${relationshipName} (${constraint.constraintId})` : relationshipName;
             let elapsedDays: number | undefined;
             let elapsedError: string | undefined;
             let envelope: { lower: number; upper: number } | undefined;
@@ -888,9 +933,9 @@ export function DurationManager({
                       upper ? `${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}` : "",
                     ].filter(Boolean).join(" and ");
                     result = `${evaluation.kind === "consistent"
-                      ? "This relationship is consistent"
+                      ? resolutionIsConditional ? "This relationship is conditionally consistent" : "This relationship is consistent"
                       : evaluation.kind === "derived"
-                        ? "This relationship has a derived end range"
+                        ? resolutionIsConditional ? "This relationship has a conditionally derived end range" : "This relationship has a derived end range"
                         : "This relationship conflicts"}: expected ${range}.`;
                   }
                 } else if (duration.components) {
@@ -929,10 +974,7 @@ export function DurationManager({
                 ) : null}
                 {moments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({momentResolutionLabel(
-                      moment,
-                      momentResolutions?.get(moment.entityId),
-                    )})
+                    {entityDisplayName(moment, moments)}
                   </option>
                 ))}
               </>
@@ -942,7 +984,7 @@ export function DurationManager({
                 <form
                   id={relationshipTarget("duration", constraint._id)}
                   tabIndex={-1}
-                  aria-label={`Edit Duration relationship ${constraint.constraintId}`}
+                  aria-label={`Edit Duration relationship ${accessibleRelationshipName}`}
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(
@@ -963,17 +1005,14 @@ export function DurationManager({
                   }}
                 >
                   <p>
-                    {start?.name ?? missingMoment} +{" "}
-                    {duration?.name ?? missingDuration} ={" "}
-                    {end?.name ?? missingMoment}
+                    {relationshipName}
                   </p>
                   <div className="create-constraint">
                     <label className="field">
-                      <span>
-                        Edit start Moment for relationship{" "}
-                        {constraint.constraintId}
-                      </span>
+                      <span>Start Moment</span>
                       <select
+                        aria-label={`Edit start Moment for ${accessibleRelationshipName}`}
+                        aria-describedby={`duration-start-hint-${constraint._id}`}
                         value={draft.startEntityId}
                         disabled={pending}
                         onChange={(event) =>
@@ -988,13 +1027,15 @@ export function DurationManager({
                       >
                         {momentOptions(draft.startEntityId)}
                       </select>
+                      <small className="field-hint" id={`duration-start-hint-${constraint._id}`}>
+                        {momentHint(draft.startEntityId)}
+                      </small>
                     </label>
                     <label className="field">
-                      <span>
-                        Edit Duration for relationship{" "}
-                        {constraint.constraintId}
-                      </span>
+                      <span>Duration</span>
                       <select
+                        aria-label={`Edit Duration for ${accessibleRelationshipName}`}
+                        aria-describedby={`duration-value-hint-${constraint._id}`}
                         value={draft.durationEntityId}
                         disabled={pending}
                         onChange={(event) =>
@@ -1016,17 +1057,19 @@ export function DurationManager({
                         ) : null}
                         {durations.map((item) => (
                           <option key={item.entityId} value={item.entityId}>
-                            {item.name}
+                            {entityDisplayName(item, durations)}
                           </option>
                         ))}
                       </select>
+                      <small className="field-hint" id={`duration-value-hint-${constraint._id}`}>
+                        {durationHint(draft.durationEntityId)}
+                      </small>
                     </label>
                     <label className="field">
-                      <span>
-                        Edit end Moment for relationship{" "}
-                        {constraint.constraintId}
-                      </span>
+                      <span>End Moment</span>
                       <select
+                        aria-label={`Edit end Moment for ${accessibleRelationshipName}`}
+                        aria-describedby={`duration-end-hint-${constraint._id}`}
                         value={draft.endEntityId}
                         disabled={pending}
                         onChange={(event) =>
@@ -1041,6 +1084,9 @@ export function DurationManager({
                       >
                         {momentOptions(draft.endEntityId)}
                       </select>
+                      <small className="field-hint" id={`duration-end-hint-${constraint._id}`}>
+                        {momentHint(draft.endEntityId)}
+                      </small>
                     </label>
                     <button
                       type="submit"
@@ -1075,7 +1121,7 @@ export function DurationManager({
                     type="button"
                     className="danger-button"
                     disabled={pending}
-                    aria-label={`Delete duration relationship ${constraint.constraintId}`}
+                    aria-label={`Delete duration relationship ${accessibleRelationshipName}`}
                     onClick={() =>
                       void runAction(() =>
                         removeConstraint({

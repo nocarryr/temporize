@@ -233,20 +233,24 @@ describe("DurationManager", () => {
     expect(markup).toContain("Component 2 value for Month and day");
     expect(markup).toContain("Component 1 unit for Month and day");
     expect(markup).toContain("Component 2 unit for Month and day");
+    expect(markup).toContain("Exact: 1 month, then 1 day");
+    expect(markup).toContain('aria-describedby="new-duration-value-hint"');
+    expect(markup).toContain('id="new-duration-value-hint" class="field-hint">Exact: 1 month, then 1 day');
+    expect(markup).toContain('value="duration-domain" selected="">Month and day</option>');
     expect(markup).toContain('aria-label="Update Month and day"');
     expect(markup).toContain('aria-label="Add component to Month and day"');
     expect(markup).toContain(
-      "Edit start Moment for relationship constraint",
+      "Edit start Moment for Start + Month and day = End",
     );
     expect(markup).toContain(
-      "Edit Duration for relationship constraint",
+      "Edit Duration for Start + Month and day = End",
     );
     expect(markup).toContain(
-      "Edit end Moment for relationship constraint",
+      "Edit end Moment for Start + Month and day = End",
     );
     expect(markup).toContain(">Update relationship</button>");
     expect(markup).toContain(
-      'aria-label="Delete duration relationship constraint"',
+      'aria-label="Delete duration relationship Start + Month and day = End"',
     );
     expect(markup).toContain(
       "This relationship is consistent with the resolved Moment dates: expected 2020-03-01.",
@@ -990,22 +994,28 @@ describe("DurationManager", () => {
         durationEntityId: "duration-domain", provenance: { kind: "authored" },
       }], status: "Exhausted" },
     ];
-    const render = (items: Doc<"moments">[]) => {
+    const render = (items: Doc<"moments">[], conditional = false) => {
       queryState.pages = [...pages];
       return renderToStaticMarkup(
-        <DurationManager project={project} timeline={timeline} moments={items} momentStatus="Exhausted" />,
+        <DurationManager project={project} timeline={timeline} moments={items} momentStatus="Exhausted"
+          momentResolutions={conditional
+            ? new Map([["start", { state: "derived", date: "2020-01-30", conditional: true }]])
+            : undefined} />,
       );
     };
     const conflict = render(moments);
     expect(conflict).toContain("Minimum component 1 value for Window");
     expect(conflict).toContain("Maximum component 2 unit for Window");
     expect(conflict).toContain("Maximum boundary for Window");
+    expect(conflict).toContain("At least 30 days; Less than 1 month, then 1 day");
     expect(conflict).toContain("This relationship conflicts: expected on or after 2020-02-29 and before 2020-03-01.");
     expect(render([moments[0]!, { ...moments[1]!, date: "2020-02-29" }]))
       .toContain("This relationship is consistent:");
     const { date, ...undated } = moments[1]!;
     expect(date).toBe("2020-03-01");
     expect(render([moments[0]!, undated])).toContain("This relationship has a derived end range:");
+    expect(render([moments[0]!, undated], true))
+      .toContain("This relationship has a conditionally derived end range:");
   });
 
   it("creates and renames unresolved Durations and reports unresolved relationships", async () => {

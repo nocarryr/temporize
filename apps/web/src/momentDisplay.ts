@@ -1,5 +1,14 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
 
+export function entityDisplayName<T extends { name: string; entityId: string }>(
+  entity: T,
+  entities: readonly T[],
+): string {
+  return entities.some((other) => other.entityId !== entity.entityId && other.name === entity.name)
+    ? `${entity.name} (${entity.entityId})`
+    : entity.name;
+}
+
 export interface MomentResolution {
   readonly state: "specified" | "derived" | "unresolved";
   readonly date?: string;

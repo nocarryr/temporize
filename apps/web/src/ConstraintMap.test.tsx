@@ -43,15 +43,17 @@ describe("ConstraintMap", () => {
     expect(markup).toContain("is after →");
     expect(markup).toContain("start ");
     expect(markup).toContain("→ end");
-    expect(markup).toContain("Duration: Delay (d)");
-    expect(markup).toContain('aria-label="Edit Duration Delay (d)"');
+    expect(markup).toContain("Duration: Delay</span>");
+    expect(markup).toContain("Moment: A</button>");
+    expect(markup).not.toContain("Moment: A (a)");
+    expect(markup).toContain('aria-label="Edit Duration Delay"');
     expect(markup).toContain('href="#edit-duration-entity-1-d"');
     expect(markup).toContain("Authored minimum bound:");
     expect(markup).toContain("(exclusive)");
     expect(markup).toContain("Authored maximum bound:");
     expect(markup).toContain("Moment missing (c)");
     expect(markup).toContain("(inclusive)");
-    expect(markup).toContain('aria-label="Edit Moment A (a)"');
+    expect(markup).toContain('aria-label="Edit Moment A"');
     expect(markup).toContain('href="#edit-moment-1-a"');
     expect(markup).not.toContain('aria-label="Edit Moment C (c)"');
   });
@@ -59,12 +61,36 @@ describe("ConstraintMap", () => {
   it("does not offer an entity editor for missing or invalid Durations", () => {
     const invalid = renderToStaticMarkup(<ConstraintMap {...props()}
       durations={[{ ...duration, unresolved: true }]} />);
-    expect(invalid).toContain("Duration: Delay (d)");
+    expect(invalid).toContain("Duration: Delay</span>");
     expect(invalid).toContain("(invalid specification)");
-    expect(invalid).not.toContain('aria-label="Edit Duration Delay (d)"');
+    expect(invalid).not.toContain('aria-label="Edit Duration Delay"');
     const missing = renderToStaticMarkup(<ConstraintMap {...props()} durations={[]} />);
     expect(missing).toContain("Duration: missing (d)");
-    expect(missing).not.toContain('aria-label="Edit Duration Delay (d)"');
+    expect(missing).not.toContain('aria-label="Edit Duration Delay"');
+  });
+
+  it("shows identifiers only when loaded entity names collide", () => {
+    const input = {
+      ...props(),
+      moments: [{ ...moment("a"), name: "Same" }, { ...moment("b"), name: "Same" }],
+      durations: [duration, { ...duration, _id: "other" as Doc<"durations">["_id"], entityId: "other" }],
+    };
+    const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
+    expect(markup).toContain("Moment: Same (a)");
+    expect(markup).toContain("Moment: Same (b)");
+    expect(markup).toContain("Duration: Delay (d)");
+  });
+
+  it("distinguishes identical relationships without losing their separate targets", () => {
+    const input = {
+      ...props(),
+      durationConstraints: [edge("first", "a", "b"), edge("second", "a", "b")],
+    };
+    const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
+    expect(markup).toContain('aria-label="Select Duration relationship A + Delay = B (first)"');
+    expect(markup).toContain('aria-label="Select Duration relationship A + Delay = B (second)"');
+    expect(markup).toContain('href="#edit-duration-5-first"');
+    expect(markup).toContain('href="#edit-duration-6-second"');
   });
 
   it("distinguishes incomplete pages from missing references by type", () => {
@@ -92,9 +118,9 @@ describe("ConstraintMap", () => {
     expect(markup).toContain("Dependency cycle warning");
     expect(markup).toContain("not necessarily contradictions");
     expect(markup).toContain("Order relationships are not included");
-    expect(markup).toContain("Duration relationship ab");
-    expect(markup).toContain('aria-label="Edit cyclic Duration relationship ba"');
-    expect(markup).not.toContain('aria-label="Edit cyclic Duration relationship ac"');
+    expect(markup).toContain("Duration relationship A + Delay = B");
+    expect(markup).toContain('aria-label="Edit cyclic Duration relationship B + Delay = A"');
+    expect(markup).not.toContain('aria-label="Edit cyclic Duration relationship A + Delay = C"');
     expect(renderToStaticMarkup(<ConstraintMap {...props()}
       moments={[moment("a"), moment("b")]} />)).not.toContain("Dependency cycle warning");
     expect(renderToStaticMarkup(<ConstraintMap {...props()}
@@ -111,8 +137,8 @@ describe("ConstraintMap", () => {
     const boundCycle = renderToStaticMarkup(<ConstraintMap {...common} />);
     expect(boundCycle).toContain("Dependency cycle warning");
     expect(boundCycle).toContain("structural dependencies, not necessarily");
-    expect(boundCycle).toContain('aria-label="Edit cyclic minimum bound for Moment A, assertion bound"');
-    expect(boundCycle).toContain('aria-label="Edit cyclic minimum bound for Moment B, assertion bound"');
+    expect(boundCycle).toContain('aria-label="Edit cyclic minimum bound for Moment A"');
+    expect(boundCycle).toContain('aria-label="Edit cyclic minimum bound for Moment B"');
     const mixed = renderToStaticMarkup(<ConstraintMap {...common}
       moments={[moment("a", bounded("b")), moment("b")]}
       durationConstraints={[edge("ab", "a", "b")]} />);
@@ -136,7 +162,7 @@ describe("ConstraintMap", () => {
         ];
       });
     }
-    const endpoint = buttons(tree).find((button) => button["aria-label"] === "Select Moment B (b)");
+    const endpoint = buttons(tree).find((button) => button["aria-label"] === "Select Moment B");
     expect(endpoint).toBeDefined();
     endpoint?.onClick?.();
     expect(input.onSelectMoment).toHaveBeenCalledWith("b");
@@ -149,13 +175,13 @@ describe("ConstraintMap", () => {
         ];
       });
     }
-    const edit = editLinks(tree).find((link) => link.label === "Edit Moment B (b)");
+    const edit = editLinks(tree).find((link) => link.label === "Edit Moment B");
     expect(edit).toBeDefined();
     edit?.onNavigate?.();
     expect(input.onSelectMoment).toHaveBeenCalledTimes(2);
     const updated = renderToStaticMarkup(<ConstraintMap {...input} selectedEntityId="b" />);
-    expect(updated).toMatch(/aria-pressed="true" aria-label="Select Moment B \(b\)"/);
-    expect(updated).toMatch(/aria-pressed="false" aria-label="Select Moment A \(a\)"/);
+    expect(updated).toMatch(/aria-pressed="true" aria-label="Select Moment B"/);
+    expect(updated).toMatch(/aria-pressed="false" aria-label="Select Moment A"/);
   });
 
   it("selects typed records independently, including duplicate identifiers, and clears selection", () => {
@@ -173,16 +199,16 @@ describe("ConstraintMap", () => {
     }
     const initial = buttons(ConstraintMap(input));
     initial.find((button) => button["aria-label"] ===
-      "Select Moment relationship same (record order)")?.onClick?.();
+      "Select Moment relationship A is after B")?.onClick?.();
     expect(input.onSelectRelationship).toHaveBeenLastCalledWith({ kind: "order", id: "order" });
     initial.find((button) => button["aria-label"] ===
-      "Select Duration relationship order (record order)")?.onClick?.();
+      "Select Duration relationship A + Delay = B")?.onClick?.();
     expect(input.onSelectRelationship).toHaveBeenLastCalledWith({ kind: "duration", id: "order" });
 
     const selected = { kind: "duration" as const, id: "order" as Doc<"durationConstraints">["_id"] };
     const markup = renderToStaticMarkup(<ConstraintMap {...input} selectedRelationship={selected} />);
-    expect(markup).toMatch(/aria-pressed="true" aria-label="Select Duration relationship order/);
-    expect(markup).toMatch(/aria-pressed="false" aria-label="Select Moment relationship same/);
+    expect(markup).toMatch(/aria-pressed="true" aria-label="Select Duration relationship A \+ Delay = B/);
+    expect(markup).toMatch(/aria-pressed="false" aria-label="Select Moment relationship A is after B/);
     const clear = buttons(ConstraintMap({ ...input, selectedRelationship: selected }))
       .find((button) => button.children === "Clear relationship selection");
     clear?.onClick?.();
@@ -200,12 +226,12 @@ describe("ConstraintMap", () => {
     }
     const choices = buttons(ConstraintMap(input));
     choices.find((button) => button["aria-label"] ===
-      "Select minimum bound for Moment A (record a), assertion bound")?.onClick?.();
+      "Select minimum bound for Moment A")?.onClick?.();
     expect(input.onSelectRelationship).toHaveBeenLastCalledWith({
       kind: "bound", momentId: "a", assertionId: "bound", side: "minimum",
     });
     choices.find((button) => button["aria-label"] ===
-      "Select maximum bound for Moment A (record a), assertion bound")?.onClick?.();
+      "Select maximum bound for Moment A")?.onClick?.();
     expect(input.onSelectRelationship).toHaveBeenLastCalledWith({
       kind: "bound", momentId: "a", assertionId: "bound", side: "maximum",
     });
@@ -217,7 +243,7 @@ describe("ConstraintMap", () => {
     const markup = renderToStaticMarkup(<ConstraintMap {...input} selectedRelationship={selection} />);
     expect(markup).toContain('aria-pressed="false" aria-label="Select minimum bound');
     expect(markup).toContain('aria-pressed="true" aria-label="Select maximum bound');
-    expect(markup).toContain('aria-label="Edit maximum bound for Moment A, assertion bound"');
+    expect(markup).toContain('aria-label="Edit maximum bound for Moment A"');
     expect(markup).toContain("Moment missing (c)");
   });
 });

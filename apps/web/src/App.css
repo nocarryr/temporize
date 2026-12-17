@@ -140,6 +140,12 @@ h2 {
   background: #fff;
 }
 
+input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  margin: 0 0.45rem 0 0;
+}
+
 .secondary-button:hover:not(:disabled) {
   border-color: #aabdb4;
   background: #f7faf8;
@@ -173,6 +179,14 @@ h2 {
   color: #30443b;
   font-size: 0.88rem;
   font-weight: 600;
+}
+
+.field-hint {
+  color: #52635d;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 input,
@@ -304,6 +318,68 @@ select:focus {
   gap: 0.5rem;
   flex-wrap: wrap;
   margin-bottom: 0.75rem;
+}
+
+.duration-create {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid #dce4e0;
+  border-radius: 0.8rem;
+  background: #f7faf8;
+}
+
+.duration-create > button {
+  justify-self: start;
+}
+
+.duration-create fieldset,
+.duration-details fieldset {
+  min-width: 0;
+  border: 1px solid #d6e0db;
+  border-radius: 0.7rem;
+}
+
+.duration-create fieldset fieldset,
+.duration-details fieldset fieldset {
+  margin: 0.5rem 0 1rem;
+}
+
+.duration-details > summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.2rem;
+  cursor: pointer;
+}
+
+.duration-details > summary::before {
+  color: #52716a;
+  content: "▸";
+}
+
+.duration-details[open] > summary::before {
+  content: "▾";
+}
+
+.duration-details > summary span {
+  color: #52635d;
+  font-size: 0.9rem;
+}
+
+.duration-details > form {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+
+.duration-details > form > button {
+  justify-self: start;
+}
+
+.duration-details > details {
+  margin-top: 0.75rem;
 }
 
 .timeline-visualization {
@@ -547,9 +623,14 @@ form[id^="edit-"]:focus {
 
 .create-constraint {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   align-items: end;
   gap: 0.65rem;
+}
+
+.create-constraint > button {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .constraint-list {
