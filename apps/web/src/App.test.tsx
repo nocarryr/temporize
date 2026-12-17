@@ -391,8 +391,11 @@ describe("App", () => {
     const markup = renderToStaticMarkup(
       <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
     );
-    expect(markup).toContain("Assertion 1: Unresolved");
-    expect(markup).toContain("Assertion 2:");
+    expect(markup).toContain("Authored specification 1: Unresolved");
+    expect(markup).toContain("Authored specification 2:");
+    expect(markup).toContain(
+      "Derived dates are calculated from the dependency graph and remain separate from this specification.",
+    );
     expect(markup).toContain("Moment choices may be incomplete");
     expect(markup).toContain('value="unloaded" selected=""');
     expect(markup).toContain("Moment not loaded or unavailable (unloaded)");
@@ -600,7 +603,7 @@ describe("App", () => {
     expect(markup).toContain(
       "This relationship is consistent with the resolved Moment dates: expected 2016-02-09.",
     );
-    expect(markup).toContain("Assertion 1: Unresolved");
+    expect(markup).toContain("Authored specification 1: Unresolved");
   });
 
   it("shows calendar dates derived from an independently order-projected root", () => {

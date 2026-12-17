@@ -59,18 +59,23 @@ export function ConstraintMap({
   function momentRef(id: string) {
     const moment = momentById.get(id);
     if (!moment) {
-      return <span>Moment {momentStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} ({id})</span>;
+      return (
+        <span className="map-entity-missing">
+          Moment {momentStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} ({id})
+        </span>
+      );
     }
     return (
-      <>
+      <span className="map-entity">
         <button type="button" className="map-moment" aria-pressed={id === selectedEntityId}
           aria-label={`Select Moment ${moment.name} (${id})`}
           onClick={() => onSelectMoment(id)}>
           Moment: {moment.name} ({id})
         </button>
         <EditRelationshipLink target={relationshipTarget("moment", moment._id)}
-          label={`Edit Moment ${moment.name} (${id})`} onNavigate={() => onSelectMoment(id)} />
-      </>
+          label={`Edit Moment ${moment.name} (${id})`} linkText="Edit Moment"
+          onNavigate={() => onSelectMoment(id)} />
+      </span>
     );
   }
 
@@ -82,11 +87,11 @@ export function ConstraintMap({
     }
     const editable = Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
       Number(duration.unresolved === true) === 1;
-    return <>
+    return <span className="map-entity">
       <span className="map-duration">Duration: {duration.name} ({id})</span>
       {editable ? <EditRelationshipLink target={relationshipTarget("duration-entity", duration._id)}
-        label={`Edit Duration ${duration.name} (${id})`} /> : <span> (invalid specification)</span>}
-    </>;
+        label={`Edit Duration ${duration.name} (${id})`} linkText="Edit Duration" /> : <span> (invalid specification)</span>}
+    </span>;
   }
 
   const bounds = referenceBounds(moments);
@@ -164,33 +169,41 @@ export function ConstraintMap({
           {orders.map((order) => (
             <li key={`order-${order._id}`} className={selectedRelationship?.kind === "order" &&
               selectedRelationship.id === order._id ? "map-relationship-selected" : undefined}>
-              <button type="button" className="map-relationship-select"
-                aria-pressed={selectedRelationship?.kind === "order" && selectedRelationship.id === order._id}
-                aria-label={`Select Moment relationship ${order.constraintId} (record ${order._id})`}
-                onClick={() => onSelectRelationship({ kind: "order", id: order._id })}>
-                {selectedRelationship?.kind === "order" && selectedRelationship.id === order._id
-                  ? "Selected relationship" : "Select relationship"}
-              </button>{" "}
-              <strong>Order:</strong> {momentRef(order.subjectEntityId)}{" "}
-              {relationLabels[order.relation]} → {momentRef(order.referenceEntityId)}
-              <EditRelationshipLink target={relationshipTarget("order", order._id)}
-                label={`Edit Moment relationship ${order.constraintId}`} />
+              <div className="map-relation-controls">
+                <button type="button" className="map-relationship-select"
+                  aria-pressed={selectedRelationship?.kind === "order" && selectedRelationship.id === order._id}
+                  aria-label={`Select Moment relationship ${order.constraintId} (record ${order._id})`}
+                  onClick={() => onSelectRelationship({ kind: "order", id: order._id })}>
+                  {selectedRelationship?.kind === "order" && selectedRelationship.id === order._id
+                    ? "Endpoints highlighted" : "Highlight endpoints"}
+                </button>
+                <EditRelationshipLink target={relationshipTarget("order", order._id)}
+                  label={`Edit Moment relationship ${order.constraintId}`} linkText="Edit relationship" />
+              </div>
+              <p className="map-relation-summary">
+                <strong>Order:</strong> {momentRef(order.subjectEntityId)}{" "}
+                {relationLabels[order.relation]} → {momentRef(order.referenceEntityId)}
+              </p>
             </li>
           ))}
           {durationConstraints.map((edge) => (
             <li key={`duration-${edge._id}`} className={selectedRelationship?.kind === "duration" &&
               selectedRelationship.id === edge._id ? "map-relationship-selected" : undefined}>
-              <button type="button" className="map-relationship-select"
-                aria-pressed={selectedRelationship?.kind === "duration" && selectedRelationship.id === edge._id}
-                aria-label={`Select Duration relationship ${edge.constraintId} (record ${edge._id})`}
-                onClick={() => onSelectRelationship({ kind: "duration", id: edge._id })}>
-                {selectedRelationship?.kind === "duration" && selectedRelationship.id === edge._id
-                  ? "Selected relationship" : "Select relationship"}
-              </button>{" "}
-              <strong>Duration relationship:</strong> start {momentRef(edge.startEntityId)} → end{" "}
-              {momentRef(edge.endEntityId)}; using {durationRef(edge.durationEntityId)}
-              <EditRelationshipLink target={relationshipTarget("duration", edge._id)}
-                label={`Edit Duration relationship ${edge.constraintId}`} />
+              <div className="map-relation-controls">
+                <button type="button" className="map-relationship-select"
+                  aria-pressed={selectedRelationship?.kind === "duration" && selectedRelationship.id === edge._id}
+                  aria-label={`Select Duration relationship ${edge.constraintId} (record ${edge._id})`}
+                  onClick={() => onSelectRelationship({ kind: "duration", id: edge._id })}>
+                  {selectedRelationship?.kind === "duration" && selectedRelationship.id === edge._id
+                    ? "Endpoints highlighted" : "Highlight endpoints"}
+                </button>
+                <EditRelationshipLink target={relationshipTarget("duration", edge._id)}
+                  label={`Edit Duration relationship ${edge.constraintId}`} linkText="Edit relationship" />
+              </div>
+              <p className="map-relation-summary">
+                <strong>Duration relationship:</strong> start {momentRef(edge.startEntityId)} → end{" "}
+                {momentRef(edge.endEntityId)}; using {durationRef(edge.durationEntityId)}
+              </p>
             </li>
           ))}
           {bounds.map(({ moment, specification, side, endpoint }) => {
@@ -200,20 +213,25 @@ export function ConstraintMap({
             return (
               <li key={JSON.stringify(["bound", moment._id, specification.id, side])}
                 className={selected ? "map-relationship-selected" : undefined}>
-                <button type="button" className="map-relationship-select" aria-pressed={selected}
-                  aria-label={`Select ${side} bound for Moment ${moment.name} (record ${moment._id}), assertion ${specification.id}`}
-                  onClick={() => onSelectRelationship({
-                    kind: "bound", momentId: moment._id, assertionId: specification.id, side,
-                  })}>
-                  {selected ? "Selected relationship" : "Select relationship"}
-                </button>{" "}
-                <strong>Authored {side} bound:</strong> {momentRef(moment.entityId)}{" "}
-                {side === "minimum"
-                  ? (endpoint.inclusive ? "is on or after" : "is after")
-                  : (endpoint.inclusive ? "is on or before" : "is before")} →{" "}
-                {momentRef(endpoint.reference.id)} ({endpoint.inclusive ? "inclusive" : "exclusive"})
-                <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
-                  label={`Edit ${side} bound for Moment ${moment.name}, assertion ${specification.id}`} />
+                <div className="map-relation-controls">
+                  <button type="button" className="map-relationship-select" aria-pressed={selected}
+                    aria-label={`Select ${side} bound for Moment ${moment.name} (record ${moment._id}), assertion ${specification.id}`}
+                    onClick={() => onSelectRelationship({
+                      kind: "bound", momentId: moment._id, assertionId: specification.id, side,
+                    })}>
+                    {selected ? "Endpoints highlighted" : "Highlight endpoints"}
+                  </button>
+                  <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
+                    label={`Edit ${side} bound for Moment ${moment.name}, assertion ${specification.id}`}
+                    linkText="Edit bound" />
+                </div>
+                <p className="map-relation-summary">
+                  <strong>Authored {side} bound:</strong> {momentRef(moment.entityId)}{" "}
+                  {side === "minimum"
+                    ? (endpoint.inclusive ? "is on or after" : "is after")
+                    : (endpoint.inclusive ? "is on or before" : "is before")} →{" "}
+                  {momentRef(endpoint.reference.id)} ({endpoint.inclusive ? "inclusive" : "exclusive"})
+                </p>
               </li>
             );
           })}

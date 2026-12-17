@@ -136,11 +136,11 @@ export function BoundEditor({
   return (
     <li>
       <details>
-        <summary>Assertion {index + 1}: {describeMomentSpecification(specification, momentMap)}</summary>
+        <summary>Authored specification {index + 1}: {describeMomentSpecification(specification, momentMap)}</summary>
         <form className="bound-editor" id={relationshipTarget("bound", moment._id, specification.id)}
           tabIndex={-1} aria-label={`Edit assertion ${specification.id} for ${moment.name}`}
           onSubmit={(event) => void submit(event)}>
-          <p className="muted">Edit this assertion as a bounded date or Moment reference. Choose at least one endpoint.</p>
+          <p className="muted">Edit the authored bounds here. Derived dates are calculated from the dependency graph and remain separate from this specification.</p>
           {momentStatus !== "Exhausted" ? (
             <p className="muted">Moment choices may be incomplete. Load more moments to see other references.</p>
           ) : null}

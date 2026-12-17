@@ -37,6 +37,9 @@ describe("ConstraintMap", () => {
   it("renders typed directed relations, reference bounds, and missing references", () => {
     const markup = renderToStaticMarkup(<ConstraintMap {...props()} />);
     expect(markup).toContain("Order:");
+    expect(markup).toContain("Highlight endpoints");
+    expect(markup).toContain('class="map-relation-controls"');
+    expect(markup).toContain("Edit relationship");
     expect(markup).toContain("is after →");
     expect(markup).toContain("start ");
     expect(markup).toContain("→ end");

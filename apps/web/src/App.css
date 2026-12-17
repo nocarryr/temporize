@@ -431,9 +431,53 @@ select:focus {
 .map-relations {
   display: grid;
   gap: 0.8rem;
-  padding-left: 1.5rem;
-  line-height: 1.8;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
   overflow-wrap: anywhere;
+}
+
+.map-relations > li {
+  padding: 0.85rem 1rem;
+  border: 1px solid #e1e9e5;
+  border-radius: 0.8rem;
+  background: #fbfcfb;
+}
+
+.map-relation-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.55rem;
+}
+
+.map-relationship-select {
+  min-height: 2rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #d6e0db;
+  border-radius: 999px;
+  color: #28443a;
+  background: #fff;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.map-relation-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  line-height: 1.8;
+}
+
+.map-relations a {
+  color: #176b54;
+  font-size: 0.84rem;
+  font-weight: 650;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.15em;
 }
 
 .map-relationship-selected {
@@ -442,7 +486,17 @@ select:focus {
 }
 
 .map-relationship-select[aria-pressed="true"] {
+  border-color: #694487;
+  color: #4a376e;
+  background: #f7f4fb;
   font-weight: 700;
+}
+
+.map-entity {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
 }
 
 .map-moment {
@@ -466,6 +520,14 @@ select:focus {
   border-radius: 0.4rem;
   color: #4a376e;
   background: #f7f4fb;
+}
+
+.map-entity-missing {
+  padding: 0.2rem 0.45rem;
+  border: 1px dashed #bd8f88;
+  border-radius: 0.4rem;
+  color: #8e3029;
+  background: #fff6f5;
 }
 
 .map-warning {
