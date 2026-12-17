@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Temporize — Primary Workspace POC</title>
+<style>
+:root{color-scheme:dark;--bg:#101318;--panel:#171c24;--panel2:#1d2430;--line:#303a49;--muted:#9ba8ba;--text:#edf2f8;--accent:#8ab4f8;--moment:#8dd6c1;--duration:#d4a8ff;--relationship:#f3c879;--anchor:#f39eae}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;height:100vh;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}button{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px;cursor:pointer}button:hover{border-color:var(--accent)}button.primary{background:#29466b;border-color:#426b9d}.app{height:100vh;display:flex;min-width:650px}
+.sidebar{width:290px;min-width:210px;max-width:48vw;background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+.brand{padding:17px 16px 13px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.brand strong{font-size:16px;letter-spacing:.2px}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.side-tools{padding:12px;display:grid;gap:9px;border-bottom:1px solid var(--line)}.search{width:100%;background:#11161d;border:1px solid var(--line);border-radius:7px;padding:8px 10px;outline:none}.toolrow{display:flex;gap:7px}.toolrow select{min-width:0;flex:1;background:#11161d;border:1px solid var(--line);border-radius:7px;padding:7px}
+.item-list{overflow:auto;padding:8px;flex:1}.item{width:100%;display:flex;gap:10px;align-items:flex-start;text-align:left;padding:10px 9px;border:1px solid transparent;background:transparent;margin-bottom:3px}.item.selected{background:#253247;border-color:#496487}.item:hover{background:#202a38}.dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none}.item-main{min-width:0;flex:1}.item-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.item-meta{font-size:11px;color:var(--muted);margin-top:3px}.type{font-size:10px;text-transform:uppercase;letter-spacing:.6px;border:1px solid currentColor;border-radius:4px;padding:1px 5px;white-space:nowrap}
+.split-v{width:5px;cursor:col-resize;background:var(--bg);flex:none;position:relative}.split-v:after{content:"";position:absolute;top:0;bottom:0;left:2px;width:1px;background:var(--line)}.workspace{flex:1;min-width:350px;display:flex;flex-direction:column;overflow:hidden}.editor{height:43%;min-height:180px;max-height:78%;display:flex;flex-direction:column;background:var(--panel);overflow:auto}.editor-head,.graph-head{padding:13px 17px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}.eyebrow{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}h2{font-size:17px;margin:2px 0 0}.editor-content{padding:16px 18px;overflow:auto;flex:1}.fieldgrid{display:grid;grid-template-columns:1fr 1fr;gap:13px}.field{display:grid;gap:5px}.field.full{grid-column:1/-1}.field label{font-size:11px;color:var(--muted)}.field input,.field select,.field textarea{background:#11161d;border:1px solid var(--line);border-radius:6px;padding:8px 9px;width:100%;outline:none}.field textarea{min-height:55px;resize:vertical}.hint{font-size:11px;color:var(--muted)}.empty{height:100%;display:grid;place-items:center;text-align:center;color:var(--muted);padding:25px}.empty strong{display:block;color:var(--text);font-size:16px;margin-bottom:5px}
+.split-h{height:6px;flex:none;cursor:row-resize;background:var(--bg);position:relative}.split-h:after{content:"";position:absolute;left:0;right:0;top:2px;height:1px;background:var(--line)}
+.graph{flex:1;min-height:150px;display:flex;flex-direction:column;background:#121720;overflow:hidden}.graph-head{background:var(--panel)}.graph-body{overflow:auto;flex:1;padding:22px;position:relative}.graph-canvas{min-width:700px;min-height:250px;display:flex;align-items:center;justify-content:center;gap:36px;position:relative}.graph-col{display:flex;flex-direction:column;gap:18px;z-index:1}.node{width:190px;text-align:left;background:#1c2531;border:1px solid var(--line);border-radius:9px;padding:10px 12px;box-shadow:0 5px 14px #0003}.node.active{outline:2px solid var(--accent);background:#26384d}.node strong{display:block;font-size:12px}.node small{color:var(--muted);font-size:10px}.node .dot{display:inline-block;margin:0 6px 0 0;vertical-align:middle}.connector{position:absolute;height:1px;background:#64758c;transform-origin:left center;z-index:0;opacity:.8}.graph-note{font-size:11px;color:var(--muted)}
+.modal-backdrop{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;padding:20px;z-index:5}.modal{width:min(390px,100%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;box-shadow:0 20px 60px #0008}.modal h3{margin:0 0 5px}.modal p{color:var(--muted);font-size:12px;margin:0 0 15px}.typechoice{display:flex;align-items:center;gap:10px;width:100%;margin:7px 0;text-align:left;padding:11px}.footer{padding:9px 13px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
+@media(max-width:760px){.sidebar{width:225px}.fieldgrid{grid-template-columns:1fr}.field.full{grid-column:auto}.editor{height:48%}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div><strong>temporize</strong><small>Temporal workspace · POC</small></div><span class="eyebrow">01 / ITEMS</span></div>
+    <div class="side-tools">
+      <button class="primary" id="addBtn">＋ Add item</button>
+      <input class="search" id="search" placeholder="Find an item…" aria-label="Find an item">
+      <div class="toolrow"><select id="sort"><option value="created">Sort: creation time</option><option value="name">Sort: name</option><option value="type">Sort: entity type</option></select></div>
+    </div>
+    <div class="item-list" id="itemList"></div>
+    <div class="footer">One unified inventory · all entity types</div>
+  </aside>
+  <div class="split-v" id="vSplit" title="Drag to resize sidebar"></div>
+  <main class="workspace">
+    <section class="editor" id="editor">
+      <div class="editor-head"><div><div class="eyebrow">02 / DETAIL</div><h2 id="detailTitle">Select an item</h2></div><div id="detailType"></div></div>
+      <div class="editor-content" id="detailContent"></div>
+    </section>
+    <div class="split-h" id="hSplit" title="Drag to resize detail and graph"></div>
+    <section class="graph">
+      <div class="graph-head"><div><div class="eyebrow">03 / DEPENDENCY GRAPH</div><strong>Temporal relationships</strong></div><div class="graph-note">Select a node to inspect · illustrative connections</div></div>
+      <div class="graph-body"><div class="graph-canvas" id="graphCanvas"></div></div>
+    </section>
+  </main>
+</div>
+<div class="modal-backdrop" id="modal">
+  <div class="modal"><h3>Add an item</h3><p>Choose the entity type. The detail editor will then show the matching fields.</p>
+    <button class="typechoice" data-type="moment"><span class="dot" style="background:var(--moment)"></span><span><strong>Moment</strong><br><small class="hint">A point in time or event</small></span></button>
+    <button class="typechoice" data-type="duration"><span class="dot" style="background:var(--duration)"></span><span><strong>Duration</strong><br><small class="hint">An elapsed or bounded span</small></span></button>
+    <button class="typechoice" data-type="relationship"><span class="dot" style="background:var(--relationship)"></span><span><strong>Relationship</strong><br><small class="hint">A temporal constraint between items</small></span></button>
+    <button style="margin-top:10px;width:100%" id="cancelAdd">Cancel</button>
+  </div>
+</div>
+<script>
+const colors={moment:"var(--moment)",duration:"var(--duration)",relationship:"var(--relationship)",anchor:"var(--anchor)"};
+let items=[
+{id:"m1",name:"Prairie goes missing",type:"moment",created:1,summary:"Estimated birthday departure",date:"2008-10-11",confidence:"Estimated",notes:"Derived from the birthday and captivity chronology."},
+{id:"m2",name:"Missing persons report",type:"moment",created:2,summary:"Nancy and Abel file report",date:"2008-10-14",confidence:"Explicit",notes:"Documented chronology anchor."},
+{id:"d1",name:"Captivity duration",type:"duration",created:3,summary:"Elapsed time in captivity",start:"2008-10-11",end:"2016-01-22",mode:"Derived",notes:"Illustrative derived duration; endpoints are editable."},
+{id:"r1",name:"Departure precedes report",type:"relationship",created:4,summary:"Ordering constraint",from:"m1",relation:"before",to:"m2",notes:"The departure occurs before the missing persons report."},
+{id:"a1",name:"Story begins",type:"moment",created:5,summary:"OA begins telling her story",date:"2016-02-09",confidence:"Explicit",notes:"Story-universe chronology anchor."}
+];
+let selected="m1",nextId=2,created=6;
+const $=s=>document.querySelector(s);
+function typeLabel(t){return t[0].toUpperCase()+t.slice(1)}
+function selectItem(id){selected=id;render()}
+function renderList(){
+ const q=$("#search").value.toLowerCase(),sort=$("#sort").value;
+ let arr=items.filter(x=>(x.name+" "+x.type+" "+x.summary).toLowerCase().includes(q));
+ arr.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="type"?a.type.localeCompare(b.type):a.created-b.created);
+ $("#itemList").innerHTML=arr.map(x=>`<button class="item ${x.id===selected?"selected":""}" data-id="${x.id}"><span class="dot" style="background:${colors[x.type]}"></span><span class="item-main"><span class="item-name">${esc(x.name)}</span><span class="item-meta">${esc(x.summary||"No summary")}</span></span><span class="type" style="color:${colors[x.type]}">${x.type}</span></button>`).join("");
+ $("#itemList").querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>selectItem(b.dataset.id));
+ const active=$("#itemList .selected");if(active)active.scrollIntoView({block:"nearest"});
+}
+function esc(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function input(label,key,value="",kind="text",full=false){return `<div class="field ${full?"full":""}"><label>${label}</label><input data-key="${key}" type="${kind}" value="${esc(value)}"></div>`}
+function selectField(label,key,value,opts,full=false){return `<div class="field ${full?"full":""}"><label>${label}</label><select data-key="${key}">${opts.map(o=>`<option ${o===value?"selected":""}>${esc(o)}</option>`).join("")}</select></div>`}
+function renderDetail(){
+ const x=items.find(i=>i.id===selected);
+ if(!x){$("#detailTitle").textContent="New item";$("#detailType").innerHTML="";$("#detailContent").innerHTML='<div class="empty"><div><strong>Choose an item type to begin</strong>The editor adapts to the selected entity type.</div></div>';return}
+ $("#detailTitle").textContent=x.name;$("#detailType").innerHTML=`<span class="type" style="color:${colors[x.type]}">${typeLabel(x.type)}</span>`;
+ let fields=`<div class="fieldgrid">${input("Name","name",x.name)}${input("Short description","summary",x.summary||"")}`;
+ if(x.type==="moment") fields+=input("Date / timestamp","date",x.date||"")+selectField("Date confidence","confidence",x.confidence||"Unspecified",["Unspecified","Explicit","Estimated","Inferred","Range"]);
+ if(x.type==="duration") fields+=input("Start bound","start",x.start||"","text")+input("End bound","end",x.end||"","text")+selectField("Duration basis","mode",x.mode||"Defined",["Defined","Derived","Fuzzy range"]);
+ if(x.type==="relationship") fields+=selectField("Source item","from",items.find(i=>i.id===x.from)?.name||"",items.filter(i=>i.id!==x.id).map(i=>i.name))+selectField("Constraint","relation",x.relation||"before",["before","after","same time as","overlaps","within"])+selectField("Target item","to",items.find(i=>i.id===x.to)?.name||"",items.filter(i=>i.id!==x.id).map(i=>i.name));
+ fields+=`<div class="field full"><label>Notes</label><textarea data-key="notes">${esc(x.notes||"")}</textarea></div></div><p class="hint">Changes update this POC immediately. Entity type is fixed after creation.</p>`;
+ $("#detailContent").innerHTML=fields;
+ $("#detailContent").querySelectorAll("[data-key]").forEach(el=>el.addEventListener("change",()=>{let key=el.dataset.key,val=el.value;if(key==="from"||key==="to"){let found=items.find(i=>i.name===val);val=found?found.id:val}x[key]=val;if(key==="name")renderList();renderGraph();}));
+}
+function renderGraph(){
+ const canvas=$("#graphCanvas"),nodes=items.filter(x=>x.type!=="relationship"),rels=items.filter(x=>x.type==="relationship");
+ let cols=[nodes.filter(x=>x.id==="m1"||x.id==="a1"),rels,nodes.filter(x=>x.id==="m2"||x.id==="d1")];
+ if(nodes.length>4)cols=[nodes.slice(0,Math.ceil(nodes.length/2)),rels,nodes.slice(Math.ceil(nodes.length/2))];
+ canvas.innerHTML=cols.map(col=>`<div class="graph-col">${col.map(x=>`<button class="node ${x.id===selected?"active":""}" data-id="${x.id}"><strong><span class="dot" style="background:${colors[x.type]}"></span>${esc(x.name)}</strong><small>${typeLabel(x.type)} · ${esc(x.summary||"")}</small></button>`).join("")}</div>`).join("");
+ canvas.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>selectItem(b.dataset.id));
+}
+function render(){renderList();renderDetail();renderGraph()}
+$("#addBtn").onclick=()=>$("#modal").style.display="flex";
+$("#cancelAdd").onclick=()=>$("#modal").style.display="none";
+$("#modal").onclick=e=>{if(e.target.id==="modal")$("#modal").style.display="none"};
+document.querySelectorAll("[data-type]").forEach(b=>b.onclick=()=>{
+ const type=b.dataset.type,id="new"+nextId++;
+ const x={id,name:"Untitled "+typeLabel(type),type,created:created++,summary:"",notes:""};
+ if(type==="moment")Object.assign(x,{date:"",confidence:"Unspecified"});
+ if(type==="duration")Object.assign(x,{start:"",end:"",mode:"Defined"});
+ if(type==="relationship")Object.assign(x,{from:items[0]?.id||"",to:items[1]?.id||"",relation:"before"});
+ items.push(x);selected=id;$("#modal").style.display="none";render();
+});
+$("#search").oninput=renderList;$("#sort").onchange=renderList;
+function dragSplit(el,axis,onMove){let start=0,initial=0;el.addEventListener("pointerdown",e=>{start=axis==="x"?e.clientX:e.clientY;initial=axis==="x"?$("#sidebar").getBoundingClientRect().width:$("#editor").getBoundingClientRect().height;el.setPointerCapture(e.pointerId);const move=ev=>{let delta=(axis==="x"?ev.clientX:ev.clientY)-start;onMove(initial+delta)};const up=()=>{el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",up)};el.addEventListener("pointermove",move);el.addEventListener("pointerup",up);});}
+dragSplit($("#vSplit"),"x",v=>$("#sidebar").style.width=Math.max(210,Math.min(innerWidth*.48,v))+"px");
+dragSplit($("#hSplit"),"y",v=>$("#editor").style.height=Math.max(180,Math.min(innerHeight-190,v))+"px");
+render();
+</script>
+</body>
+</html>
