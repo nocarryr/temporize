@@ -63,6 +63,54 @@ describe("resolveCalendarDurations", () => {
     unresolved: true, provenance: authored,
   };
 
+  it("propagates a bounded day/week inverse through an exact predecessor", () => {
+    const start = moment("a");
+    const middle = moment("b");
+    const end = moment("c", [exact("2020-03-10")]);
+    const bounded = boundedDuration("window", 3, 5);
+    const result = resolve([start, middle, end], [duration("one", 1), bounded],
+      [edge("ab", "a", "b", "one"), edge("bc", "b", "c", "window")]);
+    expect(result.status).toBe("unresolved");
+    expect(resultFor(result, "b").bounded?.range.lower?.value.toString()).toBe("2020-03-05");
+    expect(resultFor(result, "b").bounded?.range.upper?.value.toString()).toBe("2020-03-07");
+    expect(resultFor(result, "a").bounded?.range.lower?.value.toString()).toBe("2020-03-04");
+    expect(resultFor(result, "a").bounded?.range.upper?.value.toString()).toBe("2020-03-06");
+    expect(resultFor(result, "b").bounded?.provenance[0]?.method)
+      .toBe("inverse-bounded-day-week-duration-constraint");
+    expect(resultFor(result, "c").moment).toBe(end);
+    expect(bounded).toEqual(boundedDuration("window", 3, 5));
+  });
+
+  it("derives singleton bounded inverses and preserves unsupported portions", () => {
+    const singleton = boundedDuration("window", 3, 3);
+    const result = resolve([moment("a"), moment("b", [exact("2020-03-10")]), moment("c")],
+      [singleton, unknown], [edge("ab", "a", "b", "window"), edge("ca", "c", "a", "unknown")]);
+    expect(result.status).toBe("unresolved");
+    expect(resultFor(result, "a").derived?.value.toString()).toBe("2020-03-07");
+    expect(resultFor(result, "c").derived).toBeUndefined();
+    expect(result.unresolved).toContainEqual({ reason: "unresolved-duration", constraintId: id("ca") });
+  });
+
+  it("intersects bounded inverse candidates with authored ranges and competing relationships", () => {
+    const lower = {
+      kind: "bounded" as const, id: id("lower"), provenance: authored,
+      range: { minimum: { kind: "value" as const, value: date("2020-03-06"), inclusive: true } },
+    };
+    const result = resolve(
+      [moment("a", [lower]), moment("b", [exact("2020-03-10")]), moment("c", [exact("2020-03-09")])],
+      [boundedDuration("window", 3, 5), duration("two", 2)],
+      [edge("ab", "a", "b", "window"), edge("ac", "a", "c", "two")],
+    );
+    expect(resultFor(result, "a").derived?.value.toString()).toBe("2020-03-07");
+    expect(resultFor(result, "a").moment.specifications).toEqual([lower]);
+    const conflict = resolve(
+      [moment("a", [lower]), moment("b", [exact("2020-03-10")])],
+      [boundedDuration("window", 6, 8)], [edge("ab", "a", "b", "window")],
+    );
+    expect(conflict.status).toBe("contradiction");
+    expect(resultFor(conflict, "a").derived).toBeUndefined();
+  });
+
   it("does not derive dates in either direction from an unresolved duration", () => {
     const ab = edge("ab", "a", "b", "unknown");
     const start = moment("a", [exact("2020-01-01")]);

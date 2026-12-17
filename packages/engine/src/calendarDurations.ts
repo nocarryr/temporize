@@ -113,6 +113,77 @@ export type InverseCalendarDurationRangeConstraintEvaluation =
       readonly provenance: DerivedProvenance;
     };
 
+export type InverseBoundedCalendarDurationEvaluation =
+  | { readonly kind: "unresolved"; readonly reason: "missing-end" | "unsupported-bounds" | "date-limit" }
+  | {
+      readonly kind: "derived";
+      readonly expectedStart: LiteralRange<Temporal.PlainDate>;
+      readonly provenance: DerivedProvenance;
+    }
+  | {
+      readonly kind: "contradiction";
+      readonly provenance: DerivedProvenance;
+    };
+
+/** Inverts finite day/week bounds at an exact end without assuming overflow is impossible. */
+export function evaluateInverseBoundedCalendarDurationConstraint(
+  constraint: CalendarDurationConstraint,
+  duration: BoundedCalendarDuration,
+  end?: Temporal.PlainDate,
+): InverseBoundedCalendarDurationEvaluation {
+  if (constraint.duration.id !== duration.id) {
+    throw new Error("Duration does not match the constraint reference.");
+  }
+  if (end === undefined) return { kind: "unresolved", reason: "missing-end" };
+  const { minimum, maximum } = duration.bounds;
+  if (constraint.start.id === constraint.end.id || minimum === undefined || maximum === undefined) {
+    return { kind: "unresolved", reason: "unsupported-bounds" };
+  }
+  const finalOrdinal = BigInt(earliestDate.until(latestDate, { largestUnit: "day" }).days);
+  let validLower = 0n;
+  let validUpper = finalOrdinal;
+  const offset = (expression: CalendarDurationExpression): bigint | undefined => {
+    if (expression.components.length === 0 || expression.components.some((component) =>
+      component.unit !== "days" && component.unit !== "weeks")) return undefined;
+    let total = 0n;
+    for (const component of expression.components) {
+      if (!Number.isSafeInteger(component.value)) {
+        throw new RangeError("Calendar duration values must be safe integers.");
+      }
+      total += BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n);
+      if (-total > validLower) validLower = -total;
+      if (finalOrdinal - total < validUpper) validUpper = finalOrdinal - total;
+    }
+    return total;
+  };
+  const min = offset(minimum.expression);
+  const max = offset(maximum.expression);
+  if (min === undefined || max === undefined) {
+    return { kind: "unresolved", reason: "unsupported-bounds" };
+  }
+  if (validLower > validUpper) return { kind: "unresolved", reason: "date-limit" };
+  const provenance: DerivedProvenance = {
+    kind: "derived",
+    inputs: [constraint.end, constraint.duration, { id: constraint.id, kind: "constraint" }],
+    method: "inverse-bounded-day-week-duration-constraint",
+  };
+  const ordinal = BigInt(earliestDate.until(end.withCalendar("iso8601"), { largestUnit: "day" }).days);
+  const lower = ordinal - max + (maximum.inclusive ? 0n : 1n);
+  const upper = ordinal - min - (minimum.inclusive ? 0n : 1n);
+  if (lower > upper) return { kind: "contradiction", provenance };
+  if (lower < validLower || upper > validUpper) {
+    return { kind: "unresolved", reason: "date-limit" };
+  }
+  return {
+    kind: "derived",
+    expectedStart: {
+      lower: { value: dateAtOrdinal(Number(lower)), inclusive: true },
+      upper: { value: dateAtOrdinal(Number(upper)), inclusive: true },
+    },
+    provenance,
+  };
+}
+
 export function evaluateInverseCalendarDurationConstraint(
   constraint: CalendarDurationConstraint,
   duration: DefinedCalendarDuration,

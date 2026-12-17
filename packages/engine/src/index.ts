@@ -4,6 +4,7 @@ export {
   evaluateCalendarDurationConstraint,
   evaluateCalendarDurationExpressions,
   evaluateInverseCalendarDurationConstraint,
+  evaluateInverseBoundedCalendarDurationConstraint,
   evaluateInverseCalendarDurationRangeConstraint,
 } from "./calendarDurations.js";
 export type {
@@ -13,6 +14,7 @@ export type {
   CalendarDurationEvaluation,
   CalendarDurationEvaluationStep,
   InverseCalendarDurationConstraintEvaluation,
+  InverseBoundedCalendarDurationEvaluation,
   InverseCalendarDurationRangeConstraintEvaluation,
 } from "./calendarDurations.js";
 export {

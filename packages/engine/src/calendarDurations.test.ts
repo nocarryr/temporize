@@ -14,11 +14,114 @@ import {
   evaluateCalendarDurationConstraint,
   evaluateCalendarDurationExpressions,
   evaluateInverseCalendarDurationConstraint,
+  evaluateInverseBoundedCalendarDurationConstraint,
   evaluateInverseCalendarDurationRangeConstraint,
   type InverseCalendarDurationRangeConstraintEvaluation,
 } from "./index.js";
 
 describe("evaluateCalendarDurationExpressions", () => {
+  it("inverts bounded day/week expressions with exclusive endpoints and provenance", () => {
+    const provenance = { kind: "authored" } as const;
+    const constraint: CalendarDurationConstraint = {
+      id: parseEntityId("edge"), start: { kind: "moment", id: parseEntityId("start") },
+      end: { kind: "moment", id: parseEntityId("end") },
+      duration: { kind: "duration", id: parseEntityId("duration") }, provenance,
+    };
+    const duration: BoundedCalendarDuration = {
+      id: constraint.duration.id, kind: "duration", name: "Window", provenance,
+      bounds: {
+        minimum: { expression: { components: [{ unit: "weeks", value: -1 }, { unit: "days", value: 2 }] }, inclusive: false },
+        maximum: { expression: { components: [{ unit: "days", value: 3 }] }, inclusive: false },
+      },
+    };
+    const end = Temporal.PlainDate.from("2020-03-01");
+    const result = evaluateInverseBoundedCalendarDurationConstraint(constraint, duration, end);
+    expect(result.kind).toBe("derived");
+    if (result.kind !== "derived") throw new Error("Expected an inverse range.");
+    expect(result.expectedStart?.lower?.value.toString()).toBe("2020-02-28");
+    expect(result.expectedStart?.upper?.value.toString()).toBe("2020-03-05");
+    expect(result.provenance.inputs).toEqual([constraint.end, constraint.duration, { id: constraint.id, kind: "constraint" }]);
+    for (let offset = -5; offset <= 7; offset++) {
+      const start = end.add({ days: offset });
+      const forward = evaluateBoundedCalendarDurationConstraint(constraint, duration, start, end);
+      const expected = offset >= -2 && offset <= 4;
+      expect(forward.kind === "consistent").toBe(expected);
+    }
+    expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, duration).kind).toBe("unresolved");
+    expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      ...duration, bounds: { minimum: duration.bounds.minimum! },
+    }, end)).toEqual({ kind: "unresolved", reason: "unsupported-bounds" });
+    expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      ...duration, bounds: { minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
+        maximum: duration.bounds.maximum! },
+    }, end).kind).toBe("unresolved");
+    const empty = { ...duration, bounds: {
+      minimum: { expression: { components: [{ unit: "days" as const, value: 3 }] }, inclusive: false },
+      maximum: { expression: { components: [{ unit: "days" as const, value: 4 }] }, inclusive: false },
+    } };
+    expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, empty, end).kind).toBe("contradiction");
+    expect(evaluateInverseBoundedCalendarDurationConstraint(
+      { ...constraint, start: constraint.end }, duration, end,
+    )).toEqual({ kind: "unresolved", reason: "unsupported-bounds" });
+    expect(evaluateInverseBoundedCalendarDurationConstraint(
+      constraint, duration, Temporal.PlainDate.from("-271821-04-19"),
+    )).toEqual({ kind: "unresolved", reason: "date-limit" });
+    const intermediateOverflow = {
+      ...duration, bounds: {
+        minimum: { expression: { components: [{ unit: "days" as const, value: 2 },
+          { unit: "days" as const, value: -2 }] }, inclusive: true },
+        maximum: { expression: { components: [{ unit: "days" as const, value: 0 }] }, inclusive: true },
+      },
+    };
+    expect(evaluateInverseBoundedCalendarDurationConstraint(
+      constraint, intermediateOverflow, Temporal.PlainDate.from("+275760-09-12"),
+    )).toEqual({ kind: "unresolved", reason: "date-limit" });
+    expect(() => evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      ...duration, bounds: {
+        minimum: { expression: { components: [{ unit: "days", value: 1.5 }] }, inclusive: true },
+        maximum: duration.bounds.maximum!,
+      },
+    }, end)).toThrow(RangeError);
+  });
+
+  it("cross-checks bounded inverses against forward evaluation for signed ranges", () => {
+    const provenance = { kind: "authored" } as const;
+    const constraint: CalendarDurationConstraint = {
+      id: parseEntityId("bounded-edge"), start: { kind: "moment", id: parseEntityId("start") },
+      end: { kind: "moment", id: parseEntityId("end") },
+      duration: { kind: "duration", id: parseEntityId("window") }, provenance,
+    };
+    const end = Temporal.PlainDate.from("2020-03-01");
+    for (const minimum of [-5, -1, 0, 2]) {
+      for (const maximum of [-2, 0, 2, 5]) {
+        for (const minInclusive of [false, true]) {
+          for (const maxInclusive of [false, true]) {
+            const duration: BoundedCalendarDuration = {
+              id: constraint.duration.id, kind: "duration", name: "Window", provenance,
+              bounds: {
+                minimum: { expression: { components: [{ unit: "days", value: minimum }] }, inclusive: minInclusive },
+                maximum: { expression: { components: [{ unit: "days", value: maximum }] }, inclusive: maxInclusive },
+              },
+            };
+            const inverse = evaluateInverseBoundedCalendarDurationConstraint(constraint, duration, end);
+            expect(inverse.kind).not.toBe("unresolved");
+            let matches = 0;
+            for (let offset = -8; offset <= 8; offset++) {
+              const start = end.add({ days: offset });
+              const forward = evaluateBoundedCalendarDurationConstraint(constraint, duration, start, end);
+              const inRange = inverse.kind === "derived" && inverse.expectedStart !== undefined &&
+                Temporal.PlainDate.compare(start, inverse.expectedStart.lower!.value) >= 0 &&
+                Temporal.PlainDate.compare(start, inverse.expectedStart.upper!.value) <= 0;
+              expect(inRange).toBe(forward.kind === "consistent");
+              if (inRange) matches++;
+            }
+            expect(inverse.kind === "contradiction").toBe(matches === 0);
+          }
+        }
+      }
+    }
+  });
+
   it("retains expressions as unresolved when no anchor is available", () => {
     const expressions = [
       { components: [{ unit: "months", value: 1 }] },
@@ -666,6 +769,66 @@ describe("evaluateCalendarDurationExpressions", () => {
                 (Temporal.PlainDate.compare(start, range.upper.value) < 0 ||
                   (range.upper.inclusive && start.equals(range.upper.value)));
               expect(actual).toBe(expected);
+            }
+          }
+        }
+      }
+    });
+
+    it("cross-checks generated exact inverses around month ends and date limits", () => {
+      const bases = [
+        "-271821-04-19", "2019-01-28", "2020-02-26", "2021-03-28",
+        "+275760-09-08",
+      ].map((value) => Temporal.PlainDate.from(value));
+      const expressions: CalendarDurationExpression[] = [
+        { components: [{ unit: "days", value: 2 }, { unit: "weeks", value: -1 }] },
+        { components: [{ unit: "weeks", value: 1 }, { unit: "days", value: -2 }] },
+        { components: [{ unit: "months", value: 1 }] },
+        { components: [{ unit: "months", value: -1 }] },
+        { components: [{ unit: "years", value: 1 }, { unit: "months", value: -1 }] },
+        { components: [{ unit: "months", value: 1 }, { unit: "days", value: -2 }] },
+      ];
+      for (const base of bases) {
+        for (const expression of expressions) {
+          for (let offset = 0; offset < 4; offset++) {
+            const start = base.add({ days: offset });
+            let end: Temporal.PlainDate;
+            try {
+              const forward = evaluateCalendarDurationExpressions([expression], start);
+              if (forward.kind !== "resolved") throw new Error("Missing anchor.");
+              end = forward.end;
+            } catch (error) {
+              if (!(error instanceof RangeError)) throw error;
+              continue;
+            }
+            const inverse = evaluateInverseCalendarDurationRangeConstraint(constraint, { ...duration, expression }, {
+              lower: { value: end, inclusive: true }, upper: { value: end, inclusive: true },
+            });
+            expect(inverse.kind).toBe("derived");
+            if (inverse.kind !== "derived") throw new Error("Expected an inverse range.");
+            const lower = inverse.expectedStart.lower;
+            const upper = inverse.expectedStart.upper;
+            if (!lower || !upper) throw new Error("Expected finite inverse bounds.");
+            for (let delta = -4; delta <= 4; delta++) {
+              let candidate: Temporal.PlainDate;
+              try {
+                candidate = start.add({ days: delta });
+              } catch (error) {
+                if (!(error instanceof RangeError)) throw error;
+                continue;
+              }
+              let matches = false;
+              try {
+                const forward = evaluateCalendarDurationExpressions([expression], candidate);
+                matches = forward.kind === "resolved" && forward.end.equals(end);
+              } catch (error) {
+                if (!(error instanceof RangeError)) throw error;
+              }
+              const inRange = (Temporal.PlainDate.compare(candidate, lower.value) > 0 ||
+                (lower.inclusive && candidate.equals(lower.value))) &&
+                (Temporal.PlainDate.compare(candidate, upper.value) < 0 ||
+                (upper.inclusive && candidate.equals(upper.value)));
+              expect(inRange, `${start.toString()} ${JSON.stringify(expression)} candidate ${candidate.toString()}`).toBe(matches);
             }
           }
         }

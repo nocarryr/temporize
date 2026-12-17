@@ -11,6 +11,7 @@ import type {
 import {
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
+  evaluateInverseBoundedCalendarDurationConstraint,
   evaluateInverseCalendarDurationRangeConstraint,
 } from "./calendarDurations.js";
 import { analyzeCalculationDependencies } from "./dependencies.js";
@@ -313,7 +314,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
       if (source === undefined || source.incompatible || source.relative ||
           blocked.has(edge.start.id) || blocked.has(id) ||
           invalidAssertions.has(id) || invalidInverseSeeds.has(id) ||
-          duration === undefined || "bounds" in duration || "unresolved" in duration) {
+          duration === undefined || "unresolved" in duration) {
         continue;
       }
       const predecessors = incoming.get(edge.start.id) ?? [];
@@ -330,7 +331,9 @@ export function resolveCalendarDurationsWithOrderAnchors(
         continue;
       }
       try {
-        const inverse = evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
+        const inverse = "bounds" in duration
+          ? evaluateInverseBoundedCalendarDurationConstraint(edge, duration, singleDateInRange(endRange))
+          : evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
         if (inverse.kind === "unresolved") continue;
         if (inverse.kind === "contradiction") {
           if (source.asserted === undefined) invalidInverseSeeds.add(edge.start.id);
@@ -345,10 +348,13 @@ export function resolveCalendarDurationsWithOrderAnchors(
           (left, right) => Temporal.PlainDate.compare(left, right),
         );
         if (intersection.kind === "contradiction" || !rangeHasDate(intersection.range)) {
-          if (source.asserted !== undefined) {
+          if (source.asserted !== undefined || ("bounds" in duration && endDate !== undefined)) {
             contradictions.push({
-              reason: "asserted-date-mismatch", momentId: edge.start.id, constraintId: edge.id,
+              reason: "asserted-date-mismatch",
+              momentId: "bounds" in duration && endDate !== undefined ? edge.end.id : edge.start.id,
+              constraintId: edge.id,
             });
+            if (source.asserted === undefined) invalidInverseSeeds.add(edge.start.id);
           } else {
             invalidInverseSeeds.add(edge.start.id);
             contradictions.push({
@@ -359,7 +365,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
         }
         const seeds = inverseSeeds.get(edge.start.id) ?? [];
         const exactResult = endDate !== undefined && singleDateInRange(intersection.range) !== undefined;
-        const dayWeekOnly = duration.expression.components.every((component) =>
+        const dayWeekOnly = !("bounds" in duration) && duration.expression.components.every((component) =>
           component.unit === "days" || component.unit === "weeks",
         );
         const provenance = {
@@ -374,7 +380,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
         };
         seeds.push({
           range: intersection.range,
-          provenance: exactResult
+          provenance: exactResult && !("bounds" in duration)
             ? {
                 ...provenance,
                 method: dayWeekOnly
