@@ -14,6 +14,23 @@ type Endpoint = NonNullable<Extract<Specification, { kind: "bounded" }>["range"]
 type EndpointDraft = { kind: "none" | "value" | "reference"; value: string; inclusive: boolean };
 type BoundDraft = { minimum: EndpointDraft; maximum: EndpointDraft };
 
+const endpointChoices = {
+  minimum: [
+    { value: "none", kind: "none", inclusive: true, label: "No minimum" },
+    { value: "date-inclusive", kind: "value", inclusive: true, label: "On or after date" },
+    { value: "date-exclusive", kind: "value", inclusive: false, label: "After date" },
+    { value: "moment-inclusive", kind: "reference", inclusive: true, label: "On or after Moment" },
+    { value: "moment-exclusive", kind: "reference", inclusive: false, label: "After Moment" },
+  ],
+  maximum: [
+    { value: "none", kind: "none", inclusive: true, label: "No maximum" },
+    { value: "date-inclusive", kind: "value", inclusive: true, label: "On or before date" },
+    { value: "date-exclusive", kind: "value", inclusive: false, label: "Before date" },
+    { value: "moment-inclusive", kind: "reference", inclusive: true, label: "On or before Moment" },
+    { value: "moment-exclusive", kind: "reference", inclusive: false, label: "Before Moment" },
+  ],
+} as const;
+
 function endpointDraft(endpoint?: Endpoint): EndpointDraft {
   if (endpoint === undefined) return { kind: "none", value: "", inclusive: true };
   return {
@@ -147,6 +164,10 @@ export function BoundEditor({
           {(["minimum", "maximum"] as const).map((side) => {
             const item = current[side];
             const label = side === "minimum" ? "Minimum" : "Maximum";
+            const choices = endpointChoices[side];
+            const selectedChoice = choices.find((choice) =>
+              choice.kind === item.kind && (choice.kind === "none" || choice.inclusive === item.inclusive),
+            );
             const update = (changes: Partial<EndpointDraft>) =>
               setDraft((previous) => {
                 const next = previous ?? initialBoundDraft(specification);
@@ -156,16 +177,20 @@ export function BoundEditor({
               <fieldset key={side} disabled={pending}>
                 <legend>{label}</legend>
                 <label className="field">
-                  <span>{label} type</span>
-                  <select value={item.kind} onChange={(event) => {
-                    const kind = event.target.value;
-                    if (kind === "none" || kind === "value" || kind === "reference") {
-                      update({ kind, value: kind === item.kind ? item.value : "" });
+                  <span>{label} condition</span>
+                  <select value={selectedChoice?.value ?? "none"} onChange={(event) => {
+                    const choice = choices.find((candidate) => candidate.value === event.target.value);
+                    if (choice) {
+                      update({
+                        kind: choice.kind,
+                        value: choice.kind === item.kind ? item.value : "",
+                        inclusive: choice.inclusive,
+                      });
                     }
                   }}>
-                    <option value="none">None</option>
-                    <option value="value">Date</option>
-                    <option value="reference">Moment</option>
+                    {choices.map((choice) => (
+                      <option key={choice.value} value={choice.value}>{choice.label}</option>
+                    ))}
                   </select>
                 </label>
                 {item.kind === "value" ? (
@@ -188,15 +213,6 @@ export function BoundEditor({
                           )}) — {choice.entityId}
                         </option>
                       ))}
-                    </select>
-                  </label>
-                ) : null}
-                {item.kind !== "none" ? (
-                  <label className="field"><span>{label} boundary</span>
-                    <select value={item.inclusive ? "inclusive" : "exclusive"}
-                      onChange={(event) => update({ inclusive: event.target.value === "inclusive" })}>
-                      <option value="inclusive">Inclusive</option>
-                      <option value="exclusive">Exclusive</option>
                     </select>
                   </label>
                 ) : null}

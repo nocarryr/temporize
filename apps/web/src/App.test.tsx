@@ -399,9 +399,10 @@ describe("App", () => {
     expect(markup).toContain("Moment choices may be incomplete");
     expect(markup).toContain('value="unloaded" selected=""');
     expect(markup).toContain("Moment not loaded or unavailable (unloaded)");
-    expect(markup).toContain('<option value="exclusive" selected="">Exclusive</option>');
-    expect(markup).toContain("Minimum type");
-    expect(markup).toContain("Maximum type");
+    expect(markup).toContain('<option value="moment-exclusive" selected="">After Moment</option>');
+    expect(markup).toContain('<option value="none" selected="">No maximum</option>');
+    expect(markup).toContain("Minimum condition");
+    expect(markup).toContain("Maximum condition");
     expect(markup).not.toContain("These assertions are read-only here.");
     expect(markup).not.toContain("Convert assertion to");
   });
