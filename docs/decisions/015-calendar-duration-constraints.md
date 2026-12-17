@@ -19,12 +19,16 @@ Accepted for the portable exact-date calculation slice.
   or contradiction; without an asserted end, the candidate is only a derived
   value, not a complete analysis of the model.
 - Without a sufficiently precise anchor, retain the assertion as unresolved;
-  never infer an anchor or invert month/year calendar arithmetic. Forward
-  provenance records the start, duration, and constraint as inputs.
-- A known end can anchor a backward day/week-only calculation. Apply the
-  components in reverse order using Temporal subtraction, validate the result
-  forward, and record the end, duration, and constraint as derived inputs.
-  Month/year expressions remain unresolved in this direction.
+  never infer an anchor. Any backward calculation must use a verified preimage
+  of the authored calendar expression. Forward provenance records the start,
+  duration, and constraint as inputs.
+- A known end can anchor a backward calculation through a defined exact
+  Duration. Reverse the ordered components, calculate the complete set of
+  valid start dates under Temporal's constrained calendar arithmetic, and
+  validate candidate dates by evaluating the authored expression forward.
+  Month/year clamping can produce multiple valid starts; preserve that finite
+  range and do not claim an exact date unless the preimage is a singleton.
+  Provenance records the end, duration, and constraint as derived inputs.
 - Portable bounded Durations retain separately authored minimum and maximum
   expressions and inclusive or exclusive endpoints. With an exact date anchor,
   evaluate each expression independently in its authored order; compare only
@@ -48,27 +52,14 @@ Accepted for the portable exact-date calculation slice.
   keeps derived values separate from authored specifications. Dependency cycles
   and their downstream results remain blocked rather than being treated as
   contradictions or inverted.
-- For root Moments without incoming relationships, an independently asserted
-  end can also supply a backward day/week-only candidate, including a finite
-  authored range. Endpoints preserve their inclusivity; representable-date
-  limits are applied at each reversed component, including exact ends. An
-  empty inverse interval is a contradiction, not an unsupported calculation.
-  Ends blocked by dependency
-  cycles or already known to contradict another assertion are not used as
-  inverse anchors. Competing candidates are checked before propagation;
-  non-singleton correlations and month/year inversion remain unresolved.
-  Exact Moment ordering and relative-bound checks use the same single-date
-  interpretation of authored ranges.
-- An isolated acyclic simple chain can also be resolved backward from an
-  independently asserted finite terminal range when every relationship is a
-  defined day/week expression and preceding Moments have no relative
-  specifications or asserted singleton dates. Literal bounds are intersected
-  during inversion, and incompatible bounds prevent any chain seeds. Each
-  intermediate result records its successor, Duration, and constraint as
-  inverse inputs. The entire chain must be invertible before any seeds are
-  used; forward evaluation then checks the relationships. Non-singleton range
-  chains remain unresolved because their values are correlated. This does not
-  extend backward propagation to branches, joins, or bounded Durations.
+- Acyclic graph portions can also propagate backward from independently
+  asserted finite terminal ranges, relationship by relationship. A missing,
+  bounded, unsupported, or ambiguous relationship does not discard other
+  valid inverse results; known candidates are intersected with authored
+  Moment bounds and competing candidates, while unresolved portions remain
+  unresolved. A finite inverse range is retained without claiming a singleton
+  date. Ends blocked by dependency cycles or known contradictions are not
+  inverse anchors. Bounded Durations remain forward-only.
 - Date-only ordering propagation also detects an empty finite interval
   between adjacent dates, even when its endpoints differ but are exclusive.
 - From an exact start date, bounded relationships can produce feasible end
@@ -116,8 +107,7 @@ interpreting the two inputs independently; it explicitly ignores relationships
 and is not presented as the complete model's feasible range. Portable combined
 analysis projects derived calendar ranges through ordering constraints and
 uses independently order-projected singletons as conservative root anchors,
-but does not feed calendar-dependent projections back into resolution, derive
-intermediate Moments backward outside the isolated-chain slice, or fully
+but does not feed calendar-dependent projections back into resolution or fully
 resolve relative Moment bounds. Bounded and
 unresolved Moment assertions are persisted and editable, subject to the
 limitations in decision 014. Derived calendar-day values are not persisted

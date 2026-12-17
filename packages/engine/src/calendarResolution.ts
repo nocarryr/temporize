@@ -11,7 +11,6 @@ import type {
 import {
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
-  evaluateInverseCalendarDurationConstraint,
   evaluateInverseCalendarDurationRangeConstraint,
 } from "./calendarDurations.js";
 import { analyzeCalculationDependencies } from "./dependencies.js";
@@ -71,6 +70,7 @@ export interface CalendarResolution {
 interface MomentState {
   readonly range: LiteralRange<DateValue> | undefined;
   readonly asserted: DateValue | undefined;
+  readonly assertionIds: readonly EntityId[];
   readonly relative: boolean;
   readonly incompatible: boolean;
 }
@@ -92,8 +92,8 @@ export interface CalendarOrderAnchor {
 const compareIds = (left: EntityId, right: EntityId): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-/** Resolves forward relationships and conservative day/week inverse seeds.
- * Unresolved durations block derivation while retaining structural dependencies.
+/** Resolves forward and verified inverse relationships without rewriting authored inputs.
+ * Unresolved portions retain their structural dependencies and diagnostics.
  */
 export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
@@ -136,7 +136,15 @@ export function resolveCalendarDurationsWithOrderAnchors(
     const incompatible = analysis.kind === "contradiction" || !rangeHasDate(range);
     const asserted = range === undefined ? undefined : singleDateInRange(range);
     const relative = analysis.kind === "unresolved" && analysis.reason === "relative-reference";
-    states.set(moment.id, { range, asserted, relative, incompatible });
+    const assertionIds = moment.specifications.flatMap((specification) => {
+      if (specification.kind === "exact") return [specification.id];
+      if (specification.kind !== "bounded") return [];
+      const { minimum, maximum } = specification.range;
+      return minimum?.kind === "value" || maximum?.kind === "value"
+        ? [specification.id]
+        : [];
+    });
+    states.set(moment.id, { range, asserted, assertionIds, relative, incompatible });
     incoming.set(moment.id, []);
     outgoing.set(moment.id, []);
     if (incompatible) contradictions.push({ reason: "incompatible-specifications", momentId: moment.id });
@@ -252,160 +260,142 @@ export function resolveCalendarDurationsWithOrderAnchors(
   }[]>();
   const invalidInverseSeeds = new Set<EntityId>();
   const inverseChainSources = new Set<EntityId>();
-  const outgoingEdges = new Map<EntityId, CalendarDurationConstraint[]>();
-  for (const edge of edges) {
-    const list = outgoingEdges.get(edge.start.id) ?? [];
-    list.push(edge);
-    outgoingEdges.set(edge.start.id, list);
-  }
-
-  // Only seed an entire isolated chain from independently asserted terminal bounds.
-  for (const root of orderedMoments) {
-    if ((incoming.get(root.id)?.length ?? 0) !== 0) continue;
-    const chain: CalendarDurationConstraint[] = [];
-    let current = root;
-    while (!blocked.has(current.id)) {
-      const currentState = states.get(current.id)!;
-      if (currentState.asserted !== undefined || currentState.relative || currentState.incompatible) break;
-      const next = outgoingEdges.get(current.id) ?? [];
-      if (next.length !== 1) break;
-      const edge = next[0]!;
-      const target = moments.get(edge.end.id);
-      const duration = durations.get(edge.duration.id);
-      if (target === undefined || blocked.has(target.id) ||
-          (incoming.get(target.id)?.length ?? 0) !== 1 ||
-          duration === undefined || "bounds" in duration || "unresolved" in duration ||
-          duration.expression.components.some((component) =>
-            component.unit !== "days" && component.unit !== "weeks")) break;
-      chain.push(edge);
-      current = target;
-    }
-    const terminal = states.get(current.id)!;
-    if (chain.length < 2 || (outgoingEdges.get(current.id)?.length ?? 0) !== 0 ||
-        terminal.range?.lower === undefined || terminal.range.upper === undefined ||
-        terminal.incompatible || terminal.relative ||
-        invalidAssertions.has(current.id)) continue;
-
-    let endRange: LiteralRange<DateValue> = terminal.range;
-    const seeds: { id: EntityId; range: LiteralRange<DateValue>; provenance: DerivedProvenance }[] = [];
-    let complete = true;
-    for (const edge of [...chain].reverse()) {
-      const duration = durations.get(edge.duration.id);
-      if (duration === undefined || "bounds" in duration || "unresolved" in duration) {
-        throw new Error("Inverse chain Duration is missing, bounded, or unresolved.");
-      }
-      try {
-        const inverseRange = evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
-        if (inverseRange.kind === "contradiction") {
-          contradictions.push({ reason: "no-inverse-date", momentId: edge.start.id, constraintId: edge.id });
-          for (const link of chain) invalidInverseSeeds.add(link.start.id);
-          complete = false;
-          break;
-        }
-        if (inverseRange.kind !== "derived") {
-          complete = false;
-          break;
-        }
-        const end = singleDateInRange(endRange);
-        const inverse = end === undefined
-          ? undefined
-          : evaluateInverseCalendarDurationConstraint(edge, duration, end);
-        if (inverse !== undefined && inverse.kind !== "derived") {
-          complete = false;
-          break;
-        }
-        const sourceRange = states.get(edge.start.id)!.range;
-        const intersection = intersectRanges(
-          [inverseRange.expectedStart, ...(sourceRange === undefined ? [] : [sourceRange])],
-          (left, right) => Temporal.PlainDate.compare(left, right),
-        );
-        if (intersection.kind === "contradiction" || !rangeHasDate(intersection.range)) {
-          contradictions.push({ reason: "literal-bound-violation", momentId: edge.start.id, constraintId: edge.id });
-          for (const link of chain) invalidInverseSeeds.add(link.start.id);
-          complete = false;
-          break;
-        }
-        endRange = intersection.range;
-        seeds.push({
-          id: edge.start.id,
-          range: endRange,
-          provenance: inverse?.kind === "derived" ? inverse.provenance : inverseRange.provenance,
-        });
-      } catch (error) {
-        if (!(error instanceof RangeError)) throw error;
-        unresolved.push({ reason: "unsupported-evaluation", constraintId: edge.id, message: error.message });
-        complete = false;
-        break;
-      }
-    }
-    if (complete) {
-      for (const seed of seeds) {
-        inverseSeeds.set(seed.id, [seed]);
-        inverseChainSources.add(seed.id);
-      }
-    }
-  }
-  for (const edge of edges) {
-    const source = states.get(edge.start.id);
-    const target = states.get(edge.end.id);
-    const duration = durations.get(edge.duration.id);
-    if (
-      source === undefined || source.asserted !== undefined ||
-      source.incompatible || source.relative ||
-      (incoming.get(edge.start.id)?.length ?? 0) > 0 ||
-      blocked.has(edge.start.id) || blocked.has(edge.end.id) ||
-      target?.range?.lower === undefined || target.range.upper === undefined ||
-      target.incompatible || target.relative ||
-      invalidAssertions.has(edge.end.id) ||
-      duration === undefined || "bounds" in duration || "unresolved" in duration
-    ) {
-      continue;
-    }
-    try {
-      let candidate: { range: LiteralRange<DateValue>; provenance: DerivedProvenance } | undefined;
-      const rangeEvaluation = evaluateInverseCalendarDurationRangeConstraint(edge, duration, target.range);
-      const impossible = rangeEvaluation.kind === "contradiction";
-      if (target.asserted === undefined) {
-        if (rangeEvaluation.kind === "derived") {
-          candidate = { range: rangeEvaluation.expectedStart, provenance: rangeEvaluation.provenance };
-        }
-      } else if (rangeEvaluation.kind === "derived") {
-        const evaluation = evaluateInverseCalendarDurationConstraint(edge, duration, target.asserted);
-        if (evaluation.kind === "derived") {
-          candidate = {
-            range: {
-              lower: { value: evaluation.expectedStart, inclusive: true },
-              upper: { value: evaluation.expectedStart, inclusive: true },
-            },
-            provenance: evaluation.provenance,
-          };
-        }
-      }
-      if (impossible) {
-        invalidInverseSeeds.add(edge.start.id);
-        contradictions.push({
-          reason: "no-inverse-date", momentId: edge.start.id, constraintId: edge.id,
-        });
-      } else if (candidate !== undefined) {
-        const seeds = inverseSeeds.get(edge.start.id) ?? [];
-        seeds.push(candidate);
-        inverseSeeds.set(edge.start.id, seeds);
-      }
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      unresolved.push({
-        reason: "unsupported-evaluation",
-        constraintId: edge.id,
-        message: error.message,
-      });
-    }
-  }
   const indegree = new Map<EntityId, number>();
   for (const moment of orderedMoments) {
     if (!blocked.has(moment.id)) {
       indegree.set(moment.id, (incoming.get(moment.id) ?? []).filter((edge) => moments.has(edge.start.id)).length);
     }
   }
+  const topologicalIndegree = new Map(indegree);
+  const topologicalReady = orderedMoments.map((moment) => moment.id)
+    .filter((id) => topologicalIndegree.get(id) === 0);
+  const topologicalOrder: EntityId[] = [];
+  while (topologicalReady.length > 0) {
+    topologicalReady.sort(compareIds);
+    const id = topologicalReady.shift()!;
+    topologicalOrder.push(id);
+    for (const next of outgoing.get(id) ?? []) {
+      if (blocked.has(next)) continue;
+      const count = topologicalIndegree.get(next)! - 1;
+      topologicalIndegree.set(next, count);
+      if (count === 0) topologicalReady.push(next);
+    }
+  }
+
+  const backwardRanges = new Map<EntityId, LiteralRange<DateValue>>();
+  for (const id of [...topologicalOrder].reverse()) {
+    const state = states.get(id)!;
+    if (state.incompatible || state.relative || invalidAssertions.has(id)) continue;
+    const seedRanges = (inverseSeeds.get(id) ?? []).map((seed) => seed.range);
+    const availableRanges = [
+      ...(state.range === undefined ? [] : [state.range]),
+      ...seedRanges,
+    ];
+    let endRange = state.range;
+    if (seedRanges.length > 0) {
+      const intersection = intersectRanges(
+        availableRanges,
+        (left, right) => Temporal.PlainDate.compare(left, right),
+      );
+      if (intersection.kind === "contradiction" || !rangeHasDate(intersection.range)) {
+        if (state.asserted === undefined) invalidInverseSeeds.add(id);
+        contradictions.push({ reason: "conflicting-candidates", momentId: id });
+        continue;
+      }
+      endRange = intersection.range;
+    }
+    if (endRange === undefined) continue;
+    backwardRanges.set(id, endRange);
+
+    for (const edge of incoming.get(id) ?? []) {
+      const source = states.get(edge.start.id);
+      const duration = durations.get(edge.duration.id);
+      if (source === undefined || source.incompatible || source.relative ||
+          blocked.has(edge.start.id) || blocked.has(id) ||
+          invalidAssertions.has(id) || invalidInverseSeeds.has(id) ||
+          duration === undefined || "bounds" in duration || "unresolved" in duration) {
+        continue;
+      }
+      const predecessors = incoming.get(edge.start.id) ?? [];
+      if (predecessors.length > 0 && predecessors.every((predecessor) => {
+        const predecessorState = states.get(predecessor.start.id);
+        const predecessorDuration = durations.get(predecessor.duration.id);
+        const predecessorAnchor = predecessorState?.asserted ??
+          orderAnchors.get(predecessor.start.id)?.value;
+        return predecessorState !== undefined && predecessorAnchor !== undefined &&
+          !predecessorState.incompatible && !invalidAssertions.has(predecessor.start.id) &&
+          predecessorDuration !== undefined &&
+          !("bounds" in predecessorDuration) && !("unresolved" in predecessorDuration);
+      })) {
+        continue;
+      }
+      try {
+        const inverse = evaluateInverseCalendarDurationRangeConstraint(edge, duration, endRange);
+        if (inverse.kind === "unresolved") continue;
+        if (inverse.kind === "contradiction") {
+          if (source.asserted === undefined) invalidInverseSeeds.add(edge.start.id);
+          contradictions.push({
+            reason: "no-inverse-date", momentId: edge.start.id, constraintId: edge.id,
+          });
+          continue;
+        }
+        const endDate = singleDateInRange(endRange);
+        const intersection = intersectRanges(
+          [inverse.expectedStart, ...(source.range === undefined ? [] : [source.range])],
+          (left, right) => Temporal.PlainDate.compare(left, right),
+        );
+        if (intersection.kind === "contradiction" || !rangeHasDate(intersection.range)) {
+          if (source.asserted !== undefined) {
+            contradictions.push({
+              reason: "asserted-date-mismatch", momentId: edge.start.id, constraintId: edge.id,
+            });
+          } else {
+            invalidInverseSeeds.add(edge.start.id);
+            contradictions.push({
+              reason: "literal-bound-violation", momentId: edge.start.id, constraintId: edge.id,
+            });
+          }
+          continue;
+        }
+        const seeds = inverseSeeds.get(edge.start.id) ?? [];
+        const exactResult = endDate !== undefined && singleDateInRange(intersection.range) !== undefined;
+        const dayWeekOnly = duration.expression.components.every((component) =>
+          component.unit === "days" || component.unit === "weeks",
+        );
+        const provenance = {
+          ...inverse.provenance,
+          inputs: [
+            ...inverse.provenance.inputs,
+            ...source.assertionIds.map((assertionId) => ({
+              kind: "assertion" as const,
+              id: assertionId,
+            })),
+          ],
+        };
+        seeds.push({
+          range: intersection.range,
+          provenance: exactResult
+            ? {
+                ...provenance,
+                method: dayWeekOnly
+                  ? "inverse-day-week-duration-constraint"
+                  : "inverse-calendar-duration-constraint",
+              }
+            : provenance,
+        });
+        inverseSeeds.set(edge.start.id, seeds);
+        inverseChainSources.add(edge.start.id);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        unresolved.push({
+          reason: "unsupported-evaluation",
+          constraintId: edge.id,
+          message: error.message,
+        });
+      }
+    }
+  }
+
   const ready = orderedMoments.map((moment) => moment.id).filter((id) => indegree.get(id) === 0);
   while (ready.length > 0) {
     ready.sort(compareIds);
@@ -426,7 +416,13 @@ export function resolveCalendarDurationsWithOrderAnchors(
       provenances.push(orderAnchor.provenance);
       inheritedOrderProvenance.add(orderAnchor.provenance);
     }
-    for (const seed of inverseSeeds.get(id) ?? []) {
+    const seeds = [...(inverseSeeds.get(id) ?? [])].sort((left, right) => {
+      const leftId = left.provenance.inputs.find((input) => input.kind === "constraint")?.id;
+      const rightId = right.provenance.inputs.find((input) => input.kind === "constraint")?.id;
+      if (leftId === undefined) return rightId === undefined ? 0 : 1;
+      return rightId === undefined ? -1 : compareIds(leftId, rightId);
+    });
+    for (const seed of seeds) {
       const value = singleDateInRange(seed.range);
       if (value !== undefined) candidates.push({ value });
       else hasBoundedIncoming = true;
@@ -597,14 +593,16 @@ export function resolveCalendarDurationsWithOrderAnchors(
         }
       }
     }
-    if (!invalid && !incomplete && (!state.relative || orderAnchor !== undefined)) {
+    if (!invalid && (!incomplete || inverseSeeds.has(id)) &&
+        (!state.relative || orderAnchor !== undefined)) {
       for (const provenance of inheritedOrderProvenance) {
         if (!provenances.includes(provenance)) provenances.push(provenance);
       }
       if (inheritedOrderProvenance.size > 0) {
         orderProvenance.set(id, [...new Set(provenances)]);
       }
-      const availableRange = feasibleRange ?? (candidateRanges.length === 0 ? state.range : undefined);
+      const availableRange = feasibleRange ?? backwardRanges.get(id) ??
+        (candidateRanges.length === 0 ? state.range : undefined);
       if (availableRange !== undefined) ranges.set(id, availableRange);
       const value = state.asserted ?? (feasibleRange === undefined
         ? candidates[0]?.value

@@ -398,7 +398,7 @@ describe("evaluateCalendarDurationExpressions", () => {
     it("derives and verifies a start without changing the authored expression", () => {
       const result = evaluateInverseCalendarDurationConstraint(constraint, duration, end);
       expect(result.kind).toBe("derived");
-      if (result.kind === "unresolved") throw new Error("Expected an anchored result.");
+      if (result.kind !== "derived") throw new Error("Expected an anchored result.");
       expect(result.expectedStart.toString()).toBe("2020-02-29");
       expect(result.evaluation.end.toString()).toBe("2020-03-09");
       expect(result.provenance.inputs).toEqual([
@@ -421,22 +421,57 @@ describe("evaluateCalendarDurationExpressions", () => {
         expression: { components: [{ unit: "weeks", value: -1 }, { unit: "days", value: 2 }] },
       }, end);
       expect(signed.kind).toBe("derived");
-      if (signed.kind === "unresolved") throw new Error("Expected an anchored result.");
+      if (signed.kind !== "derived") throw new Error("Expected an anchored result.");
       expect(signed.expectedStart.toString()).toBe("2020-03-14");
     });
 
-    it("leaves missing ends and month/year expressions unresolved", () => {
+    it("inverts unique month and year dates, retaining ambiguous month-end preimages", () => {
       expect(evaluateInverseCalendarDurationConstraint(constraint, duration)).toEqual({
         kind: "unresolved",
         reason: "missing-end",
       });
-      expect(evaluateInverseCalendarDurationConstraint(constraint, {
+      const month = evaluateInverseCalendarDurationConstraint(constraint, {
         ...duration,
         expression: { components: [{ unit: "months", value: 1 }] },
-      }, end)).toEqual({
-        kind: "unresolved",
-        reason: "non-invertible-expression",
-      });
+      }, end);
+      expect(month.kind).toBe("derived");
+      if (month.kind !== "derived") throw new Error("Expected a unique inverse month date.");
+      expect(month.expectedStart.toString()).toBe("2020-02-09");
+
+      const ambiguous = evaluateInverseCalendarDurationConstraint(constraint, {
+        ...duration,
+        expression: { components: [{ unit: "months", value: 1 }] },
+      }, Temporal.PlainDate.from("2021-02-28"));
+      expect(ambiguous.kind).toBe("unresolved");
+      if (ambiguous.kind !== "unresolved") throw new Error("Expected an ambiguous inverse date.");
+      expect(ambiguous.reason).toBe("ambiguous-start");
+      expect(ambiguous.possibleStarts?.lower?.value.toString()).toBe("2021-01-28");
+      expect(ambiguous.possibleStarts?.upper?.value.toString()).toBe("2021-01-31");
+      expect(evaluateInverseCalendarDurationConstraint(
+        constraint,
+        {
+          ...duration,
+          expression: { components: [{ unit: "months", value: 1 }] },
+        },
+        Temporal.PlainDate.from("2021-02-28"),
+        Temporal.PlainDate.from("2021-01-30"),
+      ).kind).toBe("consistent");
+
+      const year = evaluateInverseCalendarDurationConstraint(constraint, {
+        ...duration,
+        expression: { components: [{ unit: "years", value: 1 }] },
+      }, Temporal.PlainDate.from("2020-03-09"));
+      expect(year.kind).toBe("derived");
+      if (year.kind !== "derived") throw new Error("Expected a unique inverse year date.");
+      expect(year.expectedStart.toString()).toBe("2019-03-09");
+
+      const mixed = evaluateInverseCalendarDurationConstraint(constraint, {
+        ...duration,
+        expression: { components: [{ unit: "weeks", value: 1 }, { unit: "days", value: -2 }] },
+      }, Temporal.PlainDate.from("2020-02-29"));
+      expect(mixed.kind).toBe("derived");
+      if (mixed.kind !== "derived") throw new Error("Expected an exact mixed-component inverse.");
+      expect(mixed.expectedStart.toString()).toBe("2020-02-24");
     });
 
     it("translates a finite exclusive end range backwards and preserves provenance", () => {
@@ -581,7 +616,7 @@ describe("evaluateCalendarDurationExpressions", () => {
         .toBe(latest.subtract({ days: 2 }).toString());
     });
 
-    it("matches forward evaluation across date limits and exclusive endpoints", () => {
+    it("matches forward evaluation across calendar units, date limits and exclusive endpoints", () => {
       const bases = [
         Temporal.PlainDate.from("-271821-04-19"),
         Temporal.PlainDate.from("2020-01-01"),
@@ -591,6 +626,15 @@ describe("evaluateCalendarDurationExpressions", () => {
         { components: [{ unit: "days", value: 2 }] },
         { components: [{ unit: "weeks", value: -1 }] },
         { components: [{ unit: "days", value: 2 }, { unit: "weeks", value: -1 }] },
+        { components: [{ unit: "months", value: 1 }] },
+        { components: [{ unit: "months", value: -1 }] },
+        { components: [{ unit: "years", value: 1 }] },
+        { components: [{ unit: "years", value: -1 }] },
+        { components: [
+          { unit: "years", value: 1 },
+          { unit: "months", value: 3 },
+          { unit: "days", value: 11 },
+        ] },
       ];
       for (const base of bases) {
         for (const expression of expressions) {
@@ -628,7 +672,7 @@ describe("evaluateCalendarDurationExpressions", () => {
       }
     });
 
-    it("requires finite end ranges and leaves month/year inversions unresolved", () => {
+    it("requires finite end ranges and inverts month/year ranges", () => {
       expect(evaluateInverseCalendarDurationRangeConstraint(
         constraint,
         duration,
@@ -637,7 +681,7 @@ describe("evaluateCalendarDurationExpressions", () => {
         kind: "unresolved",
         reason: "non-finite-end-range",
       });
-      expect(evaluateInverseCalendarDurationRangeConstraint(
+      const yearly = evaluateInverseCalendarDurationRangeConstraint(
         constraint,
         ({
           ...duration,
@@ -647,10 +691,11 @@ describe("evaluateCalendarDurationExpressions", () => {
           lower: { value: end, inclusive: true },
           upper: { value: end, inclusive: true },
         },
-      )).toEqual({
-        kind: "unresolved",
-        reason: "non-invertible-expression",
-      });
+      );
+      expect(yearly.kind).toBe("derived");
+      if (yearly.kind !== "derived") throw new Error("Expected an inverse year range.");
+      expect(yearly.expectedStart.lower?.value.toString()).toBe("2019-03-09");
+      expect(yearly.expectedStart.upper?.value.toString()).toBe("2019-03-09");
       expect(() => evaluateInverseCalendarDurationRangeConstraint(
         constraint,
         {

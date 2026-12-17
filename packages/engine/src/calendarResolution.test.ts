@@ -297,7 +297,7 @@ describe("resolveCalendarDurations", () => {
     expect(backwards.status).toBe("consistent");
   });
 
-  it("uses asserted ends to derive root starts without inverting months", () => {
+  it("uses asserted ends to derive root starts and retains ambiguous month starts", () => {
     const ab = edge("ab", "a", "b", "one");
     const result = resolve(
       [moment("a"), moment("b", [exact("2020-01-02")]), moment("c")],
@@ -327,6 +327,10 @@ describe("resolveCalendarDurations", () => {
     );
     expect(month.status).toBe("unresolved");
     expect(resultFor(month, "a").derived).toBeUndefined();
+    expect(resultFor(month, "a").bounded?.range).toEqual({
+      lower: { value: date("2020-01-29"), inclusive: true },
+      upper: { value: date("2020-01-31"), inclusive: true },
+    });
   });
 
   it("resolves an isolated exact day/week chain backward with directional provenance", () => {
@@ -358,6 +362,95 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(result, "d").moment).toBe(d);
     expect(resultFor(result, "d").derived).toBeUndefined();
     expect(resolve([a, b, c, d], [offset, duration("one", 1), minusTwo], [ab, bc, cd])).toEqual(result);
+  });
+
+  it("resolves the supplied mixed-unit timeline backward without rewriting assertions", () => {
+    const unresolved = (name: string): TemporalSpecification<Temporal.PlainDate, "moment"> => ({
+      kind: "unresolved", id: id(`unknown-${name}`), provenance: authored,
+    });
+    const moments = [
+      moment("upload", [exact("2016-02-09")]),
+      moment("wake", [unresolved("wake")]),
+      moment("hospital", [unresolved("hospital")]),
+      moment("release", [unresolved("release")]),
+      moment("enter", [unresolved("enter")]),
+    ];
+    const durations: DefinedCalendarDuration[] = [
+      {
+        id: id("captivity"), kind: "duration", name: "Captivity",
+        expression: { components: [
+          { unit: "years", value: 7 }, { unit: "months", value: 3 }, { unit: "days", value: 11 },
+        ] },
+        provenance: authored,
+      },
+      duration("hospital-stay", 3),
+      { ...duration("story", 7), expression: { components: [{ unit: "weeks", value: 1 }] } },
+      duration("walking", 6),
+    ];
+    const constraints = [
+      edge("enter-release", "enter", "release", "captivity"),
+      edge("release-hospital", "release", "hospital", "walking"),
+      edge("hospital-wake", "hospital", "wake", "hospital-stay"),
+      edge("wake-upload", "wake", "upload", "story"),
+    ];
+    const result = resolve(moments, durations, constraints);
+    expect(result.status).toBe("consistent");
+    expect(result.moments.map(({ moment: item, derived }) => [
+      item.id, derived?.value.toString(),
+    ])).toEqual([
+      [id("enter"), "2008-10-13"],
+      [id("hospital"), "2016-01-30"],
+      [id("release"), "2016-01-24"],
+      [id("upload"), undefined],
+      [id("wake"), "2016-02-02"],
+    ]);
+    for (const item of result.moments.filter(({ moment: value }) => value.id !== id("upload"))) {
+      expect(item.moment.specifications).toEqual(moments.find(({ id: momentId }) =>
+        momentId === item.moment.id)?.specifications);
+      const sourceConstraint = item.derived?.provenance[0]?.inputs.find(
+        (input) => input.kind === "constraint",
+      );
+      expect(constraints.map(({ id: constraintId }) => constraintId)).toContain(sourceConstraint?.id);
+    }
+  });
+
+  it("keeps uniquely resolved portions when an exact duration has an ambiguous inverse", () => {
+    const month = duration("month", 1, "months");
+    const one = duration("one", 1);
+    const result = resolve(
+      [moment("a"), moment("b"), moment("c", [exact("2021-03-01")])],
+      [month, one],
+      [edge("ab", "a", "b", "month"), edge("bc", "b", "c", "one")],
+    );
+    expect(result.status).toBe("unresolved");
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2021-02-28");
+    expect(resultFor(result, "a").derived).toBeUndefined();
+    expect(resultFor(result, "a").bounded?.range).toEqual({
+      lower: { value: date("2021-01-28"), inclusive: true },
+      upper: { value: date("2021-01-31"), inclusive: true },
+    });
+  });
+
+  it("propagates compatible inverse candidates through a join", () => {
+    const one = duration("one", 1);
+    const result = resolve(
+      [
+        moment("a"),
+        moment("b"),
+        moment("c", [exact("2020-01-04")]),
+        moment("x"),
+      ],
+      [one],
+      [
+        edge("ab", "a", "b", "one"),
+        edge("xb", "x", "b", "one"),
+        edge("bc", "b", "c", "one"),
+      ],
+    );
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "a").derived?.value.toString()).toBe("2020-01-02");
+    expect(resultFor(result, "x").derived?.value.toString()).toBe("2020-01-02");
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2020-01-03");
   });
 
   it("resolves backward through explicitly unresolved Moment assertions", () => {
@@ -461,7 +554,10 @@ describe("resolveCalendarDurations", () => {
     expect(impossibleRoot.contradictions).toContainEqual({
       reason: "literal-bound-violation", momentId: id("a"), constraintId: id("ab"),
     });
-    expect(resultFor(impossibleRoot, "b").bounded).toBeUndefined();
+    expect(resultFor(impossibleRoot, "b").bounded?.range).toEqual({
+      lower: { value: date("2020-01-04"), inclusive: true },
+      upper: { value: date("2020-01-09"), inclusive: true },
+    });
   });
 
   it("matches forward date arithmetic for bounded intermediate inverse chains", () => {
@@ -496,37 +592,26 @@ describe("resolveCalendarDurations", () => {
     }
   });
 
-  it("does not backward-seed intermediate Moments outside isolated chains", () => {
-    const one = duration("one", 1);
-    const ab = edge("ab", "a", "b", "one");
-    const bc = edge("bc", "b", "c", "one");
-    const a = moment("a");
-    const b = moment("b");
-    const c = moment("c", [exact("2020-01-03")]);
-    const year: DefinedCalendarDuration = {
-      ...one, id: id("year"), expression: { components: [{ unit: "years", value: 1 }] },
+  it("retains a backward-resolved segment when an earlier duration is unresolved", () => {
+    const unknown: UnresolvedCalendarDuration = {
+      id: id("unknown"), kind: "duration", name: "Unknown",
+      unresolved: true, provenance: authored,
     };
-    const cases = [
-      resolve([a, b, c, moment("x")], [one], [ab, bc, edge("xb", "x", "b", "one")]),
-      resolve([a, b, c, moment("x")], [one], [ab, bc, edge("bx", "b", "x", "one")]),
-      resolve([a, b, c], [one, duration("month", 1, "months")],
-        [edge("ab", "a", "b", "month"), bc]),
-      resolve([a, b, c], [one, year], [edge("ab", "a", "b", "year"), bc]),
-      resolve([a, b, c], [one, boundedDuration("bounded", 1, 2)],
-        [edge("ab", "a", "b", "bounded"), bc]),
-      resolve([a, b, c], [one], [ab, bc, edge("ba", "b", "a", "one")]),
-      resolve([a, b, c], [one], [ab, bc, edge("missing", "absent", "b", "one")]),
-      resolve([a, b, c], [one], [ab, bc, edge("missing", "b", "absent", "one")]),
-      resolve([a, b, c], [one], [ab, edge("bc", "b", "c", "missing")]),
-    ];
-    for (const result of cases) {
-      expect(result.status).toBe("unresolved");
-      expect(resultFor(result, "a").derived).toBeUndefined();
-      expect(resultFor(result, "b").derived).toBeUndefined();
-    }
+    const one = duration("one", 1);
+    const result = resolve(
+      [moment("a"), moment("b"), moment("c", [exact("2020-01-03")])],
+      [unknown, one],
+      [edge("ab", "a", "b", "unknown"), edge("bc", "b", "c", "one")],
+    );
+    expect(result.status).toBe("unresolved");
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2020-01-02");
+    expect(resultFor(result, "a").derived).toBeUndefined();
+    expect(result.unresolved).toContainEqual({
+      reason: "unresolved-duration", constraintId: id("ab"),
+    });
   });
 
-  it("rejects impossible inverse dates within an isolated chain without partial seeds", () => {
+  it("keeps a valid inverse suffix when an earlier inverse is impossible", () => {
     const result = resolve(
       [moment("a"), moment("b"), moment("c", [exact("-271821-04-20")])],
       [duration("one", 1)], [edge("ab", "a", "b", "one"), edge("bc", "b", "c", "one")],
@@ -536,10 +621,10 @@ describe("resolveCalendarDurations", () => {
       reason: "no-inverse-date", momentId: id("a"), constraintId: id("ab"),
     });
     expect(resultFor(result, "a").derived).toBeUndefined();
-    expect(resultFor(result, "b").derived).toBeUndefined();
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("-271821-04-19");
   });
 
-  it("does not partially seed a chain when inverse arithmetic is unsupported", () => {
+  it("keeps a valid inverse suffix when an earlier expression is unsupported", () => {
     const result = resolve(
       [moment("a"), moment("b"), moment("c", [exact("2020-01-03")])],
       [duration("bad", 1.5), duration("one", 1)],
@@ -550,7 +635,7 @@ describe("resolveCalendarDurations", () => {
       reason: "unsupported-evaluation", constraintId: id("ab"),
     }));
     expect(resultFor(result, "a").derived).toBeUndefined();
-    expect(resultFor(result, "b").derived).toBeUndefined();
+    expect(resultFor(result, "b").derived?.value.toString()).toBe("2020-01-02");
   });
 
   it("still checks a chain forward when both ends are asserted", () => {
