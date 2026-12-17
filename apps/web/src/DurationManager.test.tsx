@@ -249,7 +249,7 @@ describe("DurationManager", () => {
       'aria-label="Delete duration relationship constraint"',
     );
     expect(markup).toContain(
-      "This relationship is consistent: expected 2020-03-01.",
+      "This relationship is consistent with the resolved Moment dates: expected 2020-03-01.",
     );
     queryState.pages = [...pages];
     const conflictingMarkup = renderToStaticMarkup(
@@ -263,14 +263,14 @@ describe("DurationManager", () => {
     queryState.pages = [...pages];
     const { date, ...undated } = moments[1]!;
     expect(date).toBe("2020-03-01");
-    const unresolvedMarkup = renderToStaticMarkup(
+    const derivedMarkup = renderToStaticMarkup(
       <DurationManager project={project} timeline={timeline}
         moments={[moments[0]!, undated]} momentStatus="Exhausted" />,
     );
-    expect(unresolvedMarkup).toContain(
-      "This relationship is unresolved until both Moments have exact dates.",
+    expect(derivedMarkup).toContain(
+      "This relationship derives end date 2020-03-01.",
     );
-    expect(unresolvedMarkup).not.toContain("This relationship conflicts");
+    expect(derivedMarkup).not.toContain("This relationship remains unresolved");
   });
 
   it("shows signed elapsed calendar days across leap dates separately from the Duration assertion", () => {

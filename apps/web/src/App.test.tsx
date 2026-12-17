@@ -214,7 +214,7 @@ describe("App", () => {
     expect(markup).toContain("Exact date");
     expect(markup).toContain("Timeline");
     expect(markup).toContain('aria-label="Moments ordered by authored date"');
-    expect(markup).toContain('aria-label="Select Earlier, 2024-02-01"');
+    expect(markup).toContain('aria-label="Select Earlier, Specified, 2024-02-01"');
     expect(markup).toContain('id="edit-moment-14-moment-earlier"');
     expect(markup).toContain('aria-label="Edit Moment Earlier"');
     expect(markup).toContain("Selected Moment: Earlier");
@@ -286,7 +286,7 @@ describe("App", () => {
     const markup = renderToStaticMarkup(
       <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
     );
-    expect(markup).toContain('aria-label="Select Modern, 2024-01-01"');
+    expect(markup).toContain('aria-label="Select Modern, Specified, 2024-01-01"');
     expect(markup.indexOf('aria-label="Select Modern')).toBeLessThan(
       markup.indexOf('aria-label="Select Later'),
     );
@@ -491,12 +491,116 @@ describe("App", () => {
     const markup = renderToStaticMarkup(
       <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
     );
-    expect(markup).toContain("Calculated date: 2020-02-29");
+    expect(markup).toContain('aria-label="Select End, Conditionally derived, 2020-02-29"');
     expect(markup).toContain("Calculated feasible range: on or after 2020-02-05; before 2020-02-10");
-    expect(markup).toContain('aria-describedby="projection-end"');
-    expect(markup).toContain('aria-label="Select Start, 2020-01-31" aria-pressed="true"');
+    expect(markup).toContain('aria-describedby="projection-range"');
+    expect(markup).toContain('aria-label="Select Start, Specified, 2020-01-31" aria-pressed="true"');
     expect(markup).toContain("moment-item-selected");
     expect(markup).toContain("Spacing is for readability, not elapsed-time scale.");
+  });
+
+  it("shows derived Moment dates and resolves duration relationships through the dependency graph", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const base = {
+      _creationTime: 1,
+      ownerId: project.ownerId,
+      projectId: project._id,
+      timelineId: timeline._id,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const provenance = { kind: "authored" };
+    const moments = [
+      {
+        ...base, _id: "upload", entityId: "upload", name: "Upload to YouTube",
+        specifications: [{
+          kind: "exact", id: "upload-date", value: "2016-02-09", provenance,
+        }],
+      },
+      ...[
+        ["wake", "Wake up in hospital"],
+        ["hospital", "Arrived in hospital"],
+        ["release", "Captivity Release"],
+        ["enter", "Captivity Enter"],
+      ].map(([entityId, name]) => ({
+        ...base,
+        _id: entityId!,
+        entityId: entityId!,
+        name: name!,
+        specifications: [{
+          kind: "unresolved", id: `${entityId}-unknown`, provenance,
+        }],
+      })),
+    ];
+    const durations = [
+      {
+        ...base, _id: "captivity-duration", entityId: "captivity-duration",
+        name: "Captivity",
+        components: [
+          { unit: "years", value: 7 },
+          { unit: "months", value: 3 },
+          { unit: "days", value: 11 },
+        ],
+        provenance,
+      },
+      {
+        ...base, _id: "walking-duration", entityId: "walking-duration",
+        name: "Walk to hospital", components: [{ unit: "days", value: 6 }], provenance,
+      },
+      {
+        ...base, _id: "hospital-duration", entityId: "hospital-duration",
+        name: "Was in hospital", components: [{ unit: "days", value: 3 }], provenance,
+      },
+      {
+        ...base, _id: "story-duration", entityId: "story-duration",
+        name: "Story", components: [{ unit: "weeks", value: 1 }], provenance,
+      },
+    ];
+    const orderConstraints = [
+      { constraintId: "upload-after-wake", subjectEntityId: "upload", relation: "after", referenceEntityId: "wake", provenance },
+      { constraintId: "wake-after-hospital", subjectEntityId: "wake", relation: "after", referenceEntityId: "hospital", provenance },
+      { constraintId: "hospital-after-release", subjectEntityId: "hospital", relation: "after", referenceEntityId: "release", provenance },
+    ].map((constraint) => ({ ...base, ...constraint, _id: constraint.constraintId }));
+    const durationConstraints = [
+      { constraintId: "enter-release", startEntityId: "enter", endEntityId: "release", durationEntityId: "captivity-duration" },
+      { constraintId: "release-hospital", startEntityId: "release", endEntityId: "hospital", durationEntityId: "walking-duration" },
+      { constraintId: "hospital-wake", startEntityId: "hospital", endEntityId: "wake", durationEntityId: "hospital-duration" },
+      { constraintId: "wake-upload", startEntityId: "wake", endEntityId: "upload", durationEntityId: "story-duration" },
+    ].map((constraint) => ({
+      ...base, ...constraint, _id: constraint.constraintId, provenance,
+    }));
+    queryState.pages = [
+      { results: moments, status: "Exhausted" },
+      { results: orderConstraints, status: "Exhausted" },
+      { results: durations, status: "Exhausted" },
+      { results: durationConstraints, status: "Exhausted" },
+      { results: durations, status: "Exhausted" },
+      { results: durationConstraints, status: "Exhausted" },
+    ];
+
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+
+    expect(markup).toContain('aria-label="Select Upload to YouTube, Specified, 2016-02-09"');
+    expect(markup).toContain('aria-label="Select Wake up in hospital, Derived, 2016-02-02"');
+    expect(markup).toContain('aria-label="Select Arrived in hospital, Derived, 2016-01-30"');
+    expect(markup).toContain('aria-label="Select Captivity Release, Derived, 2016-01-24"');
+    expect(markup).toContain('aria-label="Select Captivity Enter, Derived, 2008-10-13"');
+    expect(markup).toContain(
+      "This relationship is consistent with the resolved Moment dates: expected 2016-02-02.",
+    );
+    expect(markup).toContain(
+      "This relationship is consistent with the resolved Moment dates: expected 2016-01-30.",
+    );
+    expect(markup).toContain(
+      "This relationship is consistent with the resolved Moment dates: expected 2016-01-24.",
+    );
+    expect(markup).toContain(
+      "This relationship is consistent with the resolved Moment dates: expected 2016-02-09.",
+    );
+    expect(markup).toContain("Assertion 1: Unresolved");
   });
 
   it("shows calendar dates derived from an independently order-projected root", () => {
@@ -532,8 +636,8 @@ describe("App", () => {
     const markup = renderToStaticMarkup(
       <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
     );
-    expect(markup).toContain("Calculated date: 2020-01-31");
-    expect(markup).toContain("Calculated date: 2020-02-29");
+    expect(markup).toContain('aria-label="Select Root, Derived, 2020-01-31"');
+    expect(markup).toContain('aria-label="Select End, Derived, 2020-02-29"');
     expect(markup).toContain("Calculated timeline uses all loaded assertions.");
   });
 
@@ -552,7 +656,7 @@ describe("App", () => {
     );
     expect(markup).toContain('aria-pressed="true" aria-label="Select Moment Start (start)"');
     expect(markup).toContain('aria-pressed="false" aria-label="Select Moment End (end)"');
-    expect(markup).toContain('aria-label="Select Start, 2020-01-31" aria-pressed="true"');
+    expect(markup).toContain('aria-label="Select Start, Specified, 2020-01-31" aria-pressed="true"');
     expect(markup).toContain('aria-label="Update Start"');
     expect(markup).toContain("Duration: Month (month)");
   });
@@ -604,7 +708,7 @@ describe("App", () => {
     expect(result.markup).toContain("Selected relationship: Subject endpoint");
     expect(result.markup).toContain("Selected relationship: Reference endpoint");
     expect(result.markup).toContain('aria-describedby="relationship-endpoint-start"');
-    expect(result.markup).toContain('aria-label="Select Start, 2020-01-31" aria-describedby="relationship-endpoint-start" aria-pressed="true"');
+    expect(result.markup).toContain('aria-label="Select Start, Specified, 2020-01-31" aria-describedby="relationship-endpoint-start" aria-pressed="true"');
     expect(result.markup).toContain('href="#edit-order-6-edge-1"');
     expect(result.markup).toContain('aria-label="Edit selected Moment Start"');
 
@@ -836,7 +940,7 @@ describe("App", () => {
         <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
       );
       expect(markup).toContain(`Analysis is ${expected}; calculated results are conditional.`);
-      expect(markup).toContain("Conditional Calculated date: 2020-02-29");
+      expect(markup).toContain('aria-label="Select End, Conditionally derived, 2020-02-29"');
     }
   });
 

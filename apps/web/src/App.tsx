@@ -31,7 +31,12 @@ import { authoredMomentSpecifications } from "../../../convex/momentSpecificatio
 import { BoundEditor } from "./BoundEditor";
 import { ConstraintMap, referenceBounds, type RelationshipSelection } from "./ConstraintMap";
 import { DurationManager } from "./DurationManager";
-import { authoredExactDate, momentDateLabel } from "./momentDisplay";
+import {
+  authoredExactDate,
+  momentDateLabel,
+  momentResolutionLabel,
+  momentResolutionStatusLabel,
+} from "./momentDisplay";
 import { projectTimeline } from "./timelineProjection";
 import { EditRelationshipLink, relationshipTarget } from "./relationshipNavigation";
 import "./App.css";
@@ -1013,6 +1018,10 @@ export function MomentManager({
           >
             {orderedMoments.map((moment) => {
               const date = authoredExactDate(moment);
+              const resolution = projection?.moments.get(moment.entityId);
+              const resolvedDate = resolution?.date ?? date;
+              const statusLabel = momentResolutionStatusLabel(resolution) ??
+                (date === undefined ? undefined : "Specified");
               const roles = relationshipEndpoints.filter(({ id }) => id === moment.entityId)
                 .map(({ role }) => role);
               const descriptions = [
@@ -1024,14 +1033,17 @@ export function MomentManager({
                 <button
                   className={`timeline-marker${roles.length ? " timeline-marker-related" : ""}`}
                   type="button"
-                  aria-label={`Select ${moment.name}, ${momentDateLabel(moment)}`}
+                  aria-label={`Select ${moment.name}, ${momentResolutionLabel(moment, resolution)}`}
                   aria-describedby={descriptions.length ? descriptions.join(" ") : undefined}
                   aria-pressed={moment.entityId === activeEntityId}
                   onClick={() => setSelectedEntityId(moment.entityId)}
                 >
-                  {date === undefined
+                  {statusLabel === undefined
                     ? <span>{momentDateLabel(moment)}</span>
-                    : <time dateTime={date}>{date}</time>}
+                    : <span>{statusLabel}</span>}
+                  {resolvedDate === undefined
+                    ? null
+                    : <time dateTime={resolvedDate}>{resolvedDate}</time>}
                   <span>{moment.name}</span>
                   {roles.length ? (
                     <span id={`relationship-endpoint-${moment._id}`} className="relationship-endpoint-label">
@@ -1073,6 +1085,10 @@ export function MomentManager({
           orderedMoments.map((moment) => {
             const momentName = momentNames[moment._id] ?? moment.name;
             const authoredDate = authoredExactDate(moment);
+            const resolution = projection?.moments.get(moment.entityId);
+            const resolvedDate = resolution?.date ?? authoredDate;
+            const statusLabel = momentResolutionStatusLabel(resolution) ??
+              (authoredDate === undefined ? undefined : "Specified");
             const momentDate = momentDates[moment._id] ?? authoredDate ?? "";
             const complex = moment.specifications !== undefined &&
               (moment.specifications.length !== 1 || moment.specifications[0]?.kind === "bounded");
@@ -1143,9 +1159,12 @@ export function MomentManager({
                     >
                       {moment.name}
                     </button>
-                    {authoredDate === undefined
+                    {statusLabel === undefined
                       ? <span>{momentDateLabel(moment)}</span>
-                      : <time dateTime={authoredDate}>{authoredDate}</time>}
+                      : <span>{statusLabel}</span>}
+                    {resolvedDate === undefined
+                      ? null
+                      : <time dateTime={resolvedDate}>{resolvedDate}</time>}
                   </div>
                   <label className="visually-hidden" htmlFor={nameId}>
                     Edit label for {moment.name}
@@ -1213,6 +1232,7 @@ export function MomentManager({
                       <BoundEditor key={specification.id} project={project} timeline={timeline}
                         moment={moment} specification={specification} index={index}
                         moments={orderedMoments} momentStatus={status}
+                        momentResolutions={projection?.moments}
                         pending={pending} setPending={setPending} />
                     ))}
                   </ul>
@@ -1276,7 +1296,7 @@ export function MomentManager({
               >
                 {orderedMoments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({momentDateLabel(moment)})
+                    {moment.name} ({momentResolutionLabel(moment, projection?.moments.get(moment.entityId))})
                   </option>
                 ))}
               </select>
@@ -1315,7 +1335,7 @@ export function MomentManager({
               >
                 {orderedMoments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({momentDateLabel(moment)})
+                    {moment.name} ({momentResolutionLabel(moment, projection?.moments.get(moment.entityId))})
                   </option>
                 ))}
               </select>
@@ -1486,6 +1506,7 @@ export function MomentManager({
         project={project}
         timeline={timeline}
         moments={orderedMoments}
+        momentResolutions={projection?.moments}
         momentStatus={status}
         durationPage={{ results: durations, status: durationStatus, loadMore: loadMoreDurations }}
         constraintPage={{ results: durationConstraints, status: durationConstraintStatus, loadMore: loadMoreDurationConstraints }}

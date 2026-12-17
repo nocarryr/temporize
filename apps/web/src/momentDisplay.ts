@@ -1,5 +1,22 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
 
+export interface MomentResolution {
+  readonly state: "specified" | "derived" | "unresolved";
+  readonly date?: string;
+  readonly conditional?: boolean;
+}
+
+export function momentResolutionStatusLabel(
+  resolution?: MomentResolution,
+): string | undefined {
+  if (resolution === undefined) return undefined;
+  if (resolution.state === "specified") return "Specified";
+  if (resolution.state === "derived") {
+    return resolution.conditional ? "Conditionally derived" : "Derived";
+  }
+  return "Unresolved";
+}
+
 export function authoredExactDate(moment: Doc<"moments">): string | undefined {
   if (moment.specifications !== undefined) {
     if (moment.specifications.length !== 1) return undefined;
@@ -7,6 +24,19 @@ export function authoredExactDate(moment: Doc<"moments">): string | undefined {
     return specification?.kind === "exact" ? specification.value : undefined;
   }
   return moment.date;
+}
+
+export function momentResolutionLabel(
+  moment: Doc<"moments">,
+  resolution?: MomentResolution,
+): string {
+  if (resolution?.state === "specified" && resolution.date !== undefined) {
+    return `Specified, ${resolution.date}`;
+  }
+  if (resolution?.state === "derived" && resolution.date !== undefined) {
+    return `${resolution.conditional ? "Conditionally derived" : "Derived"}, ${resolution.date}`;
+  }
+  return momentDateLabel(moment);
 }
 
 export function momentDateLabel(moment: Doc<"moments">): string {

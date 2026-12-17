@@ -2,7 +2,11 @@ import { useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { describeMomentSpecification, momentDateLabel } from "./momentDisplay";
+import {
+  describeMomentSpecification,
+  momentResolutionLabel,
+} from "./momentDisplay";
+import type { MomentResolution } from "./momentDisplay";
 import { relationshipTarget } from "./relationshipNavigation";
 
 type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
@@ -49,7 +53,8 @@ export function boundEndpoints(draft: BoundDraft): { minimum?: Endpoint; maximum
 }
 
 export function BoundEditor({
-  project, timeline, moment, specification, index, moments, momentStatus, pending, setPending,
+  project, timeline, moment, specification, index, moments, momentStatus,
+  momentResolutions, pending, setPending,
 }: {
   project: Doc<"projects">;
   timeline: Doc<"timelines">;
@@ -58,6 +63,7 @@ export function BoundEditor({
   index: number;
   moments: readonly Doc<"moments">[];
   momentStatus: string;
+  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   pending: boolean;
   setPending: (pending: boolean) => void;
 }) {
@@ -176,7 +182,10 @@ export function BoundEditor({
                       ) : null}
                       {moments.map((choice) => (
                         <option key={choice.entityId} value={choice.entityId}>
-                          {choice.name} ({momentDateLabel(choice)}) — {choice.entityId}
+                          {choice.name} ({momentResolutionLabel(
+                            choice,
+                            momentResolutions?.get(choice.entityId),
+                          )}) — {choice.entityId}
                         </option>
                       ))}
                     </select>

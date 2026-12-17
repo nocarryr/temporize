@@ -15,7 +15,11 @@ import {
 } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { authoredExactDate, momentDateLabel } from "./momentDisplay";
+import {
+  authoredExactDate,
+  momentResolutionLabel,
+} from "./momentDisplay";
+import type { MomentResolution } from "./momentDisplay";
 import { relationshipTarget } from "./relationshipNavigation";
 
 const units: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
@@ -167,6 +171,7 @@ export function DurationManager({
   project,
   timeline,
   moments,
+  momentResolutions,
   momentStatus,
   durationPage,
   constraintPage,
@@ -174,6 +179,7 @@ export function DurationManager({
   project: Doc<"projects">;
   timeline: Doc<"timelines">;
   moments: readonly Doc<"moments">[];
+  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   momentStatus: string;
   durationPage: { results: readonly Doc<"durations">[]; status: string; loadMore: (count: number) => void };
   constraintPage: { results: readonly Doc<"durationConstraints">[]; status: string; loadMore: (count: number) => void };
@@ -738,7 +744,10 @@ export function DurationManager({
           <label className="field"><span>Start Moment</span>
             <select value={selectedStart} onChange={(event) => setStartId(event.target.value)} disabled={pending}>
               {moments.map((moment) => <option key={moment.entityId} value={moment.entityId}>
-                {moment.name} ({momentDateLabel(moment)})
+                {moment.name} ({momentResolutionLabel(
+                  moment,
+                  momentResolutions?.get(moment.entityId),
+                )})
               </option>)}
             </select>
           </label>
@@ -752,7 +761,10 @@ export function DurationManager({
           <label className="field"><span>End Moment</span>
             <select value={selectedEnd} onChange={(event) => setEndId(event.target.value)} disabled={pending}>
               {moments.map((moment) => <option key={moment.entityId} value={moment.entityId}>
-                {moment.name} ({momentDateLabel(moment)})
+                {moment.name} ({momentResolutionLabel(
+                  moment,
+                  momentResolutions?.get(moment.entityId),
+                )})
               </option>)}
             </select>
           </label>
@@ -784,6 +796,16 @@ export function DurationManager({
             let envelopeError: string | undefined;
             const startDate = start && authoredExactDate(start);
             const endDate = end && authoredExactDate(end);
+            const resolvedStartDate = start === undefined
+              ? undefined
+              : momentResolutions?.get(start.entityId)?.date ?? startDate;
+            const resolvedEndDate = end === undefined
+              ? undefined
+              : momentResolutions?.get(end.entityId)?.date ?? endDate;
+            const resolutionIsConditional = Boolean(
+              (start && momentResolutions?.get(start.entityId)?.conditional) ||
+              (end && momentResolutions?.get(end.entityId)?.conditional),
+            );
             if (start && end && startDate !== undefined && endDate !== undefined) {
               try {
                 const derived = deriveCalendarDuration(
@@ -836,10 +858,7 @@ export function DurationManager({
               result = "Cannot calculate relationship because the Duration has an invalid specification.";
             } else if (duration?.unresolved === true && start && end) {
               result = "This relationship is unresolved because the Duration is unresolved.";
-            } else if (start && end && duration &&
-              (startDate === undefined || (endDate === undefined && !duration.bounds))) {
-              result = "This relationship is unresolved until both Moments have exact dates.";
-            } else if (start && end && duration && startDate !== undefined) {
+            } else if (start && end && duration && resolvedStartDate !== undefined) {
               try {
                 const relationship = {
                   id: parseEntityId(constraint.constraintId),
@@ -857,8 +876,8 @@ export function DurationManager({
                 if (duration.bounds) {
                   const evaluation = evaluateBoundedCalendarDurationConstraint(
                     relationship, { ...base, bounds: checkedBounds(duration.bounds) },
-                    parseIsoPlainDate(startDate),
-                    endDate === undefined ? undefined : parseIsoPlainDate(endDate),
+                    parseIsoPlainDate(resolvedStartDate),
+                    resolvedEndDate === undefined ? undefined : parseIsoPlainDate(resolvedEndDate),
                   );
                   if (evaluation.kind === "unresolved") {
                     result = "This relationship is unresolved.";
@@ -874,16 +893,21 @@ export function DurationManager({
                         ? "This relationship has a derived end range"
                         : "This relationship conflicts"}: expected ${range}.`;
                   }
-                } else if (duration.components && endDate !== undefined) {
+                } else if (duration.components) {
                   const evaluation = evaluateCalendarDurationConstraint(
                     relationship, { ...base, expression: { components: duration.components } },
-                    parseIsoPlainDate(startDate), parseIsoPlainDate(endDate),
+                    parseIsoPlainDate(resolvedStartDate),
+                    resolvedEndDate === undefined ? undefined : parseIsoPlainDate(resolvedEndDate),
                   );
                   result = evaluation.kind === "unresolved"
-                    ? "This relationship is unresolved."
-                    : `${evaluation.kind === "consistent"
-                      ? "This relationship is consistent"
-                      : "This relationship conflicts"}: expected ${evaluation.expectedEnd.toString()}.`;
+                    ? "This relationship remains unresolved because its Duration has no usable anchor."
+                    : evaluation.kind === "derived"
+                      ? `${resolutionIsConditional ? "This relationship conditionally derives" : "This relationship derives"} end date ${evaluation.expectedEnd.toString()}.`
+                      : `${evaluation.kind === "consistent"
+                        ? resolutionIsConditional
+                          ? "This relationship is conditionally consistent with the resolved Moment dates"
+                          : "This relationship is consistent with the resolved Moment dates"
+                        : "This relationship conflicts"}: expected ${evaluation.expectedEnd.toString()}.`;
                 } else {
                   result = "Cannot calculate relationship because the Duration has no specification.";
                 }
@@ -893,6 +917,8 @@ export function DurationManager({
                 }
                 result = `Cannot calculate relationship: ${cause.message}`;
               }
+            } else if (start && end && duration) {
+              result = "This relationship remains unresolved because the dependency graph has not determined the start Moment.";
             } else if (referencesAreComplete) {
               result = "Cannot calculate relationship because a referenced item is missing.";
             }
@@ -903,7 +929,10 @@ export function DurationManager({
                 ) : null}
                 {moments.map((moment) => (
                   <option key={moment.entityId} value={moment.entityId}>
-                    {moment.name} ({momentDateLabel(moment)})
+                    {moment.name} ({momentResolutionLabel(
+                      moment,
+                      momentResolutions?.get(moment.entityId),
+                    )})
                   </option>
                 ))}
               </>

@@ -18,6 +18,7 @@ import {
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
 import { authoredExactDate } from "./momentDisplay";
+import type { MomentResolution } from "./momentDisplay";
 
 type DateValue = ReturnType<typeof parseIsoPlainDate>;
 
@@ -102,7 +103,29 @@ export function projectTimeline(
   const propagatedById = new Map(
     analysis.orderRangePropagation.momentRanges.map((item) => [item.moment.id, item]),
   );
+  const calendarById = new Map(
+    analysis.calendar.moments.map((item) => [item.moment.id, item]),
+  );
   const authoredDates = new Map(moments.map((moment) => [moment.entityId, authoredExactDate(moment)]));
+  const momentResolutions = new Map<string, MomentResolution>();
+  for (const moment of moments) {
+    const authoredDate = authoredDates.get(moment.entityId);
+    if (authoredDate !== undefined) {
+      momentResolutions.set(moment.entityId, { state: "specified", date: authoredDate });
+      continue;
+    }
+
+    const calendarResult = calendarById.get(parseEntityId(moment.entityId));
+    const propagated = propagatedById.get(parseEntityId(moment.entityId));
+    const propagatedDate = propagated?.kind === "feasible"
+      ? singleDate(propagated.range)?.toString()
+      : undefined;
+    const date = calendarResult?.derived?.value.toString() ?? propagatedDate;
+    momentResolutions.set(moment.entityId, date === undefined
+      ? { state: "unresolved" }
+      : { state: "derived", date, conditional: analysis.status !== "consistent" });
+  }
+
   for (const result of analysis.calendar.moments) {
     const propagated = propagatedById.get(result.moment.id);
     const range = propagated?.kind !== "contradiction" ? propagated?.range : undefined;
@@ -110,10 +133,17 @@ export function projectTimeline(
       lower: { value: result.derived.value, inclusive: true },
       upper: { value: result.derived.value, inclusive: true },
     }) ?? {});
-    const authoredDate = authoredDates.get(result.moment.id);
-    if (label !== undefined && label !== `Calculated date: ${authoredDate}`) {
+    if (label?.startsWith("Calculated feasible range:")) {
       labels.set(result.moment.id, `${analysis.status === "consistent" ? "" : "Conditional "}${label}`);
     }
   }
-  return { status: analysis.status, labels };
+  return { status: analysis.status, labels, moments: momentResolutions };
+}
+
+function singleDate(range: LiteralRange<DateValue>): DateValue | undefined {
+  const { lower, upper } = range;
+  return lower?.inclusive === true && upper?.inclusive === true &&
+    lower.value.equals(upper.value)
+    ? lower.value
+    : undefined;
 }
