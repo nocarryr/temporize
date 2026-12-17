@@ -93,10 +93,10 @@ export function ConstraintMap({
         <button type="button" className="map-moment" aria-pressed={id === selectedEntityId}
           aria-label={`Select Moment ${momentName(id)}`}
           onClick={() => onSelectMoment(id)}>
-          Moment: {entityDisplayName(moment, moments)}
+          {entityDisplayName(moment, moments)}
         </button>
         <EditRelationshipLink target={relationshipTarget("moment", moment._id)}
-          label={`Edit Moment ${momentName(id)}`} linkText="Edit Moment"
+          label={`Edit Moment ${momentName(id)}`}
           onNavigate={() => onSelectMoment(id)} />
       </span>
     );
@@ -113,7 +113,7 @@ export function ConstraintMap({
     return <span className="map-entity">
       <span className="map-duration">Duration: {entityDisplayName(duration, durations)}</span>
       {editable ? <EditRelationshipLink target={relationshipTarget("duration-entity", duration._id)}
-        label={`Edit Duration ${durationName(id)}`} linkText="Edit Duration" /> : <span> (invalid specification)</span>}
+        label={`Edit Duration ${durationName(id)}`} /> : <span> (invalid specification)</span>}
     </span>;
   }
 
@@ -203,10 +203,10 @@ export function ConstraintMap({
                   aria-label={`Select Moment relationship ${orderName(order)}`}
                   onClick={() => onSelectRelationship({ kind: "order", id: order._id })}>
                   {selectedRelationship?.kind === "order" && selectedRelationship.id === order._id
-                    ? "Endpoints highlighted" : "Highlight endpoints"}
+                    ? "Highlighted" : "Highlight"}
                 </button>
                 <EditRelationshipLink target={relationshipTarget("order", order._id)}
-                  label={`Edit Moment relationship ${orderName(order)}`} linkText="Edit relationship" />
+                  label={`Edit Moment relationship ${orderName(order)}`} />
               </div>
               <p className="map-relation-summary">
                 <strong>Order:</strong> {momentRef(order.subjectEntityId)}{" "}
@@ -223,14 +223,14 @@ export function ConstraintMap({
                   aria-label={`Select Duration relationship ${durationRelationshipName(edge)}`}
                   onClick={() => onSelectRelationship({ kind: "duration", id: edge._id })}>
                   {selectedRelationship?.kind === "duration" && selectedRelationship.id === edge._id
-                    ? "Endpoints highlighted" : "Highlight endpoints"}
+                    ? "Highlighted" : "Highlight"}
                 </button>
                 <EditRelationshipLink target={relationshipTarget("duration", edge._id)}
-                  label={`Edit Duration relationship ${durationRelationshipName(edge)}`} linkText="Edit relationship" />
+                  label={`Edit Duration relationship ${durationRelationshipName(edge)}`} />
               </div>
               <p className="map-relation-summary">
-                <strong>Duration relationship:</strong> start {momentRef(edge.startEntityId)} → end{" "}
-                {momentRef(edge.endEntityId)}; using {durationRef(edge.durationEntityId)}
+                <strong>Duration:</strong> {momentRef(edge.startEntityId)} + {durationRef(edge.durationEntityId)}{" "}
+                → {momentRef(edge.endEntityId)}
               </p>
             </li>
           ))}
@@ -247,7 +247,7 @@ export function ConstraintMap({
                     onClick={() => onSelectRelationship({
                       kind: "bound", momentId: moment._id, assertionId: specification.id, side,
                     })}>
-                    {selected ? "Endpoints highlighted" : "Highlight endpoints"}
+                    {selected ? "Highlighted" : "Highlight"}
                   </button>
                   <EditRelationshipLink target={relationshipTarget("bound", moment._id, specification.id)}
                     label={`Edit ${boundName(moment, specification.id, side)}`}

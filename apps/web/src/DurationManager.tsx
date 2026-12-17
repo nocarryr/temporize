@@ -310,9 +310,12 @@ export function DurationManager({
   }
 
   return (
+    <>
+    {error ? <p className="error-message" role="alert">{error}</p> : null}
     <section className="relationship-panel" aria-labelledby="duration-heading">
+      <details className="workspace-group">
+      <summary><h3 id="duration-heading">Calendar durations ({durations.length}{status === "Exhausted" ? "" : " loaded"})</h3></summary>
       <div className="section-heading">
-        <h3 id="duration-heading">Calendar durations</h3>
         <p className="muted">
           Components are applied in order to the start Moment. A relationship
           compares the resulting date with the end Moment.
@@ -383,7 +386,6 @@ export function DurationManager({
           Create Duration
         </button>
       </form>
-      {error ? <p className="error-message" role="alert">{error}</p> : null}
       {(status === "LoadingFirstPage" || status === "LoadingMore") &&
       durations.length === 0 ? (
         <p className="empty-state">Loading Durations...</p>
@@ -758,7 +760,11 @@ export function DurationManager({
           {status === "LoadingMore" ? "Loading..." : "Load more Durations"}
         </button>
       ) : null}
-      <h4>Duration relationships</h4>
+      </details>
+    </section>
+    <section className="relationship-panel" aria-labelledby="duration-relationships-heading">
+      <details className="workspace-group">
+      <summary><h3 id="duration-relationships-heading">Duration relationships ({constraints.length}{constraintStatus === "Exhausted" ? "" : " loaded"})</h3></summary>
       {moments.length === 0 || durations.length === 0 ? (
         <p className="empty-state">
           {(moments.length === 0 && momentStatus !== "Exhausted") ||
@@ -1146,6 +1152,8 @@ export function DurationManager({
           {constraintStatus === "LoadingMore" ? "Loading..." : "Load more duration relationships"}
         </button>
       ) : null}
+      </details>
     </section>
+    </>
   );
 }

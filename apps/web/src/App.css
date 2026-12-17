@@ -506,7 +506,7 @@ select:focus {
 
 .map-relations {
   display: grid;
-  gap: 0.8rem;
+  gap: 0.45rem;
   margin: 1rem 0 0;
   padding: 0;
   list-style: none;
@@ -514,7 +514,11 @@ select:focus {
 }
 
 .map-relations > li {
-  padding: 0.85rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.5rem 0.65rem;
   border: 1px solid #e1e9e5;
   border-radius: 0.8rem;
   background: #fbfcfb;
@@ -525,7 +529,8 @@ select:focus {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
-  margin-bottom: 0.55rem;
+  margin-left: auto;
+  order: 1;
 }
 
 .map-relationship-select {
@@ -545,7 +550,8 @@ select:focus {
   flex-wrap: wrap;
   gap: 0.4rem;
   margin: 0;
-  line-height: 1.8;
+  flex: 1 1 24rem;
+  line-height: 1.35;
 }
 
 .map-relations a {
@@ -576,7 +582,8 @@ select:focus {
 }
 
 .map-moment {
-  padding: 0.2rem 0.45rem;
+  min-height: 0;
+  padding: 0.12rem 0.35rem;
   border: 1px solid #a9c7b9;
   border-radius: 0.4rem;
   color: #174e3d;
@@ -591,7 +598,7 @@ select:focus {
 }
 
 .map-duration {
-  padding: 0.2rem 0.45rem;
+  padding: 0.12rem 0.35rem;
   border: 1px dashed #7b6ba0;
   border-radius: 0.4rem;
   color: #4a376e;
@@ -610,6 +617,31 @@ select:focus {
   padding: 0.75rem;
   border-left: 4px solid #ad720e;
   background: #fff8e9;
+}
+
+.workspace-group {
+  margin-top: 1rem;
+}
+
+.relationship-panel > .workspace-group {
+  margin-top: 0;
+}
+
+.workspace-group > summary {
+  cursor: pointer;
+  color: #174e3d;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.workspace-group > summary h3 {
+  display: inline;
+  margin: 0;
+  font: inherit;
+}
+
+.workspace-group[open] > summary {
+  margin-bottom: 0.8rem;
 }
 
 .map-warning p {

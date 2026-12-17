@@ -357,7 +357,7 @@ describe("App", () => {
       <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
     );
     expect(markup).toContain('aria-label="Select Unknown, unresolved"');
-    expect(markup).toContain('aria-label="Select Bounded, bounded"');
+    expect(markup).toContain('aria-label="Select Bounded, Specified, Conditional Calculated feasible range: on or after 2024-01-01"');
     expect(markup).toMatch(/id="moment-date-bounded"[^>]*disabled/);
     expect(markup).toContain("On or after 2024-01-01");
     expect(markup).toContain("Exact date (optional)");
@@ -501,6 +501,63 @@ describe("App", () => {
     expect(markup).toContain('aria-label="Select Start, Specified, 2020-01-31" aria-pressed="true"');
     expect(markup).toContain("moment-item-selected");
     expect(markup).toContain("Spacing is for readability, not elapsed-time scale.");
+    expect(markup).toContain('aria-label="Select Range, Conditionally derived, Conditional Calculated feasible range: on or after 2020-02-05; before 2020-02-10"');
+  });
+
+  it("distinguishes authored and inferred ranges from unresolved Moments", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments, durations, edges } = projectionFixtures(project, timeline);
+    const provenance = { kind: "authored" };
+    moments.push({
+      ...moments[2]!, _id: "authored", entityId: "authored", name: "Authored",
+      specifications: [{ kind: "bounded", id: "bound", provenance, range: {
+        minimum: { kind: "value", value: "2020-02-01", inclusive: true },
+        maximum: { kind: "value", value: "2020-02-20", inclusive: true },
+      } }],
+    } as typeof moments[number]);
+    moments.push({ ...moments[2]!, _id: "unknown", entityId: "unknown", name: "Unknown" });
+    queryState.pages = [
+      { results: moments, status: "Exhausted" },
+      { results: [], status: "Exhausted" },
+      { results: durations, status: "Exhausted" },
+      { results: edges, status: "Exhausted" },
+    ];
+    const markup = renderToStaticMarkup(
+      <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+    );
+    expect(markup).toContain('aria-label="Select Authored, Specified, Conditional Calculated feasible range: on or after 2020-02-01; on or before 2020-02-20"');
+    expect(markup).toContain('aria-label="Select Unknown, unresolved"');
+    expect(markup).toContain("Conditional Calculated feasible range: on or after 2020-02-05; before 2020-02-10");
+  });
+
+  it("does not present missing or contradictory bounds as calculated ranges", () => {
+    const project = projectFixture();
+    const timeline = timelineFixture(project);
+    const { moments } = projectionFixtures(project, timeline);
+    const provenance = { kind: "authored" };
+    const cases = [
+      { kind: "bounded", id: "missing", provenance, range: {
+        minimum: { kind: "reference", reference: { kind: "moment", id: "absent" }, inclusive: true },
+      } },
+      { kind: "bounded", id: "conflict", provenance, range: {
+        minimum: { kind: "value", value: "2020-02-10", inclusive: true },
+        maximum: { kind: "value", value: "2020-02-01", inclusive: true },
+      } },
+    ];
+    for (const specification of cases) {
+      queryState.pages = [
+        { results: [{ ...moments[2], specifications: [specification] }], status: "Exhausted" },
+        { results: [], status: "Exhausted" },
+        { results: [], status: "Exhausted" },
+        { results: [], status: "Exhausted" },
+      ];
+      const markup = renderToStaticMarkup(
+        <MomentManager project={project} timeline={timeline} onBack={vi.fn()} />,
+      );
+      expect(markup).toContain("Unresolved");
+      expect(markup).not.toContain("Calculated feasible range:");
+    }
   });
 
   it("shows derived Moment dates and resolves duration relationships through the dependency graph", () => {

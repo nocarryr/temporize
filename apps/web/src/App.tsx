@@ -1083,6 +1083,8 @@ export function MomentManager({
         selectedRelationship={selectedRelationship}
         onSelectRelationship={setSelectedRelationship}
       />
+      <details className="workspace-group">
+      <summary><h3>Moments ({orderedMoments.length}{status === "Exhausted" ? "" : " loaded"})</h3></summary>
       <ol className="project-list moment-list" aria-live="polite">
         {status === "LoadingFirstPage" && orderedMoments.length === 0 ? (
           <li className="empty-state">Loading moments...</li>
@@ -1172,6 +1174,9 @@ export function MomentManager({
                     {resolvedDate === undefined
                       ? null
                       : <time dateTime={resolvedDate}>{resolvedDate}</time>}
+                    {projection?.labels.has(moment.entityId) ? (
+                      <span>{projection.labels.get(moment.entityId)}</span>
+                    ) : null}
                   </div>
                   <label className="visually-hidden" htmlFor={nameId}>
                     Edit label for {moment.name}
@@ -1259,12 +1264,14 @@ export function MomentManager({
           {status === "LoadingMore" ? "Loading..." : "Load more moments"}
         </button>
       ) : null}
+      </details>
       <section
         className="relationship-panel"
         aria-labelledby="relationships-heading"
       >
+        <details className="workspace-group">
+        <summary><h3 id="relationships-heading">Moment relationships ({orderedConstraints.length}{constraintStatus === "Exhausted" ? "" : " loaded"})</h3></summary>
         <div className="section-heading">
-          <h3 id="relationships-heading">Moment relationships</h3>
           <p className="muted">
             State how two Moments compare in this timeline. These relationships
             express order only, not elapsed time.
@@ -1508,6 +1515,7 @@ export function MomentManager({
               : "Load more relationships"}
           </button>
         ) : null}
+        </details>
       </section>
       <DurationManager
         project={project}

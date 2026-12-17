@@ -22,8 +22,9 @@ describe("relationship navigation", () => {
     state.value = false;
   });
 
-  it("opens a collapsed bound editor and moves focus to the form", () => {
-    const details = { open: false };
+  it("opens all collapsed ancestor editors and moves focus to the form", () => {
+    const outer = { open: false, parentElement: null };
+    const details = { open: false, parentElement: { closest: vi.fn(() => outer) } };
     const form = { closest: vi.fn(() => details), focus: vi.fn(), scrollIntoView: vi.fn() };
     const getElementById = vi.fn(() => form);
     vi.stubGlobal("document", { getElementById });
@@ -36,6 +37,7 @@ describe("relationship navigation", () => {
     expect(preventDefault).toHaveBeenCalled();
     expect(getElementById).toHaveBeenCalledWith(target);
     expect(details.open).toBe(true);
+    expect(outer.open).toBe(true);
     expect(onNavigate).toHaveBeenCalledOnce();
     expect(form.focus).toHaveBeenCalled();
     expect(form.scrollIntoView).toHaveBeenCalled();

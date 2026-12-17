@@ -37,15 +37,15 @@ describe("ConstraintMap", () => {
   it("renders typed directed relations, reference bounds, and missing references", () => {
     const markup = renderToStaticMarkup(<ConstraintMap {...props()} />);
     expect(markup).toContain("Order:");
-    expect(markup).toContain("Highlight endpoints");
+    expect(markup).toContain(">Highlight</button>");
     expect(markup).toContain('class="map-relation-controls"');
-    expect(markup).toContain("Edit relationship");
+    expect(markup).toContain('aria-label="Edit Duration relationship');
     expect(markup).toContain("is after →");
-    expect(markup).toContain("start ");
-    expect(markup).toContain("→ end");
+    expect(markup).toContain("<strong>Duration:</strong>");
+    expect(markup).toContain("→ ");
     expect(markup).toContain("Duration: Delay</span>");
-    expect(markup).toContain("Moment: A</button>");
-    expect(markup).not.toContain("Moment: A (a)");
+    expect(markup).toContain(">A</button>");
+    expect(markup).not.toContain(">A (a)</button>");
     expect(markup).toContain('aria-label="Edit Duration Delay"');
     expect(markup).toContain('href="#edit-duration-entity-1-d"');
     expect(markup).toContain("Authored minimum bound:");
@@ -76,8 +76,8 @@ describe("ConstraintMap", () => {
       durations: [duration, { ...duration, _id: "other" as Doc<"durations">["_id"], entityId: "other" }],
     };
     const markup = renderToStaticMarkup(<ConstraintMap {...input} />);
-    expect(markup).toContain("Moment: Same (a)");
-    expect(markup).toContain("Moment: Same (b)");
+    expect(markup).toContain(">Same (a)</button>");
+    expect(markup).toContain(">Same (b)</button>");
     expect(markup).toContain("Duration: Delay (d)");
   });
 

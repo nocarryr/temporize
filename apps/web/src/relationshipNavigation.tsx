@@ -21,8 +21,11 @@ export function EditRelationshipLink({ target, label, linkText = "Edit", onNavig
     }
     setUnavailable(false);
     onNavigate?.();
-    const details = form.closest("details");
-    if (details) details.open = true;
+    let details = form.closest("details");
+    while (details) {
+      details.open = true;
+      details = details.parentElement?.closest("details") ?? null;
+    }
     form.focus();
     form.scrollIntoView({ block: "center" });
   }

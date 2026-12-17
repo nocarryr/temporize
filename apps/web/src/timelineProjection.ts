@@ -121,14 +121,24 @@ export function projectTimeline(
       ? singleDate(propagated.range)?.toString()
       : undefined;
     const date = calendarResult?.derived?.value.toString() ?? propagatedDate;
-    momentResolutions.set(moment.entityId, date === undefined
-      ? { state: "unresolved" }
-      : { state: "derived", date, conditional: analysis.status !== "consistent" });
+    const range = propagated?.kind === "feasible" ? propagated.range : undefined;
+    const label = range === undefined ? undefined : rangeLabel(range);
+    const inferred = calendarResult?.bounded !== undefined ||
+      (propagated?.kind === "feasible" &&
+        (propagated.constraintIds.length > 0 || (propagated.derivedFrom?.length ?? 0) > 0));
+    momentResolutions.set(moment.entityId, date !== undefined
+      ? { state: "derived", date, conditional: analysis.status !== "consistent" }
+      : label === undefined
+        ? { state: "unresolved" }
+        : inferred
+          ? { state: "derived", range: label, conditional: analysis.status !== "consistent" }
+          : { state: "specified", range: label, conditional: analysis.status !== "consistent" });
   }
 
   for (const result of analysis.calendar.moments) {
     const propagated = propagatedById.get(result.moment.id);
-    const range = propagated?.kind !== "contradiction" ? propagated?.range : undefined;
+    if (propagated?.kind === "contradiction") continue;
+    const range = propagated?.range;
     const label = rangeLabel(range ?? result.bounded?.range ?? (result.derived && {
       lower: { value: result.derived.value, inclusive: true },
       upper: { value: result.derived.value, inclusive: true },

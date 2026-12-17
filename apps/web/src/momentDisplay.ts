@@ -12,6 +12,7 @@ export function entityDisplayName<T extends { name: string; entityId: string }>(
 export interface MomentResolution {
   readonly state: "specified" | "derived" | "unresolved";
   readonly date?: string;
+  readonly range?: string;
   readonly conditional?: boolean;
 }
 
@@ -44,6 +45,9 @@ export function momentResolutionLabel(
   }
   if (resolution?.state === "derived" && resolution.date !== undefined) {
     return `${resolution.conditional ? "Conditionally derived" : "Derived"}, ${resolution.date}`;
+  }
+  if (resolution?.range !== undefined) {
+    return `${momentResolutionStatusLabel(resolution)}, ${resolution.conditional ? "Conditional " : ""}${resolution.range}`;
   }
   return momentDateLabel(moment);
 }
