@@ -51,3 +51,5 @@ and calculations live in [`packages/core`](./packages/core/) and
 [`packages/engine`](./packages/engine/), while versioned JSON archive validation
 and serialization live in [`packages/serialization`](./packages/serialization/).
 Resolved choices are recorded in [`docs/decisions/`](./docs/decisions/).
+The current phase boundaries and future handoff are in
+[`docs/initial-implementation-plan.md`](./docs/initial-implementation-plan.md).

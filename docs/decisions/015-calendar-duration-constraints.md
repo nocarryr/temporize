@@ -59,7 +59,13 @@ Accepted for the portable exact-date calculation slice.
   Moment bounds and competing candidates, while unresolved portions remain
   unresolved. A finite inverse range is retained without claiming a singleton
   date. Ends blocked by dependency cycles or known contradictions are not
-  inverse anchors. Bounded Durations remain forward-only.
+  inverse anchors. Finite, two-sided day/week Duration bounds can also be
+  inverted from a singleton end date. Signed, ordered components and exclusive
+  endpoints are supported. Each intermediate bound-expression step must be
+  representable for every candidate start; otherwise inversion remains
+  unresolved rather than publishing a partial range or a contradiction.
+  One-sided and calendar-unit bounds, non-singleton end ranges, and
+  self-relationships remain unsupported for bounded inversion.
 - Date-only ordering propagation also detects an empty finite interval
   between adjacent dates, even when its endpoints differ but are exclusive.
 - From an exact start date, bounded relationships can produce feasible end
