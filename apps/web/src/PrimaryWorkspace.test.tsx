@@ -43,14 +43,20 @@ const moment = (id: string, name: string, createdAt: number) => ({
 const alpha = moment("a", "Alpha", 1);
 const beta = moment("b", "Beta", 2);
 
-function setData(moments: Doc<"moments">[], orders: Doc<"momentConstraints">[] = []) {
+function setData(
+  moments: Doc<"moments">[],
+  orders: Doc<"momentConstraints">[] = [],
+  durations: Doc<"durations">[] = [],
+  durationConstraints: Doc<"durationConstraints">[] = [],
+  complete = true,
+) {
   const page = <T,>(results: T[]) => ({ results, status: "Exhausted", loadMore: vi.fn() });
   mocks.data = {
     moments: page(moments),
     orders: page(orders),
-    durations: page([]),
-    durationConstraints: page([]),
-    complete: true,
+    durations: page(durations),
+    durationConstraints: page(durationConstraints),
+    complete,
   };
 }
 
@@ -70,6 +76,45 @@ afterEach(() => {
 });
 
 describe("primary workspace", () => {
+  it("updates Moment summaries when complete temporal analysis derives dates", () => {
+    const exactAlpha = {
+      ...alpha,
+      specifications: [{
+        id: "a-assertion",
+        kind: "exact",
+        value: "2020-01-01",
+        provenance: { kind: "authored" },
+      }],
+    } as Doc<"moments">;
+    const duration = {
+      _id: "day",
+      entityId: "day",
+      name: "One day",
+      components: [{ value: 1, unit: "days" }],
+      createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"durations">;
+    const constraint = {
+      _id: "edge-document",
+      constraintId: "edge",
+      startEntityId: alpha.entityId,
+      endEntityId: beta.entityId,
+      durationEntityId: duration.entityId,
+      createdAt: 4,
+      provenance: { kind: "authored" },
+    } as Doc<"durationConstraints">;
+    setData([exactAlpha, beta], [], [duration], [constraint], false);
+    const view = render(workspace());
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+
+    expect(within(inventory).getByRole("button", { name: /^Beta.*Unresolved/ })).toBeTruthy();
+    setData([exactAlpha, beta], [], [duration], [constraint]);
+    view.rerender(workspace());
+    expect(within(inventory).getByRole("button", {
+      name: /^Beta.*Derived: 2020-01-02/,
+    })).toBeTruthy();
+  });
+
   it("synchronizes graph selection and clears a search hiding the selected item", () => {
     render(workspace());
     fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Alpha" } });

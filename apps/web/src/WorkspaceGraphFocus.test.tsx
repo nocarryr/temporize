@@ -8,11 +8,13 @@ import { selectionKey, type GraphNode, type WorkspaceSelection } from "./workspa
 const flow = vi.hoisted(() => ({
   fitViewQueued: false,
   viewportInitialized: true,
+  width: 600,
+  height: 400,
   getNode: vi.fn<(id: string) => {
     internals: { positionAbsolute: { x: number; y: number } };
     measured: { width: number; height: number };
   } | undefined>(),
-  getZoom: vi.fn(() => 0.65),
+  getViewport: vi.fn(() => ({ x: -500, y: 0, zoom: 0.65 })),
   setCenter: vi.fn().mockResolvedValue(true),
 }));
 
@@ -21,6 +23,7 @@ vi.mock("@xyflow/react", async (importOriginal) => ({
   ReactFlow: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Controls: () => null,
   useOptionsStore: (selector: (state: { fitViewQueued: boolean }) => boolean) => selector(flow),
+  useViewportStore: (selector: (state: { width: number; height: number }) => number) => selector(flow),
   useReactFlow: () => flow,
   useInternalNode: (id: string) => flow.getNode(id),
 }));
@@ -43,12 +46,42 @@ beforeEach(() => {
     internals: { positionAbsolute: { x: 100, y: 200 } },
     measured: { width: 220, height: 84 },
   });
-  flow.getZoom.mockClear();
+  flow.width = 600;
+  flow.height = 400;
+  flow.getViewport.mockReset().mockReturnValue({ x: -500, y: 0, zoom: 0.65 });
   flow.setCenter.mockClear();
 });
 afterEach(cleanup);
 
 describe("workspace graph selection centering", () => {
+  it("does not recenter when a selected node is fully or partially visible", () => {
+    flow.getViewport.mockReturnValue({ x: 0, y: 0, zoom: 0.65 });
+    const nodes = [node(alpha), node(beta)];
+    const view = render(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} />);
+    expect(flow.setCenter).not.toHaveBeenCalled();
+    flow.getViewport.mockReturnValue({ x: -200, y: 0, zoom: 0.65 });
+    view.rerender(<WorkspaceGraph nodes={nodes} links={[]} selected={beta}
+      onSelect={onSelect} incomplete={false} />);
+    expect(flow.setCenter).not.toHaveBeenCalled();
+    flow.getViewport.mockReturnValue({ x: -500, y: 0, zoom: 0.65 });
+    view.rerender(<WorkspaceGraph nodes={[...nodes]} links={[]} selected={beta}
+      onSelect={onSelect} incomplete />);
+    expect(flow.setCenter).not.toHaveBeenCalled();
+  });
+
+  it("waits for the graph viewport to have dimensions", () => {
+    flow.width = 0;
+    const nodes = [node(alpha)];
+    const view = render(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} />);
+    expect(flow.setCenter).not.toHaveBeenCalled();
+    flow.width = 600;
+    view.rerender(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} />);
+    expect(flow.setCenter).toHaveBeenCalledOnce();
+  });
+
   it("centers changed selections at the current zoom without refocusing on unrelated updates", () => {
     const nodes = [node(alpha), node(beta)];
     const view = render(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}

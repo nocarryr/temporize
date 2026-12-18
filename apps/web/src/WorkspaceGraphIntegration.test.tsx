@@ -38,7 +38,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("centers a selected controlled graph node after the initial overview", async () => {
+it("keeps visible selections still and centers an offscreen node", async () => {
   const selections: WorkspaceSelection[] = Array.from({ length: 10 }, (_, index) => ({
     kind: "moment",
     id: `moment-${index}` as Doc<"moments">["_id"],
@@ -56,7 +56,13 @@ it("centers a selected controlled graph node after the initial overview", async 
   </div>);
   const viewport = view.container.querySelector<HTMLElement>(".react-flow__viewport")!;
   await waitFor(() => expect(viewport.style.transform).not.toBe("translate(0px,0px) scale(1)"));
+  const overview = viewport.style.transform;
+  view.rerender(<div style={{ width: 600, height: 400 }}>
+    <WorkspaceGraph nodes={nodes} links={[]} selected={selections[0]!} onSelect={onSelect} incomplete={false} />
+  </div>);
+  expect(viewport.style.transform).toBe(overview);
   const before = viewport.style.transform;
+  const initialZoom = /scale\(([-.\d]+)\)/.exec(before)?.[1];
   const selection = selections[9]!;
   view.rerender(<div style={{ width: 600, height: 400 }}>
     <WorkspaceGraph nodes={nodes} links={[]} selected={selection} onSelect={onSelect} incomplete={false} />
@@ -69,6 +75,7 @@ it("centers a selected controlled graph node after the initial overview", async 
     const transform = /translate\(([-.\d]+)px,\s*([-.\d]+)px\) scale\(([-.\d]+)\)/.exec(viewport.style.transform);
     expect(transform).not.toBeNull();
     const [, x, y, zoom] = transform!;
+    expect(zoom).toBe(initialZoom);
     expect(Number(x) + (target.position.x + 110) * Number(zoom)).toBeCloseTo(300, 0);
     expect(Number(y) + (target.position.y + 42) * Number(zoom)).toBeCloseTo(200, 0);
   });

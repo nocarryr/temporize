@@ -134,11 +134,25 @@
   min-width: 0;
 }
 
+.workspace-item-detail h4 {
+  margin: 0;
+}
+
+.workspace-item-detail ul {
+  margin: 0;
+  padding-left: 1rem;
+}
+
 .workspace-item-detail .workspace-detail-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: 0.65rem;
   min-width: 0;
+}
+
+.workspace-item-detail ul.workspace-detail-list {
+  padding: 0;
+  list-style: none;
 }
 
 .workspace-item-detail-header {
@@ -183,6 +197,7 @@
   height: auto;
   min-height: 1.75rem;
   padding-inline: 0.2rem;
+  background: transparent;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;

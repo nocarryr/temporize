@@ -115,6 +115,16 @@
     background: color-mix(in srgb, var(--primary) 16%, var(--card));
   }
 
+  .workspace-item-detail .workspace-detail-link {
+    color: #b7c1ff;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .workspace-item-detail .workspace-detail-link:hover {
+    color: #e0e5ff;
+  }
+
   .workspace-graph__status {
     color: var(--muted-foreground);
     background: var(--background);

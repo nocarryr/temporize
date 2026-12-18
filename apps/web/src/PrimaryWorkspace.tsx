@@ -41,19 +41,6 @@ export function PrimaryWorkspace({
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<WorkspaceSort>("created");
 
-  const projection = useMemo(() => projectWorkspace({
-    moments: moments.results,
-    orders: orders.results,
-    durations: durations.results,
-    durationConstraints: durationConstraints.results,
-    momentStatus: moments.status,
-    orderStatus: orders.status,
-    durationStatus: durations.status,
-    durationConstraintStatus: durationConstraints.status,
-  }), [
-    moments.results, moments.status, orders.results, orders.status,
-    durations.results, durations.status, durationConstraints.results, durationConstraints.status,
-  ]);
   const analysis = useMemo(() => {
     if (!complete) return { result: null, error: null };
     try {
@@ -68,6 +55,22 @@ export function PrimaryWorkspace({
       };
     }
   }, [complete, moments.results, orders.results, durations.results, durationConstraints.results]);
+  const momentResolutions = analysis.result?.moments;
+  const projection = useMemo(() => projectWorkspace({
+    moments: moments.results,
+    orders: orders.results,
+    durations: durations.results,
+    durationConstraints: durationConstraints.results,
+    momentStatus: moments.status,
+    orderStatus: orders.status,
+    durationStatus: durations.status,
+    durationConstraintStatus: durationConstraints.status,
+    momentResolutions,
+  }), [
+    moments.results, moments.status, orders.results, orders.status,
+    durations.results, durations.status, durationConstraints.results,
+    durationConstraints.status, momentResolutions,
+  ]);
   const selectedKey = selected === null ? null : selectionKey(selected);
   const selectedItem = projection.items.find((item) => item.key === selectedKey);
   const awaitingKey = awaitingCreated === null ? null : selectionKey(awaitingCreated);
@@ -162,7 +165,6 @@ export function PrimaryWorkspace({
     setEditingKey(null);
   }
 
-  const momentResolutions = analysis.result?.moments;
   const createProps = {
     project, timeline, onCreated: created, onDirtyChange: setDirty,
     onPendingChange: setPending, onCancel: cancelCreation,

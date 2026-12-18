@@ -1,5 +1,9 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { entityDisplayName, momentDateLabel } from "./momentDisplay";
+import {
+  authoredExactDate,
+  entityDisplayName,
+  type MomentResolution,
+} from "./momentDisplay";
 
 export type WorkspaceSelection =
   | { kind: "moment"; id: Doc<"moments">["_id"] }
@@ -76,6 +80,18 @@ export function describeDuration(duration: Doc<"durations">): string {
   ].filter(Boolean).join("; ");
 }
 
+export function describeMoment(
+  moment: Doc<"moments">,
+  resolution?: MomentResolution,
+): string {
+  const authoredDate = authoredExactDate(moment);
+  if (authoredDate !== undefined) return authoredDate;
+  if (resolution?.state === "derived" && resolution.date !== undefined) {
+    return `Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`;
+  }
+  return "Unresolved";
+}
+
 function stableRelationshipName(
   baseName: string,
   domainId: string,
@@ -99,6 +115,7 @@ export function projectWorkspace(input: {
   durationStatus: string;
   orderStatus: string;
   durationConstraintStatus: string;
+  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
 }): { items: WorkspaceItem[]; nodes: GraphNode[]; links: GraphLink[] } {
   const {
     moments, durations, orders, durationConstraints,
@@ -158,7 +175,10 @@ export function projectWorkspace(input: {
         selection,
         typeLabel: "Moment",
         name: entityDisplayName(moment, moments),
-        summary: momentDateLabel(moment),
+        summary: describeMoment(
+          moment,
+          input.momentResolutions?.get(moment.entityId),
+        ),
         createdAt: moment.createdAt,
       };
     }),

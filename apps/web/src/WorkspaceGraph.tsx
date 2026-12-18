@@ -7,6 +7,7 @@ import {
   useInternalNode,
   useOptionsStore,
   useReactFlow,
+  useViewportStore,
   type Edge,
   type Node,
   type NodeProps,
@@ -145,26 +146,35 @@ function WorkspaceGraphNode({ data, selected }: NodeProps<WorkspaceFlowNode>) {
 const nodeTypes = { workspace: WorkspaceGraphNode };
 
 function SelectionCenter({ selectedId, present }: { selectedId: string | null; present: boolean }) {
-  const { getZoom, setCenter, viewportInitialized } = useReactFlow<WorkspaceFlowNode>();
+  const { getViewport, setCenter, viewportInitialized } = useReactFlow<WorkspaceFlowNode>();
   const node = useInternalNode<WorkspaceFlowNode>(selectedId ?? "");
   const fitViewQueued = useOptionsStore((state) => state.fitViewQueued);
+  const viewportWidth = useViewportStore((state) => state.width);
+  const viewportHeight = useViewportStore((state) => state.height);
   const focus = useRef<{ selection: string | null; done: boolean }>({ selection: null, done: false });
 
   useEffect(() => {
     if (focus.current.selection !== selectedId) {
       focus.current = { selection: selectedId, done: false };
     }
-    if (selectedId === null || !present || fitViewQueued || !viewportInitialized || focus.current.done) return;
+    if (selectedId === null || !present || fitViewQueued || !viewportInitialized ||
+      viewportWidth <= 0 || viewportHeight <= 0 || focus.current.done) return;
     if (node === undefined) return;
     const width = node.measured?.width ?? node.width;
     const height = node.measured?.height ?? node.height;
     if (width === undefined || height === undefined) return;
     focus.current.done = true;
-    void setCenter(node.internals.positionAbsolute.x + width / 2, node.internals.positionAbsolute.y + height / 2, {
-      zoom: getZoom(),
+    const { x, y } = node.internals.positionAbsolute;
+    const viewport = getViewport();
+    const left = x * viewport.zoom + viewport.x;
+    const top = y * viewport.zoom + viewport.y;
+    if (left < viewportWidth && left + width * viewport.zoom > 0 &&
+      top < viewportHeight && top + height * viewport.zoom > 0) return;
+    void setCenter(x + width / 2, y + height / 2, {
+      zoom: viewport.zoom,
       duration: 200,
     });
-  }, [fitViewQueued, getZoom, node, present, selectedId, setCenter, viewportInitialized]);
+  }, [fitViewQueued, getViewport, node, present, selectedId, setCenter, viewportHeight, viewportInitialized, viewportWidth]);
 
   return null;
 }
