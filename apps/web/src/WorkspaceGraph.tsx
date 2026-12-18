@@ -4,12 +4,15 @@ import {
   Handle,
   Position,
   ReactFlow,
+  useInternalNode,
+  useNodesInitialized,
+  useReactFlow,
   type Edge,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { GraphLink, GraphNode, WorkspaceSelection } from "./workspaceModel";
 import { selectionKey } from "./workspaceModel";
 import "./WorkspaceGraph.css";
@@ -141,6 +144,31 @@ function WorkspaceGraphNode({ data, selected }: NodeProps<WorkspaceFlowNode>) {
 
 const nodeTypes = { workspace: WorkspaceGraphNode };
 
+function SelectionCenter({ selectedId, present }: { selectedId: string | null; present: boolean }) {
+  const { getZoom, setCenter, viewportInitialized } = useReactFlow<WorkspaceFlowNode>();
+  const node = useInternalNode<WorkspaceFlowNode>(selectedId ?? "");
+  const nodesInitialized = useNodesInitialized();
+  const focus = useRef<{ selection: string | null; done: boolean }>({ selection: null, done: false });
+
+  useEffect(() => {
+    if (focus.current.selection !== selectedId) {
+      focus.current = { selection: selectedId, done: false };
+    }
+    if (selectedId === null || !present || !nodesInitialized || !viewportInitialized || focus.current.done) return;
+    if (node === undefined) return;
+    const width = node.measured?.width ?? node.width;
+    const height = node.measured?.height ?? node.height;
+    if (width === undefined || height === undefined) return;
+    focus.current.done = true;
+    void setCenter(node.internals.positionAbsolute.x + width / 2, node.internals.positionAbsolute.y + height / 2, {
+      zoom: getZoom(),
+      duration: 200,
+    });
+  }, [getZoom, node, nodesInitialized, present, selectedId, setCenter, viewportInitialized]);
+
+  return null;
+}
+
 export function WorkspaceGraph({
   nodes,
   links,
@@ -152,6 +180,7 @@ export function WorkspaceGraph({
     () => projectWorkspaceGraph(nodes, links, selected, onSelect),
     [links, nodes, onSelect, selected],
   );
+  const selectedId = selected === null ? null : selectionKey(selected);
 
   return (
     <section className="workspace-graph" aria-label="Workspace dependency graph">
@@ -180,6 +209,7 @@ export function WorkspaceGraph({
             "edge.a11yDescription.default": "Relationship: {{id}}",
           }}
         >
+          <SelectionCenter selectedId={selectedId} present={graph.nodes.some((node) => node.id === selectedId)} />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
