@@ -88,6 +88,8 @@ export type MomentWorkspaceEditorProps = {
   onDeleted: (selection: MomentWorkspaceDeletedSelection) => void;
   onDirtyChange: (dirty: boolean) => void;
   onPendingChange?: ((pending: boolean) => void) | undefined;
+  onSaved?: (() => void) | undefined;
+  onCancel?: (() => void) | undefined;
 };
 
 type CreateProps = {
@@ -190,6 +192,8 @@ export function MomentWorkspaceEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
+  onCancel,
 }: MomentWorkspaceEditorProps) {
   if (selection === null) {
     return <p className="empty-state">Select a Moment or Moment relationship to edit it.</p>;
@@ -198,7 +202,8 @@ export function MomentWorkspaceEditor({
   if (selection.kind === "order") {
     const order = orders.find((item) => item._id === selection.id);
     return order === undefined
-      ? unavailableSelection("Moment relationship", orderStatus)
+      ? <>{unavailableSelection("Moment relationship", orderStatus)}
+        {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}</>
       : (
         <OrderEditor
           key={order._id}
@@ -212,6 +217,8 @@ export function MomentWorkspaceEditor({
           onDeleted={onDeleted}
           onDirtyChange={onDirtyChange}
           onPendingChange={onPendingChange}
+          onSaved={onSaved}
+          onCancel={onCancel}
         />
       );
   }
@@ -221,10 +228,8 @@ export function MomentWorkspaceEditor({
       ? selection.momentId
       : selection.id));
   if (moment === undefined) {
-    return unavailableSelection(
-      "Moment",
-      momentStatus,
-    );
+    return <>{unavailableSelection("Moment", momentStatus)}
+      {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}</>;
   }
 
   return (
@@ -240,6 +245,8 @@ export function MomentWorkspaceEditor({
       onDeleted={onDeleted}
       onDirtyChange={onDirtyChange}
       onPendingChange={onPendingChange}
+      onSaved={onSaved}
+      onCancel={onCancel}
     />
   );
 }
@@ -255,6 +262,8 @@ function MomentEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
+  onCancel,
 }: Omit<MomentWorkspaceEditorProps, "selection" | "orders" | "orderStatus"> & {
   moment: Doc<"moments">;
   selection: MomentSelection | BoundSelection;
@@ -278,6 +287,7 @@ function MomentEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    let saved = false;
     setError(null);
     setPending(true);
     try {
@@ -305,11 +315,13 @@ function MomentEditor({
       });
       setNameDirty(false);
       setDrafts({});
+      saved = true;
     } catch (cause) {
       setError(mutationMessage(cause, "We couldn't update the Moment. Please try again."));
     } finally {
       setPending(false);
     }
+    if (saved) onSaved?.();
   }
 
   async function remove() {
@@ -397,6 +409,7 @@ function MomentEditor({
           <Button variant="destructive" type="button" disabled={pending} onClick={() => void remove()}>
             Delete Moment
           </Button>
+          {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
       </form>
       {selection.kind === "bound" &&
@@ -602,6 +615,8 @@ function OrderEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
+  onCancel,
 }: Omit<MomentWorkspaceEditorProps, "selection" | "orders" | "orderStatus"> & {
   selection: OrderSelection;
   order: Doc<"momentConstraints">;
@@ -632,6 +647,7 @@ function OrderEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    let saved = false;
     setError(null);
     setPending(true);
     try {
@@ -644,6 +660,7 @@ function OrderEditor({
         referenceEntityId: reference,
       });
       setDirty(false);
+      saved = true;
     } catch (cause) {
       setError(mutationMessage(
         cause,
@@ -652,6 +669,7 @@ function OrderEditor({
     } finally {
       setPending(false);
     }
+    if (saved) onSaved?.();
   }
 
   async function remove() {
@@ -755,6 +773,7 @@ function OrderEditor({
           >
             Delete relationship
           </Button>
+          {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
       </form>
     </section>

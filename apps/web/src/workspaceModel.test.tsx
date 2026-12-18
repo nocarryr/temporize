@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { projectWorkspace, selectionKey, type WorkspaceSelection } from "./workspaceModel";
+import {
+  describeMoment,
+  projectWorkspace,
+  selectionKey,
+  type WorkspaceSelection,
+} from "./workspaceModel";
 
 const moment = (
   id: string,
@@ -66,6 +71,63 @@ const emptyInput = {
 };
 
 describe("workspace model", () => {
+  it("describes authored, derived, conditional, and unresolved Moment dates", () => {
+    const exact = moment("exact", 1, "Exact", [{
+      id: "exact-assertion",
+      kind: "exact",
+      value: "2020-01-02",
+      provenance: { kind: "authored" },
+    }]);
+    const unresolved = moment("unresolved");
+
+    expect(describeMoment(exact, {
+      state: "derived",
+      date: "2020-01-03",
+      conditional: true,
+    })).toBe("2020-01-02");
+    expect(describeMoment(unresolved, {
+      state: "derived",
+      date: "2020-01-03",
+    })).toBe("Derived: 2020-01-03");
+    expect(describeMoment(unresolved, {
+      state: "derived",
+      date: "2020-01-03",
+      conditional: true,
+    })).toBe("Derived: 2020-01-03 (conditional)");
+    expect(describeMoment(unresolved)).toBe("Unresolved");
+    expect(describeMoment(unresolved, {
+      state: "derived",
+      range: "Calculated feasible range: after 2020-01-01",
+    })).toBe("Unresolved");
+  });
+
+  it("projects Moment resolutions into sidebar and graph summaries", () => {
+    const exact = moment("exact", 1, "Exact", [{
+      id: "exact-assertion",
+      kind: "exact",
+      value: "2020-01-02",
+      provenance: { kind: "authored" },
+    }]);
+    const derived = moment("derived", 2, "Derived");
+    const projected = projectWorkspace({
+      ...emptyInput,
+      moments: [exact, derived],
+      momentResolutions: new Map([
+        ["derived", { state: "derived", date: "2020-01-03" }],
+        ["exact", { state: "derived", date: "2020-01-04" }],
+      ]),
+    });
+
+    expect(projected.items.map((item) => item.summary)).toEqual([
+      "2020-01-02",
+      "Derived: 2020-01-03",
+    ]);
+    expect(projected.nodes.map((node) => node.subtitle)).toEqual([
+      "Moment · Derived: 2020-01-03",
+      "Moment · 2020-01-02",
+    ]);
+  });
+
   it("uses typed stable keys that cannot collide across selection kinds or bound sides", () => {
     const selections: WorkspaceSelection[] = [
       { kind: "moment", id: "same" as Doc<"moments">["_id"] },

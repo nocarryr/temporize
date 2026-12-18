@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
@@ -60,6 +60,26 @@ afterEach(() => {
 });
 
 describe("DurationWorkspaceEditor draft reconciliation", () => {
+  it("groups Save, Delete and Cancel for Durations and relationships", () => {
+    const item = duration("Interval");
+    const constraint = relationship();
+    const onCancel = vi.fn();
+    const view = render(<DurationWorkspaceEditor {...baseProps}
+      selection={{ kind: "duration", id: item._id }}
+      durations={[item]} relationships={[constraint]} onCancel={onCancel} />);
+    const durationActions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(durationActions).getByRole("button", { name: "Delete Interval" })).toBeTruthy();
+    fireEvent.click(within(durationActions).getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+
+    view.rerender(<DurationWorkspaceEditor {...baseProps}
+      selection={{ kind: "duration-relationship", id: constraint._id }}
+      durations={[item]} relationships={[constraint]} onCancel={onCancel} />);
+    const relationshipActions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(relationshipActions).getByRole("button", { name: /Delete duration relationship/ })).toBeTruthy();
+    expect(within(relationshipActions).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
   it("preserves a dirty Duration draft, then adopts a newer remote value when clean", async () => {
     let finishUpdate: (() => void) | undefined;
     const update = vi.fn(() => new Promise<void>((resolve) => {
@@ -67,11 +87,13 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
     }));
     mutations.values["durations:updateUnresolved"] = update;
     const oldDuration = duration("Old");
+    const onSaved = vi.fn();
     const props = {
       ...baseProps,
       selection: { kind: "duration" as const, id: oldDuration._id },
       durations: [oldDuration],
       relationships: [],
+      onSaved,
     };
     const view = render(<DurationWorkspaceEditor {...props} />);
 
@@ -95,11 +117,13 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(onSaved).not.toHaveBeenCalled();
     await act(async () => {
       finishUpdate?.();
       await Promise.resolve();
     });
 
+    expect(onSaved).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("Duration name")).toHaveProperty("value", "Saved");
     view.rerender(
       <DurationWorkspaceEditor
@@ -111,7 +135,10 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
   });
 
   it("preserves a dirty relationship draft and adopts remote endpoints after revert", async () => {
+    const updateRelationship = vi.fn().mockResolvedValue(undefined);
+    mutations.values["durations:updateConstraint"] = updateRelationship;
     const oldRelationship = relationship();
+    const onSaved = vi.fn();
     const props = {
       ...baseProps,
       selection: {
@@ -120,6 +147,7 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
       },
       durations: [duration("Duration")],
       relationships: [oldRelationship],
+      onSaved,
     };
     const view = render(<DurationWorkspaceEditor {...props} />);
 
@@ -139,6 +167,13 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
     });
     await waitFor(() =>
       expect(screen.getByLabelText("Start Moment")).toHaveProperty("value", "b"));
+
+    fireEvent.change(screen.getByLabelText("Start Moment"), {
+      target: { value: "a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(updateRelationship).toHaveBeenCalledOnce());
+    expect(onSaved).toHaveBeenCalledOnce();
   });
 });
 
@@ -225,6 +260,7 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
   it("converts an exact Duration from its saved expression, not a pending draft", async () => {
     const convert = vi.fn().mockResolvedValue(undefined);
     mutations.values["durations:convert"] = convert;
+    const onSaved = vi.fn();
     const components: NonNullable<Doc<"durations">["components"]> = [
       { unit: "months", value: 1 },
       { unit: "days", value: 2 },
@@ -243,6 +279,7 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
         selection={{ kind: "duration", id: exact._id }}
         durations={[exact]}
         relationships={[]}
+        onSaved={onSaved}
       />,
     );
     fireEvent.click(screen.getByText("Convert Duration"));
@@ -273,6 +310,73 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
         },
       },
     });
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("does not complete a failed standard save", async () => {
+    const update = vi.fn().mockRejectedValue(new Error("Cannot save"));
+    mutations.values["durations:updateUnresolved"] = update;
+    const onSaved = vi.fn();
+    const unresolved = duration("Unknown");
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        selection={{ kind: "duration", id: unresolved._id }}
+        durations={[unresolved]}
+        relationships={[]}
+        onSaved={onSaved}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Duration name"), {
+      target: { value: "Draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Cannot save")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Duration name")).toHaveProperty("value", "Draft");
+  });
+
+  it("preserves an unsaved conversion draft after saving normal fields", async () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    mutations.values["durations:updateUnresolved"] = update;
+    const onSaved = vi.fn();
+    const unresolved = duration("Unknown");
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        selection={{ kind: "duration", id: unresolved._id }}
+        durations={[unresolved]}
+        relationships={[]}
+        onSaved={onSaved}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Duration name"), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(screen.getByText("Convert Duration"));
+    fireEvent.change(screen.getByLabelText("Convert to"), {
+      target: { value: "exact" },
+    });
+    fireEvent.change(screen.getByLabelText("Component 1 value"), {
+      target: { value: "7" },
+    });
+    fireEvent.change(screen.getByLabelText("Component 1 unit"), {
+      target: { value: "weeks" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain(
+      "Duration saved. Your conversion draft is still in progress.",
+    );
+    expect(screen.getByLabelText("Convert to")).toHaveProperty("value", "exact");
+    expect(screen.getByLabelText("Component 1 value")).toHaveProperty("value", "7");
+    expect(screen.getByLabelText("Component 1 unit")).toHaveProperty("value", "weeks");
   });
 
   it("keeps unresolved conversion entries when conversion fails", async () => {

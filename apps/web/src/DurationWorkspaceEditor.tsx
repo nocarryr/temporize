@@ -65,6 +65,8 @@ export interface DurationWorkspaceEditorProps {
   ) => void;
   onDirtyChange: (dirty: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
+  onSaved?: () => void;
+  onCancel?: () => void;
 }
 
 type CreateProps = {
@@ -566,9 +568,17 @@ function DurationSelectedEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
+  onCancel,
 }: Pick<
   DurationWorkspaceEditorProps,
-  "project" | "timeline" | "onDeleted" | "onDirtyChange" | "onPendingChange"
+  | "project"
+  | "timeline"
+  | "onDeleted"
+  | "onDirtyChange"
+  | "onPendingChange"
+  | "onSaved"
+  | "onCancel"
 > & {
   duration: Doc<"durations">;
 }) {
@@ -592,6 +602,7 @@ function DurationSelectedEditor({
   const [pending, setPending] = useTrackedPending(onPendingChange);
   const [error, setError] = useState<string | null>(null);
   const [conversionError, setConversionError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const draftDirty = JSON.stringify(draft) !== baseline;
   const conversionDirty = conversion.kind !== "" ||
     conversion.components.length !== 1 ||
@@ -618,7 +629,9 @@ function DurationSelectedEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    let saved = false;
     setError(null);
+    setSaveStatus(null);
     setPending(true);
     try {
       const args = {
@@ -640,11 +653,18 @@ function DurationSelectedEditor({
       const next = JSON.stringify({ ...draft });
       localSaveRef.current = { previous: persisted, expected: next };
       setBaseline(next);
+      saved = true;
+      if (conversionDirty) {
+        setSaveStatus(
+          "Duration saved. Your conversion draft is still in progress.",
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Duration update failed.");
     } finally {
       setPending(false);
     }
+    if (saved && !conversionDirty) onSaved?.();
   }
 
   async function convert(
@@ -667,6 +687,7 @@ function DurationSelectedEditor({
         components: [{ unit: "days", value: NaN }],
         bounds: {},
       });
+      setSaveStatus(null);
     } catch (cause) {
       setConversionError(
         cause instanceof Error ? cause.message : "Duration conversion failed.",
@@ -705,32 +726,35 @@ function DurationSelectedEditor({
         <p className="error-message" role="alert">
           Duration {duration.name} has an invalid specification and cannot be edited.
         </p>
-        <DeleteButton
-          disabled={pending}
-          label={`Delete ${duration.name}`}
-          onClick={async () => {
-            if (!confirmDiscardDraft(
-              draftDirty || conversionDirty,
-              `Duration "${duration.name}"`,
-            )) return;
-            setPending(true);
-            setError(null);
-            try {
-              await removeDuration({
-                projectId: project._id,
-                timelineId: timeline._id,
-                durationId: duration._id,
-              });
-              onDeleted({ kind: "duration", id: duration._id });
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
-            } finally {
-              setPending(false);
-            }
-          }}
-        >
-          Delete
-        </DeleteButton>
+        <div className="workspace-editor-actions">
+          <DeleteButton
+            disabled={pending}
+            label={`Delete ${duration.name}`}
+            onClick={async () => {
+              if (!confirmDiscardDraft(
+                draftDirty || conversionDirty,
+                `Duration "${duration.name}"`,
+              )) return;
+              setPending(true);
+              setError(null);
+              try {
+                await removeDuration({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  durationId: duration._id,
+                });
+                onDeleted({ kind: "duration", id: duration._id });
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete
+          </DeleteButton>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
+        </div>
         <ErrorMessage error={error} />
       </>
     );
@@ -771,36 +795,40 @@ function DurationSelectedEditor({
             onChange={(components) => setDraft({ ...draft, components })}
           />
         )}
-        <Button type="submit" variant="outline" disabled={pending}>
-          {pending ? "Saving..." : "Save"}
-        </Button>
+        <div className="workspace-editor-actions">
+          <Button type="submit" variant="outline" disabled={pending}>
+            {pending ? "Saving..." : "Save"}
+          </Button>
+          <DeleteButton
+            disabled={pending}
+            label={`Delete ${duration.name}`}
+            onClick={async () => {
+              if (!confirmDiscardDraft(
+                draftDirty || conversionDirty,
+                `Duration "${duration.name}"`,
+              )) return;
+              setError(null);
+              setPending(true);
+              try {
+                await removeDuration({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  durationId: duration._id,
+                });
+                onDeleted({ kind: "duration", id: duration._id });
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete
+          </DeleteButton>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
+        </div>
+        {saveStatus ? <p role="status">{saveStatus}</p> : null}
       </form>
-      <DeleteButton
-        disabled={pending}
-        label={`Delete ${duration.name}`}
-        onClick={async () => {
-          if (!confirmDiscardDraft(
-            draftDirty || conversionDirty,
-            `Duration "${duration.name}"`,
-          )) return;
-          setError(null);
-          setPending(true);
-          try {
-            await removeDuration({
-              projectId: project._id,
-              timelineId: timeline._id,
-              durationId: duration._id,
-            });
-            onDeleted({ kind: "duration", id: duration._id });
-          } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        Delete
-      </DeleteButton>
       <details>
         <summary>Convert Duration</summary>
         <p className="muted">
@@ -1115,6 +1143,62 @@ function relationshipDiagnostics({
   };
 }
 
+export function DurationRelationshipDiagnostics({
+  relationship,
+  moments,
+  durations,
+  momentResolutions,
+  momentStatus,
+  durationStatus,
+  relationshipStatus,
+}: {
+  relationship: Doc<"durationConstraints">;
+  moments: readonly Doc<"moments">[];
+  durations: readonly Doc<"durations">[];
+  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
+  momentStatus: string;
+  durationStatus: string;
+  relationshipStatus: string;
+}) {
+  const diagnostics = relationshipDiagnostics({
+    relationship,
+    moments,
+    durations,
+    momentResolutions,
+    momentStatus,
+    durationStatus,
+    relationshipStatus,
+  });
+  return (
+    <>
+      <p role="status">{diagnostics.result}</p>
+      {diagnostics.elapsedError ? (
+        <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
+      ) : null}
+      {diagnostics.envelopeError ? (
+        <p className="error-message" role="alert">{diagnostics.envelopeError}</p>
+      ) : null}
+      {diagnostics.elapsedDays !== undefined ? (
+        <p className="muted">
+          Derived signed elapsed calendar days (start to end):{" "}
+          {diagnostics.elapsedDays >= 0 ? "+" : ""}{diagnostics.elapsedDays} days.
+          This is separate from the authored Duration assertion and does not
+          establish full-model consistency.
+        </p>
+      ) : null}
+      {diagnostics.envelope ? (
+        <p className="muted">
+          Authored-input elapsed-day envelope (start to end):{" "}
+          {diagnostics.envelope.lower >= 0 ? "+" : ""}{diagnostics.envelope.lower} to{" "}
+          {diagnostics.envelope.upper >= 0 ? "+" : ""}{diagnostics.envelope.upper} days,
+          inclusive. This independently combines the authored input ranges and ignores
+          relationships and other constraints; it is not a complete-model feasible range.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function RelationshipReferenceFields({
   draft,
   onChange,
@@ -1353,6 +1437,8 @@ function RelationshipSelectedEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
+  onCancel,
 }: DurationWorkspaceEditorProps & {
   relationship: Doc<"durationConstraints">;
 }) {
@@ -1393,15 +1479,6 @@ function RelationshipSelectedEditor({
     setBaseline(persisted);
   }, [baseline, draft, persisted, relationship]);
 
-  const diagnostics = relationshipDiagnostics({
-    relationship,
-    moments,
-    durations,
-    momentResolutions,
-    momentStatus,
-    durationStatus,
-    relationshipStatus,
-  });
   const name = durationRelationshipName(
     relationship,
     moments,
@@ -1419,6 +1496,7 @@ function RelationshipSelectedEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    let saved = false;
     setError(null);
     setPending(true);
     try {
@@ -1431,6 +1509,7 @@ function RelationshipSelectedEditor({
       const next = JSON.stringify(draft);
       localSaveRef.current = { previous: persisted, expected: next };
       setBaseline(next);
+      saved = true;
     } catch (cause) {
       setError(cause instanceof Error
         ? cause.message
@@ -1438,6 +1517,7 @@ function RelationshipSelectedEditor({
     } finally {
       setPending(false);
     }
+    if (saved) onSaved?.();
   }
 
   return (
@@ -1461,62 +1541,50 @@ function RelationshipSelectedEditor({
           disabled={pending}
           idPrefix={`duration-relationship-${relationship._id}`}
         />
-        <Button type="submit" variant="outline" disabled={pending}>
-          {pending ? "Saving..." : "Save"}
-        </Button>
+        <div className="workspace-editor-actions">
+          <Button type="submit" variant="outline" disabled={pending}>
+            {pending ? "Saving..." : "Save"}
+          </Button>
+          <DeleteButton
+            disabled={pending}
+            label={`Delete duration relationship ${accessibleName}`}
+            onClick={async () => {
+              if (!confirmDiscardDraft(
+                JSON.stringify(draft) !== baseline,
+                "Duration relationship",
+              )) return;
+              setError(null);
+              setPending(true);
+              try {
+                await removeRelationship({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  constraintId: relationship.constraintId,
+                });
+                onDeleted({ kind: "duration-relationship", id: relationship._id });
+              } catch (cause) {
+                setError(cause instanceof Error
+                  ? cause.message
+                  : "Duration relationship deletion failed.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete relationship
+          </DeleteButton>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
+        </div>
       </form>
-      <p role="status">{diagnostics.result}</p>
-      {diagnostics.elapsedError ? (
-        <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
-      ) : null}
-      {diagnostics.envelopeError ? (
-        <p className="error-message" role="alert">{diagnostics.envelopeError}</p>
-      ) : null}
-      {diagnostics.elapsedDays !== undefined ? (
-        <p className="muted">
-          Derived signed elapsed calendar days (start to end):{" "}
-          {diagnostics.elapsedDays >= 0 ? "+" : ""}{diagnostics.elapsedDays} days.
-          This is separate from the authored Duration assertion and does not
-          establish full-model consistency.
-        </p>
-      ) : null}
-      {diagnostics.envelope ? (
-        <p className="muted">
-          Authored-input elapsed-day envelope (start to end):{" "}
-          {diagnostics.envelope.lower >= 0 ? "+" : ""}{diagnostics.envelope.lower} to{" "}
-          {diagnostics.envelope.upper >= 0 ? "+" : ""}{diagnostics.envelope.upper} days,
-          inclusive. This independently combines the authored input ranges and ignores
-          relationships and other constraints; it is not a complete-model feasible range.
-        </p>
-      ) : null}
-      <DeleteButton
-        disabled={pending}
-        label={`Delete duration relationship ${accessibleName}`}
-        onClick={async () => {
-          if (!confirmDiscardDraft(
-            JSON.stringify(draft) !== baseline,
-            "Duration relationship",
-          )) return;
-          setError(null);
-          setPending(true);
-          try {
-            await removeRelationship({
-              projectId: project._id,
-              timelineId: timeline._id,
-              constraintId: relationship.constraintId,
-            });
-            onDeleted({ kind: "duration-relationship", id: relationship._id });
-          } catch (cause) {
-            setError(cause instanceof Error
-              ? cause.message
-              : "Duration relationship deletion failed.");
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        Delete relationship
-      </DeleteButton>
+      <DurationRelationshipDiagnostics
+        relationship={relationship}
+        moments={moments}
+        durations={durations}
+        momentResolutions={momentResolutions}
+        momentStatus={momentStatus}
+        durationStatus={durationStatus}
+        relationshipStatus={relationshipStatus}
+      />
     </>
   );
 }
@@ -1552,6 +1620,7 @@ export function DurationWorkspaceEditor(props: DurationWorkspaceEditorProps) {
     relationships,
     durationStatus,
     relationshipStatus,
+    onCancel,
   } = props;
   if (selection === null) {
     return <p className="empty-state">Select a Duration or Duration relationship to edit it.</p>;
@@ -1560,7 +1629,8 @@ export function DurationWorkspaceEditor(props: DurationWorkspaceEditorProps) {
     const duration = durations.find((item) => item._id === selection.id);
     return duration ? (
       <DurationSelectedEditor key={duration._id} {...props} duration={duration} />
-    ) : <MissingSelection kind="Duration" status={durationStatus} />;
+    ) : <><MissingSelection kind="Duration" status={durationStatus} />
+      {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}</>;
   }
   const relationship = relationships.find(
     (item) => item._id === selection.id,
@@ -1571,7 +1641,8 @@ export function DurationWorkspaceEditor(props: DurationWorkspaceEditorProps) {
       {...props}
       relationship={relationship}
     />
-  ) : <MissingSelection kind="Duration relationship" status={relationshipStatus} />;
+  ) : <><MissingSelection kind="Duration relationship" status={relationshipStatus} />
+    {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}</>;
 }
 
 export function DurationCreateForm(props: DurationCreateFormProps) {

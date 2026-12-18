@@ -15,6 +15,7 @@ import { WorkspaceCreateDialog, type WorkspaceCreateType } from "./WorkspaceCrea
 import { WorkspaceDiagnostics } from "./WorkspaceDiagnostics";
 import { WorkspaceFrame } from "./WorkspaceFrame";
 import { WorkspaceGraph } from "./WorkspaceGraph";
+import { WorkspaceItemDetail } from "./WorkspaceItemDetail";
 import { filterWorkspaceItems, WorkspaceSidebar, type WorkspaceSort } from "./WorkspaceSidebar";
 import { projectTimeline } from "./timelineProjection";
 import { useWorkspaceData } from "./useWorkspaceData";
@@ -31,6 +32,7 @@ export function PrimaryWorkspace({
 }) {
   const { moments, orders, durations, durationConstraints, complete } = useWorkspaceData(project, timeline);
   const [selected, setSelected] = useState<WorkspaceSelection | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [awaitingCreated, setAwaitingCreated] = useState<WorkspaceSelection | null>(null);
   const [creation, setCreation] = useState<Creation | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -39,19 +41,6 @@ export function PrimaryWorkspace({
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<WorkspaceSort>("created");
 
-  const projection = useMemo(() => projectWorkspace({
-    moments: moments.results,
-    orders: orders.results,
-    durations: durations.results,
-    durationConstraints: durationConstraints.results,
-    momentStatus: moments.status,
-    orderStatus: orders.status,
-    durationStatus: durations.status,
-    durationConstraintStatus: durationConstraints.status,
-  }), [
-    moments.results, moments.status, orders.results, orders.status,
-    durations.results, durations.status, durationConstraints.results, durationConstraints.status,
-  ]);
   const analysis = useMemo(() => {
     if (!complete) return { result: null, error: null };
     try {
@@ -66,6 +55,22 @@ export function PrimaryWorkspace({
       };
     }
   }, [complete, moments.results, orders.results, durations.results, durationConstraints.results]);
+  const momentResolutions = analysis.result?.moments;
+  const projection = useMemo(() => projectWorkspace({
+    moments: moments.results,
+    orders: orders.results,
+    durations: durations.results,
+    durationConstraints: durationConstraints.results,
+    momentStatus: moments.status,
+    orderStatus: orders.status,
+    durationStatus: durations.status,
+    durationConstraintStatus: durationConstraints.status,
+    momentResolutions,
+  }), [
+    moments.results, moments.status, orders.results, orders.status,
+    durations.results, durations.status, durationConstraints.results,
+    durationConstraints.status, momentResolutions,
+  ]);
   const selectedKey = selected === null ? null : selectionKey(selected);
   const selectedItem = projection.items.find((item) => item.key === selectedKey);
   const awaitingKey = awaitingCreated === null ? null : selectionKey(awaitingCreated);
@@ -81,6 +86,7 @@ export function PrimaryWorkspace({
 
   useEffect(() => {
     if (selected === null || selectedItem !== undefined || !complete || waitingForCreated || dirty) return;
+    setEditingKey(null);
     if (selected.kind === "bound" && moments.results.some((moment) => moment._id === selected.momentId)) {
       setSelected({ kind: "moment", id: selected.momentId });
     } else {
@@ -112,6 +118,7 @@ export function PrimaryWorkspace({
     setDirty(false);
     setCreation(null);
     setAwaitingCreated(null);
+    setEditingKey(null);
     setSelected(next);
     if (hidden) setSearch("");
   }, [canLeave, creation, projection.items, search, selectedKey, sort]);
@@ -120,6 +127,7 @@ export function PrimaryWorkspace({
     if (!canLeave()) return;
     setCreateDialogOpen(false);
     setDirty(false);
+    setEditingKey(null);
     setSelected(null);
     setAwaitingCreated(null);
     setCreation(type);
@@ -134,17 +142,29 @@ export function PrimaryWorkspace({
   function created(selection: WorkspaceSelection) {
     setDirty(false);
     setCreation(null);
+    setEditingKey(null);
     setSelected(selection);
     setAwaitingCreated(selection);
   }
 
   function deleted() {
     setDirty(false);
+    setEditingKey(null);
     setSelected(null);
     setAwaitingCreated(null);
   }
 
-  const momentResolutions = analysis.result?.moments;
+  function saved() {
+    setDirty(false);
+    setEditingKey(null);
+  }
+
+  function cancelEditing() {
+    if (!canLeave()) return;
+    setDirty(false);
+    setEditingKey(null);
+  }
+
   const createProps = {
     project, timeline, onCreated: created, onDirtyChange: setDirty,
     onPendingChange: setPending, onCancel: cancelCreation,
@@ -177,17 +197,28 @@ export function PrimaryWorkspace({
       momentResolutions={momentResolutions} />;
   } else if (waitingForCreated) {
     editor = <p role="status">Created successfully. Waiting for the item to appear in the workspace...</p>;
+  } else if (selected !== null && editingKey !== selectedKey) {
+    editor = <WorkspaceItemDetail selection={selected} moments={moments.results}
+          orders={orders.results} durations={durations.results}
+          durationConstraints={durationConstraints.results}
+          momentStatus={moments.status} orderStatus={orders.status}
+          durationStatus={durations.status} durationConstraintStatus={durationConstraints.status}
+          items={projection.items} momentResolutions={momentResolutions}
+          onSelect={(next) => select(next, true)}
+          onEdit={selectedItem === undefined ? undefined : () => setEditingKey(selectedKey)} />;
   } else if (selected?.kind === "moment" || selected?.kind === "order" || selected?.kind === "bound") {
     editor = <MomentWorkspaceEditor project={project} timeline={timeline} selection={selected}
       moments={moments.results} orders={orders.results} momentStatus={moments.status}
       orderStatus={orders.status} momentResolutions={momentResolutions}
-      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending} />;
+      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending}
+      onSaved={saved} onCancel={cancelEditing} />;
   } else if (selected?.kind === "duration" || selected?.kind === "duration-relationship") {
     editor = <DurationWorkspaceEditor project={project} timeline={timeline} selection={selected}
       moments={moments.results} durations={durations.results} relationships={durationConstraints.results}
       momentStatus={moments.status} durationStatus={durations.status}
       relationshipStatus={durationConstraints.status} momentResolutions={momentResolutions}
-      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending} />;
+      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending}
+      onSaved={saved} onCancel={cancelEditing} />;
   } else {
     editor = <p className="empty-state">Select an item or choose Add item to begin.</p>;
   }
