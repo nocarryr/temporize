@@ -365,6 +365,257 @@ describe("moments", () => {
     });
   });
 
+  it("atomically saves an editor name with a single exact or unresolved assertion", async () => {
+    const t = createTest();
+    const { client, projectId, timelineId } = await createTimeline(t);
+    const momentId = await client.mutation(api.moments.create, {
+      projectId,
+      timelineId,
+      name: "Draft",
+    });
+    const listMoment = async () =>
+      (
+        await client.query(api.moments.list, {
+          projectId,
+          timelineId,
+          paginationOpts: page,
+        })
+      ).page[0]!;
+    const assertionId = (await listMoment()).specifications![0]!.id;
+
+    await client.mutation(api.moments.saveEditor, {
+      projectId,
+      timelineId,
+      momentId,
+      name: "  Rename only  ",
+      changes: [],
+    });
+    expect(await listMoment()).toMatchObject({
+      name: "Rename only",
+      specifications: [{ id: assertionId, kind: "unresolved" }],
+    });
+    const other = await createAuthenticatedClient(t);
+    await expect(
+      other.mutation(api.moments.saveEditor, {
+        projectId,
+        timelineId,
+        momentId,
+        name: "Stolen",
+        changes: [],
+      }),
+    ).rejects.toThrow("Project not found.");
+
+    await client.mutation(api.moments.saveEditor, {
+      projectId,
+      timelineId,
+      momentId,
+      name: "Exact",
+      changes: [{ kind: "exact", assertionId, date: "2024-02-29" }],
+    });
+    expect(await listMoment()).toMatchObject({
+      name: "Exact",
+      specifications: [
+        { id: assertionId, kind: "exact", value: "2024-02-29" },
+      ],
+    });
+
+    const before = await listMoment();
+    await expect(
+      client.mutation(api.moments.saveEditor, {
+        projectId,
+        timelineId,
+        momentId,
+        name: "Must roll back",
+        changes: [{ kind: "unresolved", assertionId: "missing" }],
+      }),
+    ).rejects.toThrow("Moment assertion not found");
+    expect(await listMoment()).toEqual(before);
+
+    await client.mutation(api.moments.saveEditor, {
+      projectId,
+      timelineId,
+      momentId,
+      name: "Unknown",
+      changes: [{ kind: "unresolved", assertionId }],
+    });
+    const unresolved = await listMoment();
+    expect(unresolved).toMatchObject({
+      name: "Unknown",
+      specifications: [{ id: assertionId, kind: "unresolved" }],
+    });
+    expect(unresolved.date).toBeUndefined();
+  });
+
+  it("applies multiple bounded editor changes sequentially and atomically", async () => {
+    const t = createTest();
+    const { client, projectId, timelineId } = await createTimeline(t);
+    const anchorId = await client.mutation(api.moments.create, {
+      projectId,
+      timelineId,
+      name: "Anchor",
+      date: "2024-01-01",
+    });
+    const targetId = await client.mutation(api.moments.create, {
+      projectId,
+      timelineId,
+      name: "Target",
+    });
+    const donorId = await client.mutation(api.moments.create, {
+      projectId,
+      timelineId,
+      name: "Donor",
+    });
+    const moments = (
+      await client.query(api.moments.list, {
+        projectId,
+        timelineId,
+        paginationOpts: page,
+      })
+    ).page;
+    const anchor = moments.find(({ _id }) => _id === anchorId)!;
+    const target = moments.find(({ _id }) => _id === targetId)!;
+    const donor = moments.find(({ _id }) => _id === donorId)!;
+    const firstAssertionId = target.specifications![0]!.id;
+    const secondAssertionId = donor.specifications![0]!.id;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(targetId, {
+        specifications: [
+          {
+            id: firstAssertionId,
+            kind: "unresolved",
+            provenance: { kind: "authored" },
+          },
+          {
+            id: secondAssertionId,
+            kind: "unresolved",
+            provenance: { kind: "authored" },
+          },
+        ],
+      });
+    });
+
+    const listTarget = async () =>
+      (
+        await client.query(api.moments.list, {
+          projectId,
+          timelineId,
+          paginationOpts: page,
+        })
+      ).page.find(({ _id }) => _id === targetId)!;
+    const before = await listTarget();
+    const changes = [
+      {
+        kind: "bounded" as const,
+        assertionId: firstAssertionId,
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: anchor.entityId },
+          inclusive: true,
+        },
+      },
+      {
+        kind: "bounded" as const,
+        assertionId: secondAssertionId,
+        maximum: { kind: "value" as const, value: "2024-02-30", inclusive: false },
+      },
+    ];
+    await expect(
+      client.mutation(api.moments.saveEditor, {
+        projectId,
+        timelineId,
+        momentId: targetId,
+        name: "Must roll back",
+        changes,
+      }),
+    ).rejects.toThrow("Invalid moment date");
+    expect(await listTarget()).toEqual(before);
+    expect(
+      await t.run(async (ctx) =>
+        ctx.db
+          .query("momentReferences")
+          .withIndex("by_timeline_source", (q) =>
+            q
+              .eq("timelineId", timelineId)
+              .eq("sourceEntityId", target.entityId),
+          )
+          .collect(),
+      ),
+    ).toEqual([]);
+
+    await client.mutation(api.moments.saveEditor, {
+      projectId,
+      timelineId,
+      momentId: targetId,
+      name: "Bounded target",
+      changes: [
+        changes[0]!,
+        {
+          ...changes[1]!,
+          maximum: {
+            kind: "value",
+            value: "2024-02-29",
+            inclusive: false,
+          },
+        },
+      ],
+    });
+    const saved = await listTarget();
+    expect(saved).toMatchObject({
+      name: "Bounded target",
+      specifications: [
+        {
+          id: firstAssertionId,
+          kind: "bounded",
+          range: { minimum: changes[0]!.minimum },
+        },
+        {
+          id: secondAssertionId,
+          kind: "bounded",
+          range: {
+            maximum: {
+              kind: "value",
+              value: "2024-02-29",
+              inclusive: false,
+            },
+          },
+        },
+      ],
+    });
+    expect(saved.date).toBeUndefined();
+    expect(
+      await t.run(async (ctx) =>
+        ctx.db
+          .query("momentReferences")
+          .withIndex("by_timeline_source", (q) =>
+            q
+              .eq("timelineId", timelineId)
+              .eq("sourceEntityId", target.entityId),
+          )
+          .collect(),
+      ),
+    ).toMatchObject([{ targetEntityId: anchor.entityId }]);
+
+    await expect(
+      client.mutation(api.moments.saveEditor, {
+        projectId,
+        timelineId,
+        momentId: targetId,
+        name: "Rejected",
+        changes: [changes[0]!, changes[0]!],
+      }),
+    ).rejects.toThrow("Duplicate Moment assertion");
+    await expect(
+      client.mutation(api.moments.saveEditor, {
+        projectId,
+        timelineId,
+        momentId: targetId,
+        name: "Rejected",
+        changes: [{ kind: "exact", assertionId: firstAssertionId, date: "2024-03-01" }],
+      }),
+    ).rejects.toThrow("Cannot replace multiple Moment specifications");
+    expect(await listTarget()).toEqual(saved);
+  });
+
   it("cascades more than 100 moments through timeline and project removal", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

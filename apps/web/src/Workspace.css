@@ -1,0 +1,148 @@
+.primary-workspace {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  min-width: 650px;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.workspace-sidebar,
+.workspace-detail,
+.workspace-graph-region {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card);
+}
+
+.workspace-sidebar-header,
+.workspace-detail-header,
+.workspace-graph-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-sidebar {
+  font-size: 0.875rem;
+}
+
+.workspace-sidebar-header {
+  padding: 0.75rem;
+}
+
+.workspace-sidebar-tools {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-sidebar-tools p,
+.workspace-sidebar-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.workspace-sidebar-note {
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.workspace-sidebar .workspace-inventory {
+  padding: 0.5rem;
+}
+
+.workspace-inventory,
+.workspace-detail-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 0.75rem;
+}
+
+.workspace-inventory-item {
+  display: grid;
+  width: 100%;
+  height: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem 0.4rem;
+  padding: 0.55rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+
+.workspace-inventory-item:hover {
+  background: var(--muted);
+}
+
+.workspace-inventory-item[data-workspace-selected="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+
+.workspace-item-name,
+.workspace-item-summary {
+  overflow-wrap: anywhere;
+}
+
+.workspace-item-name {
+  font-weight: 650;
+}
+
+.workspace-item-type {
+  align-self: start;
+  justify-self: start;
+}
+
+.workspace-item-summary {
+  grid-column: 1 / -1;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.workspace-detail-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.workspace-graph-header .eyebrow {
+  margin: 0;
+}
+
+.workspace-detail-content {
+  padding: 1rem;
+}
+
+.workspace-graph-body {
+  min-height: 0;
+  flex: 1;
+}
+
+.workspace-create-choices {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.workspace-diagnostics-details {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.workspace-diagnostics-details > summary {
+  cursor: pointer;
+  font-weight: 650;
+}

@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import path from "node:path";
 
 export default defineConfig({
   test: {
@@ -21,6 +22,11 @@ export default defineConfig({
       },
       {
         extends: true,
+        resolve: {
+          alias: {
+            "@": path.resolve(import.meta.dirname, "apps/web/src"),
+          },
+        },
         test: {
           name: "web",
           include: ["apps/web/src/**/*.test.tsx"],
