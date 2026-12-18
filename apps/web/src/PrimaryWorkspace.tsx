@@ -196,33 +196,27 @@ export function PrimaryWorkspace({
   } else if (waitingForCreated) {
     editor = <p role="status">Created successfully. Waiting for the item to appear in the workspace...</p>;
   } else if (selected !== null && editingKey !== selectedKey) {
-    editor = (
-      <>
-        <WorkspaceItemDetail selection={selected} moments={moments.results}
+    editor = <WorkspaceItemDetail selection={selected} moments={moments.results}
           orders={orders.results} durations={durations.results}
           durationConstraints={durationConstraints.results}
           momentStatus={moments.status} orderStatus={orders.status}
           durationStatus={durations.status} durationConstraintStatus={durationConstraints.status}
           items={projection.items} momentResolutions={momentResolutions}
-          onSelect={(next) => select(next, true)} />
-        {selectedItem !== undefined ? (
-          <Button type="button" onClick={() => setEditingKey(selectedKey)}>Edit</Button>
-        ) : null}
-      </>
-    );
+          onSelect={(next) => select(next, true)}
+          onEdit={selectedItem === undefined ? undefined : () => setEditingKey(selectedKey)} />;
   } else if (selected?.kind === "moment" || selected?.kind === "order" || selected?.kind === "bound") {
-    editor = <><MomentWorkspaceEditor project={project} timeline={timeline} selection={selected}
+    editor = <MomentWorkspaceEditor project={project} timeline={timeline} selection={selected}
       moments={moments.results} orders={orders.results} momentStatus={moments.status}
       orderStatus={orders.status} momentResolutions={momentResolutions}
-      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending} onSaved={saved} />
-      <Button type="button" variant="outline" disabled={pending} onClick={cancelEditing}>Cancel</Button></>;
+      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending}
+      onSaved={saved} onCancel={cancelEditing} />;
   } else if (selected?.kind === "duration" || selected?.kind === "duration-relationship") {
-    editor = <><DurationWorkspaceEditor project={project} timeline={timeline} selection={selected}
+    editor = <DurationWorkspaceEditor project={project} timeline={timeline} selection={selected}
       moments={moments.results} durations={durations.results} relationships={durationConstraints.results}
       momentStatus={moments.status} durationStatus={durations.status}
       relationshipStatus={durationConstraints.status} momentResolutions={momentResolutions}
-      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending} onSaved={saved} />
-      <Button type="button" variant="outline" disabled={pending} onClick={cancelEditing}>Cancel</Button></>;
+      onDeleted={deleted} onDirtyChange={setDirty} onPendingChange={setPending}
+      onSaved={saved} onCancel={cancelEditing} />;
   } else {
     editor = <p className="empty-state">Select an item or choose Add item to begin.</p>;
   }

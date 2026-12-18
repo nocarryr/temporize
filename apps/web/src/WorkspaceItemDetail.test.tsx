@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import type { WorkspaceSelection } from "./workspaceModel";
@@ -135,6 +135,13 @@ describe("WorkspaceItemDetail", () => {
         {...props({ kind: "duration-relationship", id: relationship._id }, { onSelect })}
       />,
     );
+    const fields = screen.getByText("Start Moment").parentElement?.parentElement;
+    expect(fields?.tagName).toBe("DL");
+    expect(Array.from(fields?.querySelectorAll("dt") ?? []).map((term) => term.textContent))
+      .toEqual(["Start Moment", "Duration", "End Moment"]);
+    expect(screen.getByText("Start Moment").nextElementSibling?.contains(
+      screen.getByRole("button", { name: "Anchor" }),
+    )).toBe(true);
     expect(screen.getByRole("button", { name: "One day" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "One day" }));
     expect(onSelect).toHaveBeenCalledWith({ kind: "duration", id: "duration-doc" });
@@ -167,7 +174,7 @@ describe("WorkspaceItemDetail", () => {
         )}
       />,
     );
-    expect(screen.getByText(/Start Moment: Missing Moment/)).toBeTruthy();
+    expect(within(screen.getByText("Start Moment").parentElement!).getByText("Missing Moment")).toBeTruthy();
 
     view.rerender(
       <WorkspaceItemDetail
@@ -177,7 +184,7 @@ describe("WorkspaceItemDetail", () => {
         )}
       />,
     );
-    expect(screen.getByText(/Start Moment: Moment not loaded/)).toBeTruthy();
+    expect(within(screen.getByText("Start Moment").parentElement!).getByText("Moment not loaded")).toBeTruthy();
   });
 
   it("shows evaluated Duration relationship conflicts in detail", () => {

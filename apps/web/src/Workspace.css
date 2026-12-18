@@ -134,11 +134,51 @@
   min-width: 0;
 }
 
+.workspace-item-detail .workspace-detail-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.workspace-item-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.workspace-item-detail-header h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-detail-field {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-detail-field dt {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.workspace-detail-field dd {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  margin: 0;
+  min-width: 0;
+}
+
 .workspace-item-detail {
   margin-bottom: 1rem;
 }
 
-.workspace-item-detail button {
+.workspace-item-detail .workspace-detail-link {
   max-width: 100%;
   height: auto;
   min-height: 1.75rem;

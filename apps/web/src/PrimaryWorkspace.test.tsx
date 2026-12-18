@@ -91,6 +91,18 @@ describe("primary workspace", () => {
     expect(within(detail).queryByText(/a-assertion/)).toBeNull();
   });
 
+  it("places Edit beside the detail heading and groups editing actions", () => {
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    const heading = screen.getByRole("heading", { name: "Alpha", level: 3 });
+    const edit = screen.getByRole("button", { name: "Edit" });
+    expect(heading.parentElement).toBe(edit.parentElement);
+    fireEvent.click(edit);
+    const actions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(actions).getByRole("button", { name: "Delete Moment" })).toBeTruthy();
+    expect(within(actions).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
   it("saves the name and visible specification together", async () => {
     const save = vi.fn().mockResolvedValue(null);
     mocks.mutations["moments:saveEditor"] = save;
@@ -192,6 +204,20 @@ describe("primary workspace", () => {
     expect(within(inventory).getByRole("button", { name: /^Beta/ }).getAttribute("aria-pressed")).toBe("true");
     expect(within(detail).getByRole("button", { name: "Edit" })).toBeTruthy();
     expect(within(detail).queryByLabelText("Moment name")).toBeNull();
+  });
+
+  it("groups order relationship edit actions", () => {
+    const order = {
+      _id: "order", constraintId: "order", subjectEntityId: "a", referenceEntityId: "b",
+      relation: "before", createdAt: 3, provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([alpha, beta], [order]);
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha is before Beta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const actions = screen.getByRole("button", { name: "Save relationship" }).parentElement!;
+    expect(within(actions).getByRole("button", { name: "Delete relationship" })).toBeTruthy();
+    expect(within(actions).getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 
   it("distinguishes duplicate relationships in an entity's reverse links", () => {

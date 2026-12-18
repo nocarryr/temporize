@@ -66,6 +66,7 @@ export interface DurationWorkspaceEditorProps {
   onDirtyChange: (dirty: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
   onSaved?: () => void;
+  onCancel?: () => void;
 }
 
 type CreateProps = {
@@ -568,6 +569,7 @@ function DurationSelectedEditor({
   onDirtyChange,
   onPendingChange,
   onSaved,
+  onCancel,
 }: Pick<
   DurationWorkspaceEditorProps,
   | "project"
@@ -576,6 +578,7 @@ function DurationSelectedEditor({
   | "onDirtyChange"
   | "onPendingChange"
   | "onSaved"
+  | "onCancel"
 > & {
   duration: Doc<"durations">;
 }) {
@@ -723,32 +726,35 @@ function DurationSelectedEditor({
         <p className="error-message" role="alert">
           Duration {duration.name} has an invalid specification and cannot be edited.
         </p>
-        <DeleteButton
-          disabled={pending}
-          label={`Delete ${duration.name}`}
-          onClick={async () => {
-            if (!confirmDiscardDraft(
-              draftDirty || conversionDirty,
-              `Duration "${duration.name}"`,
-            )) return;
-            setPending(true);
-            setError(null);
-            try {
-              await removeDuration({
-                projectId: project._id,
-                timelineId: timeline._id,
-                durationId: duration._id,
-              });
-              onDeleted({ kind: "duration", id: duration._id });
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
-            } finally {
-              setPending(false);
-            }
-          }}
-        >
-          Delete
-        </DeleteButton>
+        <div className="workspace-editor-actions">
+          <DeleteButton
+            disabled={pending}
+            label={`Delete ${duration.name}`}
+            onClick={async () => {
+              if (!confirmDiscardDraft(
+                draftDirty || conversionDirty,
+                `Duration "${duration.name}"`,
+              )) return;
+              setPending(true);
+              setError(null);
+              try {
+                await removeDuration({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  durationId: duration._id,
+                });
+                onDeleted({ kind: "duration", id: duration._id });
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete
+          </DeleteButton>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
+        </div>
         <ErrorMessage error={error} />
       </>
     );
@@ -789,37 +795,40 @@ function DurationSelectedEditor({
             onChange={(components) => setDraft({ ...draft, components })}
           />
         )}
-        <Button type="submit" variant="outline" disabled={pending}>
-          {pending ? "Saving..." : "Save"}
-        </Button>
+        <div className="workspace-editor-actions">
+          <Button type="submit" variant="outline" disabled={pending}>
+            {pending ? "Saving..." : "Save"}
+          </Button>
+          <DeleteButton
+            disabled={pending}
+            label={`Delete ${duration.name}`}
+            onClick={async () => {
+              if (!confirmDiscardDraft(
+                draftDirty || conversionDirty,
+                `Duration "${duration.name}"`,
+              )) return;
+              setError(null);
+              setPending(true);
+              try {
+                await removeDuration({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  durationId: duration._id,
+                });
+                onDeleted({ kind: "duration", id: duration._id });
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete
+          </DeleteButton>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
+        </div>
         {saveStatus ? <p role="status">{saveStatus}</p> : null}
       </form>
-      <DeleteButton
-        disabled={pending}
-        label={`Delete ${duration.name}`}
-        onClick={async () => {
-          if (!confirmDiscardDraft(
-            draftDirty || conversionDirty,
-            `Duration "${duration.name}"`,
-          )) return;
-          setError(null);
-          setPending(true);
-          try {
-            await removeDuration({
-              projectId: project._id,
-              timelineId: timeline._id,
-              durationId: duration._id,
-            });
-            onDeleted({ kind: "duration", id: duration._id });
-          } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "Duration deletion failed.");
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        Delete
-      </DeleteButton>
       <details>
         <summary>Convert Duration</summary>
         <p className="muted">
@@ -1429,6 +1438,7 @@ function RelationshipSelectedEditor({
   onDirtyChange,
   onPendingChange,
   onSaved,
+  onCancel,
 }: DurationWorkspaceEditorProps & {
   relationship: Doc<"durationConstraints">;
 }) {
@@ -1531,9 +1541,40 @@ function RelationshipSelectedEditor({
           disabled={pending}
           idPrefix={`duration-relationship-${relationship._id}`}
         />
-        <Button type="submit" variant="outline" disabled={pending}>
-          {pending ? "Saving..." : "Save"}
-        </Button>
+        <div className="workspace-editor-actions">
+          <Button type="submit" variant="outline" disabled={pending}>
+            {pending ? "Saving..." : "Save"}
+          </Button>
+          <DeleteButton
+            disabled={pending}
+            label={`Delete duration relationship ${accessibleName}`}
+            onClick={async () => {
+              if (!confirmDiscardDraft(
+                JSON.stringify(draft) !== baseline,
+                "Duration relationship",
+              )) return;
+              setError(null);
+              setPending(true);
+              try {
+                await removeRelationship({
+                  projectId: project._id,
+                  timelineId: timeline._id,
+                  constraintId: relationship.constraintId,
+                });
+                onDeleted({ kind: "duration-relationship", id: relationship._id });
+              } catch (cause) {
+                setError(cause instanceof Error
+                  ? cause.message
+                  : "Duration relationship deletion failed.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete relationship
+          </DeleteButton>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
+        </div>
       </form>
       <DurationRelationshipDiagnostics
         relationship={relationship}
@@ -1544,34 +1585,6 @@ function RelationshipSelectedEditor({
         durationStatus={durationStatus}
         relationshipStatus={relationshipStatus}
       />
-      <DeleteButton
-        disabled={pending}
-        label={`Delete duration relationship ${accessibleName}`}
-        onClick={async () => {
-          if (!confirmDiscardDraft(
-            JSON.stringify(draft) !== baseline,
-            "Duration relationship",
-          )) return;
-          setError(null);
-          setPending(true);
-          try {
-            await removeRelationship({
-              projectId: project._id,
-              timelineId: timeline._id,
-              constraintId: relationship.constraintId,
-            });
-            onDeleted({ kind: "duration-relationship", id: relationship._id });
-          } catch (cause) {
-            setError(cause instanceof Error
-              ? cause.message
-              : "Duration relationship deletion failed.");
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        Delete relationship
-      </DeleteButton>
     </>
   );
 }
@@ -1607,6 +1620,7 @@ export function DurationWorkspaceEditor(props: DurationWorkspaceEditorProps) {
     relationships,
     durationStatus,
     relationshipStatus,
+    onCancel,
   } = props;
   if (selection === null) {
     return <p className="empty-state">Select a Duration or Duration relationship to edit it.</p>;
@@ -1615,7 +1629,8 @@ export function DurationWorkspaceEditor(props: DurationWorkspaceEditorProps) {
     const duration = durations.find((item) => item._id === selection.id);
     return duration ? (
       <DurationSelectedEditor key={duration._id} {...props} duration={duration} />
-    ) : <MissingSelection kind="Duration" status={durationStatus} />;
+    ) : <><MissingSelection kind="Duration" status={durationStatus} />
+      {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}</>;
   }
   const relationship = relationships.find(
     (item) => item._id === selection.id,
@@ -1626,7 +1641,8 @@ export function DurationWorkspaceEditor(props: DurationWorkspaceEditorProps) {
       {...props}
       relationship={relationship}
     />
-  ) : <MissingSelection kind="Duration relationship" status={relationshipStatus} />;
+  ) : <><MissingSelection kind="Duration relationship" status={relationshipStatus} />
+    {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>}</>;
 }
 
 export function DurationCreateForm(props: DurationCreateFormProps) {

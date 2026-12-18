@@ -5,7 +5,7 @@ import {
   Position,
   ReactFlow,
   useInternalNode,
-  useNodesInitialized,
+  useOptionsStore,
   useReactFlow,
   type Edge,
   type Node,
@@ -147,14 +147,14 @@ const nodeTypes = { workspace: WorkspaceGraphNode };
 function SelectionCenter({ selectedId, present }: { selectedId: string | null; present: boolean }) {
   const { getZoom, setCenter, viewportInitialized } = useReactFlow<WorkspaceFlowNode>();
   const node = useInternalNode<WorkspaceFlowNode>(selectedId ?? "");
-  const nodesInitialized = useNodesInitialized();
+  const fitViewQueued = useOptionsStore((state) => state.fitViewQueued);
   const focus = useRef<{ selection: string | null; done: boolean }>({ selection: null, done: false });
 
   useEffect(() => {
     if (focus.current.selection !== selectedId) {
       focus.current = { selection: selectedId, done: false };
     }
-    if (selectedId === null || !present || !nodesInitialized || !viewportInitialized || focus.current.done) return;
+    if (selectedId === null || !present || fitViewQueued || !viewportInitialized || focus.current.done) return;
     if (node === undefined) return;
     const width = node.measured?.width ?? node.width;
     const height = node.measured?.height ?? node.height;
@@ -164,7 +164,7 @@ function SelectionCenter({ selectedId, present }: { selectedId: string | null; p
       zoom: getZoom(),
       duration: 200,
     });
-  }, [getZoom, node, nodesInitialized, present, selectedId, setCenter, viewportInitialized]);
+  }, [fitViewQueued, getZoom, node, present, selectedId, setCenter, viewportInitialized]);
 
   return null;
 }

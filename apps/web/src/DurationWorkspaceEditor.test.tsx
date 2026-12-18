@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
@@ -60,6 +60,26 @@ afterEach(() => {
 });
 
 describe("DurationWorkspaceEditor draft reconciliation", () => {
+  it("groups Save, Delete and Cancel for Durations and relationships", () => {
+    const item = duration("Interval");
+    const constraint = relationship();
+    const onCancel = vi.fn();
+    const view = render(<DurationWorkspaceEditor {...baseProps}
+      selection={{ kind: "duration", id: item._id }}
+      durations={[item]} relationships={[constraint]} onCancel={onCancel} />);
+    const durationActions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(durationActions).getByRole("button", { name: "Delete Interval" })).toBeTruthy();
+    fireEvent.click(within(durationActions).getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+
+    view.rerender(<DurationWorkspaceEditor {...baseProps}
+      selection={{ kind: "duration-relationship", id: constraint._id }}
+      durations={[item]} relationships={[constraint]} onCancel={onCancel} />);
+    const relationshipActions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(relationshipActions).getByRole("button", { name: /Delete duration relationship/ })).toBeTruthy();
+    expect(within(relationshipActions).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
   it("preserves a dirty Duration draft, then adopts a newer remote value when clean", async () => {
     let finishUpdate: (() => void) | undefined;
     const update = vi.fn(() => new Promise<void>((resolve) => {

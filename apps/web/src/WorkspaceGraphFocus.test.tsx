@@ -6,7 +6,7 @@ import { WorkspaceGraph } from "./WorkspaceGraph";
 import { selectionKey, type GraphNode, type WorkspaceSelection } from "./workspaceModel";
 
 const flow = vi.hoisted(() => ({
-  initialized: true,
+  fitViewQueued: false,
   viewportInitialized: true,
   getNode: vi.fn<(id: string) => {
     internals: { positionAbsolute: { x: number; y: number } };
@@ -20,7 +20,7 @@ vi.mock("@xyflow/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("@xyflow/react")>(),
   ReactFlow: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Controls: () => null,
-  useNodesInitialized: () => flow.initialized,
+  useOptionsStore: (selector: (state: { fitViewQueued: boolean }) => boolean) => selector(flow),
   useReactFlow: () => flow,
   useInternalNode: (id: string) => flow.getNode(id),
 }));
@@ -37,7 +37,7 @@ const node = (selection: WorkspaceSelection): GraphNode => ({
 const onSelect = vi.fn();
 
 beforeEach(() => {
-  flow.initialized = true;
+  flow.fitViewQueued = false;
   flow.viewportInitialized = true;
   flow.getNode.mockReset().mockReturnValue({
     internals: { positionAbsolute: { x: 100, y: 200 } },
@@ -73,6 +73,18 @@ describe("workspace graph selection centering", () => {
     expect(flow.setCenter).not.toHaveBeenCalled();
     flow.viewportInitialized = true;
     view.rerender(<WorkspaceGraph nodes={[node(alpha)]} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} />);
+    expect(flow.setCenter).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the initial fit without requiring every controlled node to be measured", () => {
+    flow.fitViewQueued = true;
+    const nodes = [node(alpha)];
+    const view = render(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} />);
+    expect(flow.setCenter).not.toHaveBeenCalled();
+    flow.fitViewQueued = false;
+    view.rerender(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}
       onSelect={onSelect} incomplete={false} />);
     expect(flow.setCenter).toHaveBeenCalledOnce();
   });

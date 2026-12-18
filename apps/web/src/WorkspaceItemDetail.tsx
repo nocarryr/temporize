@@ -28,6 +28,7 @@ export interface WorkspaceItemDetailProps {
   items?: readonly WorkspaceItem[];
   momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   onSelect: (selection: WorkspaceSelection) => void;
+  onEdit?: (() => void) | undefined;
 }
 
 type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
@@ -111,6 +112,19 @@ function PaginationNote({
   );
 }
 
+function DetailHeader({ title, onEdit }: { title: string; onEdit?: (() => void) | undefined }) {
+  return (
+    <header className="workspace-item-detail-header">
+      <h3>{title}</h3>
+      {onEdit && <Button type="button" onClick={onEdit}>Edit</Button>}
+    </header>
+  );
+}
+
+function DetailField({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="workspace-detail-field"><dt>{label}</dt><dd>{children}</dd></div>;
+}
+
 function ReferenceButton({
   selection,
   children,
@@ -121,7 +135,8 @@ function ReferenceButton({
   onSelect: (selection: WorkspaceSelection) => void;
 }) {
   return (
-    <Button type="button" variant="link" size="sm" onClick={() => onSelect(selection)}>
+    <Button type="button" variant="link" size="sm" className="workspace-detail-link"
+      onClick={() => onSelect(selection)}>
       {children}
     </Button>
   );
@@ -144,23 +159,19 @@ function MomentReference({
 }) {
   const moment = moments.find((item) => item.entityId === entityId);
   if (moment === undefined) {
-    return (
-      <span>
-        {role}: {momentStatus === "Exhausted" ? "Missing Moment" : "Moment not loaded"}
-      </span>
-    );
+    return <DetailField label={role}>
+      {momentStatus === "Exhausted" ? "Missing Moment" : "Moment not loaded"}
+    </DetailField>;
   }
   return (
-    <span>
-      {role}:{" "}
+    <DetailField label={role}>
       <ReferenceButton selection={{ kind: "moment", id: moment._id }} onSelect={onSelect}>
         {entityDisplayName(moment, moments)}
       </ReferenceButton>
-      {" "}
-      <span className="muted">
-        ({momentResolutionLabel(moment, momentResolutions?.get(moment.entityId))})
-      </span>
-    </span>
+      <small className="field-hint">
+        {momentResolutionLabel(moment, momentResolutions?.get(moment.entityId))}
+      </small>
+    </DetailField>
   );
 }
 
@@ -179,21 +190,17 @@ function DurationReference({
 }) {
   const duration = durations.find((item) => item.entityId === entityId);
   if (duration === undefined) {
-    return (
-      <span>
-        {role}: {durationStatus === "Exhausted" ? "Missing Duration" : "Duration not loaded"}
-      </span>
-    );
+    return <DetailField label={role}>
+      {durationStatus === "Exhausted" ? "Missing Duration" : "Duration not loaded"}
+    </DetailField>;
   }
   return (
-    <span>
-      {role}:{" "}
+    <DetailField label={role}>
       <ReferenceButton selection={{ kind: "duration", id: duration._id }} onSelect={onSelect}>
         {entityDisplayName(duration, durations)}
       </ReferenceButton>
-      {" "}
-      <span className="muted">({durationValue(duration)})</span>
-    </span>
+      <small className="field-hint">{durationValue(duration)}</small>
+    </DetailField>
   );
 }
 
@@ -491,19 +498,20 @@ function MomentDetail(props: WorkspaceItemDetailProps & { moment: Doc<"moments">
   const resolution = momentResolutions?.get(moment.entityId);
   return (
     <section className="workspace-item-detail" aria-label={`Moment ${moment.name} details`}>
-      <h3>{entityDisplayName(moment, moments)}</h3>
-      <p><strong>Type:</strong> Moment</p>
-      <p>
-        <strong>Resolution:</strong>{" "}
-        {resolution === undefined
-          ? "No calculated resolution is available for this loaded snapshot."
-          : momentResolutionLabel(moment, resolution)}
-      </p>
+      <DetailHeader title={entityDisplayName(moment, moments)} onEdit={props.onEdit} />
+      <dl className="workspace-detail-list">
+        <DetailField label="Type">Moment</DetailField>
+        <DetailField label="Resolution">
+          {resolution === undefined
+            ? "No calculated resolution is available for this loaded snapshot."
+            : momentResolutionLabel(moment, resolution)}
+        </DetailField>
+      </dl>
       <h4>Authored values</h4>
       {specifications.length === 0 ? (
         <p>No recoverable authored specification is present.</p>
       ) : (
-        <ul>
+        <ul className="workspace-detail-list">
           {specifications.map((specification, index) => (
             <MomentSpecification
               key={`${specification.kind}-${specification.id}`}
@@ -527,11 +535,12 @@ function DurationDetail(props: WorkspaceItemDetailProps & { duration: Doc<"durat
   const { duration, durations } = props;
   return (
     <section className="workspace-item-detail" aria-label={`Duration ${duration.name} details`}>
-      <h3>{entityDisplayName(duration, durations)}</h3>
-      <p><strong>Type:</strong> Duration</p>
-      <h4>Authored value</h4>
-      <p>{durationValue(duration)}.</p>
-      <p className="muted">Provenance: {provenanceLabel(duration.provenance)}.</p>
+      <DetailHeader title={entityDisplayName(duration, durations)} onEdit={props.onEdit} />
+      <dl className="workspace-detail-list">
+        <DetailField label="Type">Duration</DetailField>
+        <DetailField label="Authored value">{durationValue(duration)}.</DetailField>
+        <DetailField label="Provenance">{provenanceLabel(duration.provenance)}.</DetailField>
+      </dl>
       <DurationReverseReferences {...props} duration={duration} />
     </section>
   );
@@ -543,31 +552,27 @@ function OrderDetail(props: WorkspaceItemDetailProps & {
   const { order } = props;
   return (
     <section className="workspace-item-detail" aria-label="Moment relationship details">
-      <h3>Order relationship</h3>
-      <p><strong>Authored relation:</strong> {relationLabels[order.relation]}.</p>
-      <ul>
-        <li>
-          <MomentReference
-            entityId={order.subjectEntityId}
-            role="Subject"
-            moments={props.moments}
-            momentStatus={props.momentStatus}
-            momentResolutions={props.momentResolutions}
-            onSelect={props.onSelect}
-          />
-        </li>
-        <li>
-          <MomentReference
-            entityId={order.referenceEntityId}
-            role="Reference"
-            moments={props.moments}
-            momentStatus={props.momentStatus}
-            momentResolutions={props.momentResolutions}
-            onSelect={props.onSelect}
-          />
-        </li>
-      </ul>
-      <p className="muted">Provenance: {provenanceLabel(order.provenance)}.</p>
+      <DetailHeader title="Order relationship" onEdit={props.onEdit} />
+      <dl className="workspace-detail-list">
+        <MomentReference
+          entityId={order.subjectEntityId}
+          role="Subject"
+          moments={props.moments}
+          momentStatus={props.momentStatus}
+          momentResolutions={props.momentResolutions}
+          onSelect={props.onSelect}
+        />
+        <DetailField label="Authored relation">{relationLabels[order.relation]}.</DetailField>
+        <MomentReference
+          entityId={order.referenceEntityId}
+          role="Reference"
+          moments={props.moments}
+          momentStatus={props.momentStatus}
+          momentResolutions={props.momentResolutions}
+          onSelect={props.onSelect}
+        />
+        <DetailField label="Provenance">{provenanceLabel(order.provenance)}.</DetailField>
+      </dl>
       {props.momentStatus !== "Exhausted" || props.orderStatus !== "Exhausted" ? (
         <p role="status">
           Complete-model order diagnostics are unavailable while related pages remain unloaded.
@@ -583,39 +588,35 @@ function DurationRelationshipDetail(props: WorkspaceItemDetailProps & {
   const { relationship } = props;
   return (
     <section className="workspace-item-detail" aria-label="Duration relationship details">
-      <h3>Duration relationship</h3>
-      <ul>
-        <li>
-          <MomentReference
-            entityId={relationship.startEntityId}
-            role="Start Moment"
-            moments={props.moments}
-            momentStatus={props.momentStatus}
-            momentResolutions={props.momentResolutions}
-            onSelect={props.onSelect}
-          />
-        </li>
-        <li>
-          <DurationReference
-            entityId={relationship.durationEntityId}
-            role="Duration"
-            durations={props.durations}
-            durationStatus={props.durationStatus}
-            onSelect={props.onSelect}
-          />
-        </li>
-        <li>
-          <MomentReference
-            entityId={relationship.endEntityId}
-            role="End Moment"
-            moments={props.moments}
-            momentStatus={props.momentStatus}
-            momentResolutions={props.momentResolutions}
-            onSelect={props.onSelect}
-          />
-        </li>
-      </ul>
-      <p className="muted">Provenance: {provenanceLabel(relationship.provenance)}.</p>
+      <DetailHeader title="Duration relationship" onEdit={props.onEdit} />
+      <dl className="workspace-detail-list">
+        <MomentReference
+          entityId={relationship.startEntityId}
+          role="Start Moment"
+          moments={props.moments}
+          momentStatus={props.momentStatus}
+          momentResolutions={props.momentResolutions}
+          onSelect={props.onSelect}
+        />
+        <DurationReference
+          entityId={relationship.durationEntityId}
+          role="Duration"
+          durations={props.durations}
+          durationStatus={props.durationStatus}
+          onSelect={props.onSelect}
+        />
+        <MomentReference
+          entityId={relationship.endEntityId}
+          role="End Moment"
+          moments={props.moments}
+          momentStatus={props.momentStatus}
+          momentResolutions={props.momentResolutions}
+          onSelect={props.onSelect}
+        />
+      </dl>
+      <dl className="workspace-detail-list">
+        <DetailField label="Provenance">{provenanceLabel(relationship.provenance)}.</DetailField>
+      </dl>
       <DurationRelationshipDiagnostics
         relationship={relationship}
         moments={props.moments}
@@ -644,37 +645,34 @@ function BoundDetail(props: WorkspaceItemDetailProps & {
   }
   return (
     <section className="workspace-item-detail" aria-label="Reference bound details">
-      <h3>{side === "minimum" ? "Minimum" : "Maximum"} reference bound</h3>
-      <ul>
-        <li>
-          <MomentReference
-            entityId={moment.entityId}
-            role="Bound owner"
-            moments={props.moments}
-            momentStatus={props.momentStatus}
-            momentResolutions={props.momentResolutions}
-            onSelect={props.onSelect}
-          />
-        </li>
-        <li>
-          <MomentReference
-            entityId={endpoint.reference.id}
-            role="Referenced Moment"
-            moments={props.moments}
-            momentStatus={props.momentStatus}
-            momentResolutions={props.momentResolutions}
-            onSelect={props.onSelect}
-          />
-        </li>
-      </ul>
-      <p>
-        <strong>Authored value:</strong> The owner is{" "}
-        {side === "minimum"
-          ? endpoint.inclusive ? "on or after" : "after"
-          : endpoint.inclusive ? "on or before" : "before"}{" "}
-        the referenced Moment ({endpoint.inclusive ? "inclusive" : "exclusive"}).
-      </p>
-      <p className="muted">Provenance: {provenanceLabel(specification.provenance)}.</p>
+      <DetailHeader title={`${side === "minimum" ? "Minimum" : "Maximum"} reference bound`}
+        onEdit={props.onEdit} />
+      <dl className="workspace-detail-list">
+        <MomentReference
+          entityId={moment.entityId}
+          role="Bound owner"
+          moments={props.moments}
+          momentStatus={props.momentStatus}
+          momentResolutions={props.momentResolutions}
+          onSelect={props.onSelect}
+        />
+        <MomentReference
+          entityId={endpoint.reference.id}
+          role="Referenced Moment"
+          moments={props.moments}
+          momentStatus={props.momentStatus}
+          momentResolutions={props.momentResolutions}
+          onSelect={props.onSelect}
+        />
+        <DetailField label="Authored value">
+          The owner is{" "}
+          {side === "minimum"
+            ? endpoint.inclusive ? "on or after" : "after"
+            : endpoint.inclusive ? "on or before" : "before"}{" "}
+          the referenced Moment ({endpoint.inclusive ? "inclusive" : "exclusive"}).
+        </DetailField>
+        <DetailField label="Provenance">{provenanceLabel(specification.provenance)}.</DetailField>
+      </dl>
       {props.momentStatus !== "Exhausted" ? (
         <p role="status">
           Additional loaded-Moment data is incomplete; a reverse list or complete resolution may
