@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import type { WorkspaceSelection } from "./workspaceModel";
+import {
+  WorkspaceItemDetail,
+  type WorkspaceItemDetailProps,
+} from "./WorkspaceItemDetail";
+
+const moments = [
+  {
+    _id: "owner",
+    entityId: "owner",
+    name: "Owner",
+    specifications: [{
+      kind: "bounded",
+      id: "owner-bound",
+      range: {
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: "anchor" },
+          inclusive: true,
+        },
+      },
+      provenance: { kind: "authored", source: "family record" },
+    }],
+  },
+  {
+    _id: "anchor",
+    entityId: "anchor",
+    name: "Anchor",
+    assertionId: "legacy-assertion",
+    date: "1999-12-31",
+    provenanceSource: "old archive",
+  },
+] as unknown as Doc<"moments">[];
+
+const duration = {
+  _id: "duration-doc",
+  entityId: "duration",
+  name: "One day",
+  components: [{ unit: "days", value: 1 }],
+  provenance: { kind: "authored", source: "calendar rule" },
+} as Doc<"durations">;
+
+const order = {
+  _id: "order-doc",
+  constraintId: "order",
+  subjectEntityId: "owner",
+  referenceEntityId: "anchor",
+  relation: "after",
+  provenance: { kind: "authored", source: "memo" },
+} as Doc<"momentConstraints">;
+
+const relationship = {
+  _id: "relationship-doc",
+  constraintId: "relationship",
+  startEntityId: "anchor",
+  durationEntityId: "duration",
+  endEntityId: "owner",
+  provenance: { kind: "authored", source: "ledger" },
+} as Doc<"durationConstraints">;
+
+function props(
+  selection: WorkspaceSelection,
+  overrides: Partial<WorkspaceItemDetailProps> = {},
+): WorkspaceItemDetailProps {
+  return {
+    selection,
+    moments,
+    orders: [order],
+    durations: [duration],
+    durationConstraints: [relationship],
+    momentStatus: "Exhausted",
+    orderStatus: "Exhausted",
+    durationStatus: "Exhausted",
+    durationConstraintStatus: "Exhausted",
+    momentResolutions: new Map([
+      ["owner", { state: "derived", date: "2000-01-01", conditional: true }],
+      ["anchor", { state: "specified", date: "1999-12-31" }],
+    ]),
+    onSelect: vi.fn(),
+    ...overrides,
+  };
+}
+
+afterEach(cleanup);
+
+describe("WorkspaceItemDetail", () => {
+  it("shows Moment provenance, resolution, and every loaded forward and reverse relationship", () => {
+    const onSelect = vi.fn();
+    render(<WorkspaceItemDetail {...props({ kind: "moment", id: moments[0]!._id }, { onSelect })} />);
+
+    expect(screen.getByText(/Conditionally derived, 2000-01-01/)).toBeTruthy();
+    expect(screen.getByText(/source: family record/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Anchor" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View minimum reference bound" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Owner is after Anchor.*subject/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Anchor \+ One day = Owner/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Minimum reference bound on Owner.*bound owner/ }))
+      .toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Anchor" }));
+    expect(onSelect).toHaveBeenCalledWith({ kind: "moment", id: "anchor" });
+    fireEvent.click(screen.getByRole("button", { name: "View minimum reference bound" }));
+    expect(onSelect).toHaveBeenCalledWith({
+      kind: "bound",
+      momentId: "owner",
+      assertionId: "owner-bound",
+      side: "minimum",
+    });
+    expect(document.body.textContent).not.toContain("anchor");
+    expect(document.body.textContent).not.toContain("owner-bound");
+  });
+
+  it("supports legacy exact-date Moments without dropping provenance", () => {
+    render(<WorkspaceItemDetail {...props({ kind: "moment", id: moments[1]!._id })} />);
+
+    expect(screen.getByText("Exact date: 1999-12-31.")).toBeTruthy();
+    expect(screen.getByText(/source: old archive/)).toBeTruthy();
+  });
+
+  it("renders all relationship kinds with selectable participants", () => {
+    const onSelect = vi.fn();
+    const view = render(
+      <WorkspaceItemDetail {...props({ kind: "order", id: order._id }, { onSelect })} />,
+    );
+    expect(screen.getByRole("button", { name: "Owner" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Owner" }));
+    expect(onSelect).toHaveBeenCalledWith({ kind: "moment", id: "owner" });
+
+    view.rerender(
+      <WorkspaceItemDetail
+        {...props({ kind: "duration-relationship", id: relationship._id }, { onSelect })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "One day" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "One day" }));
+    expect(onSelect).toHaveBeenCalledWith({ kind: "duration", id: "duration-doc" });
+
+    view.rerender(
+      <WorkspaceItemDetail
+        {...props({
+          kind: "bound",
+          momentId: moments[0]!._id,
+          assertionId: "owner-bound",
+          side: "minimum",
+        }, { onSelect })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Owner" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Anchor" })).toBeTruthy();
+    expect(screen.getByText(/on or after/)).toBeTruthy();
+  });
+
+  it("distinguishes missing from not-yet-loaded references", () => {
+    const orphan = {
+      ...relationship,
+      startEntityId: "not-present",
+    };
+    const view = render(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "duration-relationship", id: orphan._id },
+          { durationConstraints: [orphan] },
+        )}
+      />,
+    );
+    expect(screen.getByText(/Start Moment: Missing Moment/)).toBeTruthy();
+
+    view.rerender(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "duration-relationship", id: orphan._id },
+          { durationConstraints: [orphan], momentStatus: "CanLoadMore" },
+        )}
+      />,
+    );
+    expect(screen.getByText(/Start Moment: Moment not loaded/)).toBeTruthy();
+  });
+
+  it("shows evaluated Duration relationship conflicts in detail", () => {
+    render(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "duration-relationship", id: relationship._id },
+          {
+            moments: [{
+              ...moments[0]!,
+              specifications: [{
+                kind: "exact",
+                id: "owner-bound",
+                value: "2000-01-02",
+                provenance: { kind: "authored" },
+              }],
+            }, moments[1]!],
+            momentResolutions: new Map([
+              ["owner", { state: "specified", date: "2000-01-02" }],
+              ["anchor", { state: "specified", date: "1999-12-31" }],
+            ]),
+          },
+        )}
+      />,
+    );
+
+    expect(screen.getByText(
+      "This relationship conflicts: expected 2000-01-01.",
+    )).toBeTruthy();
+    expect(screen.getByText(/Derived signed elapsed calendar days/)).toBeTruthy();
+  });
+
+  it("marks reverse-reference lists incomplete and lists Duration relationships", () => {
+    render(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "duration", id: duration._id },
+          { durationConstraintStatus: "CanLoadMore" },
+        )}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Anchor \+ One day = Owner/ })).toBeTruthy();
+    expect(screen.getByText(/reverse-reference list is incomplete/)).toBeTruthy();
+  });
+});

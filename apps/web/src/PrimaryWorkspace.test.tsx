@@ -77,8 +77,9 @@ describe("primary workspace", () => {
     expect(within(inventory).queryByRole("button", { name: /Beta/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
     expect(screen.getByLabelText("Search items")).toHaveProperty("value", "");
-    expect(within(inventory).getByRole("button", { name: /Beta/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Beta");
+    expect(within(inventory).getByRole("button", { name: /^Beta/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByLabelText("Moment name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
   });
 
   it("keeps internal Moment and assertion IDs out of the detail editor", () => {
@@ -95,6 +96,7 @@ describe("primary workspace", () => {
     mocks.mutations["moments:saveEditor"] = save;
     render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const specification = screen.getByRole("group", { name: "Authored specification" });
     expect(within(specification).getByLabelText("Specification type")).toHaveProperty("value", "unresolved");
     fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Renamed" } });
@@ -105,12 +107,15 @@ describe("primary workspace", () => {
       projectId: project._id, timelineId: timeline._id, momentId: alpha._id,
       name: "Renamed", changes: [{ kind: "exact", assertionId: "a-assertion", date: "2001-02-03" }],
     }));
+    await waitFor(() => expect(screen.queryByLabelText("Moment name")).toBeNull());
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
   });
 
   it("retains name and specification drafts when saving fails", async () => {
     mocks.mutations["moments:saveEditor"] = vi.fn().mockRejectedValue(new Error("Save failed"));
     render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Renamed" } });
     fireEvent.change(screen.getByLabelText("Specification type"), { target: { value: "exact" } });
     fireEvent.change(screen.getByLabelText("Exact date"), { target: { value: "2001-02-03" } });
@@ -132,6 +137,7 @@ describe("primary workspace", () => {
     }, beta]);
     render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const groups = screen.getAllByRole("group", { name: /^Authored specification \d/ });
     fireEvent.change(within(groups[0]!).getByLabelText("Minimum date"), { target: { value: "2001-01-01" } });
     fireEvent.change(within(groups[1]!).getByLabelText("Minimum date"), { target: { value: "2002-01-01" } });
@@ -150,6 +156,7 @@ describe("primary workspace", () => {
     mocks.mutations["moments:saveEditor"] = save;
     const view = render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Specification type"), { target: { value: "exact" } });
     fireEvent.change(screen.getByLabelText("Exact date"), { target: { value: "2001-02-03" } });
     setData([{ ...alpha, specifications: [] }, beta]);
@@ -169,16 +176,63 @@ describe("primary workspace", () => {
     expect(within(inventory).getByRole("button", { name: /Alpha/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("navigates from relationship details to a participant and reveals it in the inventory", () => {
+    const order = {
+      _id: "order", constraintId: "order", subjectEntityId: "a", referenceEntityId: "b",
+      relation: "before", createdAt: 3, provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([alpha, beta], [order]);
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha is before Beta" }));
+    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Alpha" } });
+    const detail = screen.getByRole("region", { name: "Item detail" });
+    fireEvent.click(within(detail).getByRole("button", { name: "Beta" }));
+    expect(screen.getByLabelText("Search items")).toHaveProperty("value", "");
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).getByRole("button", { name: /^Beta/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(detail).getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(within(detail).queryByLabelText("Moment name")).toBeNull();
+  });
+
+  it("distinguishes duplicate relationships in an entity's reverse links", () => {
+    const orders = ["first", "second"].map((id) => ({
+      _id: id, constraintId: id, subjectEntityId: "a", referenceEntityId: "b",
+      relation: "before", createdAt: 3, provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">));
+    setData([alpha, beta], orders);
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    const detail = screen.getByRole("region", { name: "Item detail" });
+    expect(within(detail).getByRole("button", { name: /Alpha is before Beta \(first\)/ })).toBeTruthy();
+    expect(within(detail).getByRole("button", { name: /Alpha is before Beta \(second\)/ })).toBeTruthy();
+  });
+
   it("confirms before discarding an edited Moment", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(workspace());
     const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
     fireEvent.click(within(inventory).getByRole("button", { name: /Alpha/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Changed" } });
     fireEvent.click(within(inventory).getByRole("button", { name: /Beta/ }));
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Changed");
     expect(within(inventory).getByRole("button", { name: /Alpha/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps a draft when cancel is declined and returns to detail when confirmed", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Changed");
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Moment name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
   });
 
   it("preserves unsaved reference-bound edits when selection is cancelled", async () => {
@@ -197,6 +251,7 @@ describe("primary workspace", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Minimum bound for Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(document.activeElement).toBe(screen.getByLabelText("Minimum condition"));
     fireEvent.change(screen.getByLabelText("Minimum condition"), { target: { value: "date-inclusive" } });
     fireEvent.change(screen.getByLabelText("Minimum date"), { target: { value: "2001-02-03" } });
@@ -226,7 +281,8 @@ describe("primary workspace", () => {
     await waitFor(() =>
       expect(within(inventory).getByRole("button", { name: /Alpha/ }).getAttribute("aria-pressed")).toBe("true"),
     );
-    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Alpha");
+    expect(screen.queryByLabelText("Moment name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
   });
 
   it("creates only after submit and selects the returned document when it arrives", async () => {
@@ -243,7 +299,7 @@ describe("primary workspace", () => {
     expect(create).toHaveBeenCalledOnce();
     setData([alpha, beta, moment("new-id", "New Moment", 3)]);
     view.rerender(workspace());
-    await waitFor(() => expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "New Moment"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy());
     const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
     expect(within(inventory).getByRole("button", { name: /New Moment/ }).getAttribute("aria-pressed")).toBe("true");
   });

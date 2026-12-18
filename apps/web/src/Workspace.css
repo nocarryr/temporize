@@ -126,6 +126,28 @@
   padding: 1rem;
 }
 
+.workspace-item-detail,
+.workspace-item-detail section,
+.workspace-item-detail ul {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.workspace-item-detail {
+  margin-bottom: 1rem;
+}
+
+.workspace-item-detail button {
+  max-width: 100%;
+  height: auto;
+  min-height: 1.75rem;
+  padding-inline: 0.2rem;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .workspace-graph-body {
   min-height: 0;
   flex: 1;

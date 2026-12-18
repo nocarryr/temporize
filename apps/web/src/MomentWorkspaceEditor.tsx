@@ -88,6 +88,7 @@ export type MomentWorkspaceEditorProps = {
   onDeleted: (selection: MomentWorkspaceDeletedSelection) => void;
   onDirtyChange: (dirty: boolean) => void;
   onPendingChange?: ((pending: boolean) => void) | undefined;
+  onSaved?: (() => void) | undefined;
 };
 
 type CreateProps = {
@@ -190,6 +191,7 @@ export function MomentWorkspaceEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
 }: MomentWorkspaceEditorProps) {
   if (selection === null) {
     return <p className="empty-state">Select a Moment or Moment relationship to edit it.</p>;
@@ -212,6 +214,7 @@ export function MomentWorkspaceEditor({
           onDeleted={onDeleted}
           onDirtyChange={onDirtyChange}
           onPendingChange={onPendingChange}
+          onSaved={onSaved}
         />
       );
   }
@@ -240,6 +243,7 @@ export function MomentWorkspaceEditor({
       onDeleted={onDeleted}
       onDirtyChange={onDirtyChange}
       onPendingChange={onPendingChange}
+      onSaved={onSaved}
     />
   );
 }
@@ -255,6 +259,7 @@ function MomentEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
 }: Omit<MomentWorkspaceEditorProps, "selection" | "orders" | "orderStatus"> & {
   moment: Doc<"moments">;
   selection: MomentSelection | BoundSelection;
@@ -278,6 +283,7 @@ function MomentEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    let saved = false;
     setError(null);
     setPending(true);
     try {
@@ -305,11 +311,13 @@ function MomentEditor({
       });
       setNameDirty(false);
       setDrafts({});
+      saved = true;
     } catch (cause) {
       setError(mutationMessage(cause, "We couldn't update the Moment. Please try again."));
     } finally {
       setPending(false);
     }
+    if (saved) onSaved?.();
   }
 
   async function remove() {
@@ -602,6 +610,7 @@ function OrderEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
 }: Omit<MomentWorkspaceEditorProps, "selection" | "orders" | "orderStatus"> & {
   selection: OrderSelection;
   order: Doc<"momentConstraints">;
@@ -632,6 +641,7 @@ function OrderEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    let saved = false;
     setError(null);
     setPending(true);
     try {
@@ -644,6 +654,7 @@ function OrderEditor({
         referenceEntityId: reference,
       });
       setDirty(false);
+      saved = true;
     } catch (cause) {
       setError(mutationMessage(
         cause,
@@ -652,6 +663,7 @@ function OrderEditor({
     } finally {
       setPending(false);
     }
+    if (saved) onSaved?.();
   }
 
   async function remove() {

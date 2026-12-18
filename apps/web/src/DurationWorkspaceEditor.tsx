@@ -65,6 +65,7 @@ export interface DurationWorkspaceEditorProps {
   ) => void;
   onDirtyChange: (dirty: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
+  onSaved?: () => void;
 }
 
 type CreateProps = {
@@ -566,9 +567,15 @@ function DurationSelectedEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
 }: Pick<
   DurationWorkspaceEditorProps,
-  "project" | "timeline" | "onDeleted" | "onDirtyChange" | "onPendingChange"
+  | "project"
+  | "timeline"
+  | "onDeleted"
+  | "onDirtyChange"
+  | "onPendingChange"
+  | "onSaved"
 > & {
   duration: Doc<"durations">;
 }) {
@@ -592,6 +599,7 @@ function DurationSelectedEditor({
   const [pending, setPending] = useTrackedPending(onPendingChange);
   const [error, setError] = useState<string | null>(null);
   const [conversionError, setConversionError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const draftDirty = JSON.stringify(draft) !== baseline;
   const conversionDirty = conversion.kind !== "" ||
     conversion.components.length !== 1 ||
@@ -618,7 +626,9 @@ function DurationSelectedEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    let saved = false;
     setError(null);
+    setSaveStatus(null);
     setPending(true);
     try {
       const args = {
@@ -640,11 +650,18 @@ function DurationSelectedEditor({
       const next = JSON.stringify({ ...draft });
       localSaveRef.current = { previous: persisted, expected: next };
       setBaseline(next);
+      saved = true;
+      if (conversionDirty) {
+        setSaveStatus(
+          "Duration saved. Your conversion draft is still in progress.",
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Duration update failed.");
     } finally {
       setPending(false);
     }
+    if (saved && !conversionDirty) onSaved?.();
   }
 
   async function convert(
@@ -667,6 +684,7 @@ function DurationSelectedEditor({
         components: [{ unit: "days", value: NaN }],
         bounds: {},
       });
+      setSaveStatus(null);
     } catch (cause) {
       setConversionError(
         cause instanceof Error ? cause.message : "Duration conversion failed.",
@@ -774,6 +792,7 @@ function DurationSelectedEditor({
         <Button type="submit" variant="outline" disabled={pending}>
           {pending ? "Saving..." : "Save"}
         </Button>
+        {saveStatus ? <p role="status">{saveStatus}</p> : null}
       </form>
       <DeleteButton
         disabled={pending}
@@ -1115,6 +1134,62 @@ function relationshipDiagnostics({
   };
 }
 
+export function DurationRelationshipDiagnostics({
+  relationship,
+  moments,
+  durations,
+  momentResolutions,
+  momentStatus,
+  durationStatus,
+  relationshipStatus,
+}: {
+  relationship: Doc<"durationConstraints">;
+  moments: readonly Doc<"moments">[];
+  durations: readonly Doc<"durations">[];
+  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
+  momentStatus: string;
+  durationStatus: string;
+  relationshipStatus: string;
+}) {
+  const diagnostics = relationshipDiagnostics({
+    relationship,
+    moments,
+    durations,
+    momentResolutions,
+    momentStatus,
+    durationStatus,
+    relationshipStatus,
+  });
+  return (
+    <>
+      <p role="status">{diagnostics.result}</p>
+      {diagnostics.elapsedError ? (
+        <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
+      ) : null}
+      {diagnostics.envelopeError ? (
+        <p className="error-message" role="alert">{diagnostics.envelopeError}</p>
+      ) : null}
+      {diagnostics.elapsedDays !== undefined ? (
+        <p className="muted">
+          Derived signed elapsed calendar days (start to end):{" "}
+          {diagnostics.elapsedDays >= 0 ? "+" : ""}{diagnostics.elapsedDays} days.
+          This is separate from the authored Duration assertion and does not
+          establish full-model consistency.
+        </p>
+      ) : null}
+      {diagnostics.envelope ? (
+        <p className="muted">
+          Authored-input elapsed-day envelope (start to end):{" "}
+          {diagnostics.envelope.lower >= 0 ? "+" : ""}{diagnostics.envelope.lower} to{" "}
+          {diagnostics.envelope.upper >= 0 ? "+" : ""}{diagnostics.envelope.upper} days,
+          inclusive. This independently combines the authored input ranges and ignores
+          relationships and other constraints; it is not a complete-model feasible range.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function RelationshipReferenceFields({
   draft,
   onChange,
@@ -1353,6 +1428,7 @@ function RelationshipSelectedEditor({
   onDeleted,
   onDirtyChange,
   onPendingChange,
+  onSaved,
 }: DurationWorkspaceEditorProps & {
   relationship: Doc<"durationConstraints">;
 }) {
@@ -1393,15 +1469,6 @@ function RelationshipSelectedEditor({
     setBaseline(persisted);
   }, [baseline, draft, persisted, relationship]);
 
-  const diagnostics = relationshipDiagnostics({
-    relationship,
-    moments,
-    durations,
-    momentResolutions,
-    momentStatus,
-    durationStatus,
-    relationshipStatus,
-  });
   const name = durationRelationshipName(
     relationship,
     moments,
@@ -1419,6 +1486,7 @@ function RelationshipSelectedEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    let saved = false;
     setError(null);
     setPending(true);
     try {
@@ -1431,6 +1499,7 @@ function RelationshipSelectedEditor({
       const next = JSON.stringify(draft);
       localSaveRef.current = { previous: persisted, expected: next };
       setBaseline(next);
+      saved = true;
     } catch (cause) {
       setError(cause instanceof Error
         ? cause.message
@@ -1438,6 +1507,7 @@ function RelationshipSelectedEditor({
     } finally {
       setPending(false);
     }
+    if (saved) onSaved?.();
   }
 
   return (
@@ -1465,30 +1535,15 @@ function RelationshipSelectedEditor({
           {pending ? "Saving..." : "Save"}
         </Button>
       </form>
-      <p role="status">{diagnostics.result}</p>
-      {diagnostics.elapsedError ? (
-        <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
-      ) : null}
-      {diagnostics.envelopeError ? (
-        <p className="error-message" role="alert">{diagnostics.envelopeError}</p>
-      ) : null}
-      {diagnostics.elapsedDays !== undefined ? (
-        <p className="muted">
-          Derived signed elapsed calendar days (start to end):{" "}
-          {diagnostics.elapsedDays >= 0 ? "+" : ""}{diagnostics.elapsedDays} days.
-          This is separate from the authored Duration assertion and does not
-          establish full-model consistency.
-        </p>
-      ) : null}
-      {diagnostics.envelope ? (
-        <p className="muted">
-          Authored-input elapsed-day envelope (start to end):{" "}
-          {diagnostics.envelope.lower >= 0 ? "+" : ""}{diagnostics.envelope.lower} to{" "}
-          {diagnostics.envelope.upper >= 0 ? "+" : ""}{diagnostics.envelope.upper} days,
-          inclusive. This independently combines the authored input ranges and ignores
-          relationships and other constraints; it is not a complete-model feasible range.
-        </p>
-      ) : null}
+      <DurationRelationshipDiagnostics
+        relationship={relationship}
+        moments={moments}
+        durations={durations}
+        momentResolutions={momentResolutions}
+        momentStatus={momentStatus}
+        durationStatus={durationStatus}
+        relationshipStatus={relationshipStatus}
+      />
       <DeleteButton
         disabled={pending}
         label={`Delete duration relationship ${accessibleName}`}
