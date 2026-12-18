@@ -142,6 +142,129 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
   });
 });
 
+describe("Duration relationship referenced name", () => {
+  it.each([
+    ["unresolved", { unresolved: true }],
+    [
+      "exact",
+      { components: [{ unit: "days", value: 3 }] },
+    ],
+    [
+      "bounded",
+      { bounds: { minimum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true } } },
+    ],
+  ])("renames a referenced %s Duration without changing its specification", async (
+    _kind, specification,
+  ) => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const updateRelationship = vi.fn();
+    mutations.values["durations:rename"] = update;
+    mutations.values["durations:updateConstraint"] = updateRelationship;
+    const selected = {
+      ...duration("Original"),
+      unresolved: undefined,
+      ...specification,
+    } as Doc<"durations">;
+    const edge = relationship();
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        selection={{ kind: "duration-relationship", id: edge._id }}
+        durations={[selected]}
+        relationships={[edge]}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Duration name"), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update Name" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(update).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      durationId: selected._id,
+      name: "Renamed",
+    });
+    expect(updateRelationship).not.toHaveBeenCalled();
+  });
+
+  it("keeps the name draft independent of the relationship editor", () => {
+    const onDirtyChange = vi.fn();
+    const edge = relationship();
+    const other = {
+      ...duration("Other"),
+      _id: "other-doc",
+      entityId: "other",
+    } as Doc<"durations">;
+    const props = {
+      ...baseProps,
+      onDirtyChange,
+      selection: { kind: "duration-relationship" as const, id: edge._id },
+      durations: [duration("Original"), other],
+      relationships: [edge],
+    };
+    render(<DurationWorkspaceEditor {...props} />);
+
+    fireEvent.change(screen.getByLabelText("Duration name"), {
+      target: { value: "Draft" },
+    });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByLabelText("Duration"), { target: { value: "other" } });
+    expect(screen.getByLabelText("Duration name")).toHaveProperty("value", "Other");
+  });
+
+  it("reconciles a saved name and later remote updates", async () => {
+    mutations.values["durations:rename"] = vi.fn().mockResolvedValue(undefined);
+    const edge = relationship();
+    const props = {
+      ...baseProps,
+      selection: { kind: "duration-relationship" as const, id: edge._id },
+      durations: [duration("Original")],
+      relationships: [edge],
+    };
+    const view = render(<DurationWorkspaceEditor {...props} />);
+    fireEvent.change(screen.getByLabelText("Duration name"), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update Name" }));
+    await waitFor(() => expect(mutations.values["durations:rename"]).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update Name" })).toHaveProperty("disabled", false));
+    expect(screen.getByLabelText("Duration name")).toHaveProperty("value", "Renamed");
+
+    view.rerender(<DurationWorkspaceEditor {...props} durations={[duration("Renamed")]} />);
+    expect(screen.getByRole("form", { name: /Edit Duration relationship/ }).textContent)
+      .toContain("Renamed");
+    view.rerender(<DurationWorkspaceEditor {...props} durations={[duration("Remote")]} />);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Duration name")).toHaveProperty("value", "Remote"));
+  });
+
+  it("reports a failed rename and keeps the draft", async () => {
+    mutations.values["durations:rename"] = vi.fn()
+      .mockRejectedValue(new Error("Rename failed"));
+    const edge = relationship();
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        selection={{ kind: "duration-relationship", id: edge._id }}
+        durations={[duration("Original")]}
+        relationships={[edge]}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Duration name"), {
+      target: { value: "Draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update Name" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Rename failed");
+    expect(screen.getByLabelText("Duration name")).toHaveProperty("value", "Draft");
+  });
+});
+
 describe("DurationWorkspaceEditor duration bounds and conversion", () => {
   it("validates and saves ordered bounded Duration components", async () => {
     const updateBounded = vi.fn().mockResolvedValue(undefined);

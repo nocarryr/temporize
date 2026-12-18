@@ -17,6 +17,83 @@ afterEach(() => {
 });
 
 describe("calendar durations", () => {
+  it("renames each Duration type without changing its specification", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const alice = await createAuthenticatedClient(t);
+    const bob = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Project" });
+    const timelineId = await alice.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const args = { projectId, timelineId, name: "Original" };
+    const ids = [
+      await alice.mutation(api.durations.create, {
+        ...args, components: [{ unit: "days", value: 3 }],
+      }),
+      await alice.mutation(api.durations.createBounded, {
+        ...args, bounds: { minimum: {
+          expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true,
+        } },
+      }),
+      await alice.mutation(api.durations.createUnresolved, args),
+    ];
+    for (const durationId of ids) {
+      const before = await t.run(async (ctx) => ctx.db.get(durationId));
+      await expect(bob.mutation(api.durations.rename, {
+        ...args, durationId, name: "Unauthorized",
+      })).rejects.toThrow("Project not found.");
+      await expect(alice.mutation(api.durations.rename, {
+        ...args, durationId, name: "  ",
+      })).rejects.toThrow("Duration name");
+      await alice.mutation(api.durations.rename, {
+        ...args, durationId, name: " Renamed ",
+      });
+      const after = await t.run(async (ctx) => ctx.db.get(durationId));
+      expect(after?.name).toBe("Renamed");
+      expect({ ...after, name: before?.name, updatedAt: before?.updatedAt }).toEqual(before);
+    }
+    await t.run(async (ctx) => ctx.db.patch(ids[0]!, {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true,
+        },
+      },
+    }));
+    await expect(alice.mutation(api.durations.rename, {
+      ...args, durationId: ids[0]!, name: "Invalid",
+    })).rejects.toThrow("exactly one specification");
+  });
+
+  it("updates a bounded Duration name without overwriting its bounds", async () => {
+    const t = convexTest(schema, modules);
+    registerCore(t);
+    const alice = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Project" });
+    const timelineId = await alice.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const bounds = {
+      minimum: {
+        expression: { components: [{ unit: "months" as const, value: 1 }] },
+        inclusive: true,
+      },
+    };
+    const boundedId = await alice.mutation(api.durations.createBounded, {
+      projectId, timelineId, name: "Bounded", bounds,
+    });
+    const updatedBounds = {
+      maximum: {
+        expression: { components: [{ unit: "days" as const, value: 20 }] },
+        inclusive: false,
+      },
+    };
+    await t.run(async (ctx) => ctx.db.patch(boundedId, { bounds: updatedBounds }));
+
+    await alice.mutation(api.durations.updateBounded, {
+      projectId, timelineId, durationId: boundedId, name: "Renamed bounded",
+    });
+    expect(await t.run(async (ctx) => ctx.db.get(boundedId))).toMatchObject({
+      name: "Renamed bounded", bounds: updatedBounds,
+    });
+  });
+
   it("creates, renames, and explicitly converts unresolved Durations", async () => {
     const t = convexTest(schema, modules);
     registerCore(t);

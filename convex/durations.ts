@@ -189,6 +189,26 @@ export const create = mutation({
   },
 });
 
+export const rename = mutation({
+  args: {
+    projectId: v.id("projects"),
+    timelineId: v.id("timelines"),
+    durationId: v.id("durations"),
+    name: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, timelineId, durationId, name }) => {
+    const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
+    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
+    validateStoredDuration(duration);
+    await ctx.db.patch(durationId, {
+      name: validateDurationName(name),
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
 export const update = mutation({
   args: {
     projectId: v.id("projects"),
@@ -276,7 +296,7 @@ export const updateBounded = mutation({
     timelineId: v.id("timelines"),
     durationId: v.id("durations"),
     name: v.string(),
-    bounds: durationBounds,
+    bounds: v.optional(durationBounds),
   },
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, durationId, name, bounds }) => {
@@ -284,9 +304,11 @@ export const updateBounded = mutation({
     const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
     validateStoredDuration(duration);
     if (duration.bounds === undefined) throw new Error("Duration is not bounded.");
-    validateBounds(bounds);
+    if (bounds !== undefined) validateBounds(bounds);
     await ctx.db.patch(durationId, {
-      name: validateDurationName(name), bounds, updatedAt: Date.now(),
+      name: validateDurationName(name),
+      ...(bounds === undefined ? {} : { bounds }),
+      updatedAt: Date.now(),
     });
     return null;
   },

@@ -1393,6 +1393,9 @@ function RelationshipSelectedEditor({
     setBaseline(persisted);
   }, [baseline, draft, persisted, relationship]);
 
+  const selectedDuration = durations.find(
+    (item) => item.entityId === draft.durationEntityId,
+  );
   const diagnostics = relationshipDiagnostics({
     relationship,
     moments,
@@ -1465,6 +1468,14 @@ function RelationshipSelectedEditor({
           {pending ? "Saving..." : "Save"}
         </Button>
       </form>
+      {selectedDuration ? (
+        <RelationshipDurationNameEditor
+          key={selectedDuration._id}
+          projectId={project._id}
+          timelineId={timeline._id}
+          duration={selectedDuration}
+        />
+      ) : null}
       <p role="status">{diagnostics.result}</p>
       {diagnostics.elapsedError ? (
         <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
@@ -1518,6 +1529,79 @@ function RelationshipSelectedEditor({
         Delete relationship
       </DeleteButton>
     </>
+  );
+}
+
+function RelationshipDurationNameEditor({
+  projectId,
+  timelineId,
+  duration,
+}: {
+  projectId: Doc<"projects">["_id"];
+  timelineId: Doc<"timelines">["_id"];
+  duration: Doc<"durations">;
+}) {
+  const rename = useMutation(api.durations.rename);
+  const [name, setName] = useState(duration.name);
+  const [baseline, setBaseline] = useState(duration.name);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const localSaveRef = useRef<{ previous: string; expected: string } | null>(null);
+  useEffect(() => {
+    if (name !== baseline) return;
+    const localSave = localSaveRef.current;
+    if (localSave !== null) {
+      if (duration.name === localSave.previous) return;
+      localSaveRef.current = null;
+      if (duration.name === localSave.expected) return;
+    }
+    if (duration.name === baseline) return;
+    setName(duration.name);
+    setBaseline(duration.name);
+  }, [baseline, duration.name, name]);
+
+  async function saveName(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setPending(true);
+    try {
+      await rename({
+        projectId,
+        timelineId,
+        durationId: duration._id,
+        name,
+      });
+      const savedName = name.trim();
+      localSaveRef.current = { previous: duration.name, expected: savedName };
+      setName(savedName);
+      setBaseline(savedName);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Duration update failed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form className="workspace-editor-form" onSubmit={(event) => void saveName(event)}>
+      <div className="flex items-end gap-2">
+        <label className="field min-w-0 flex-1">
+          <span>Duration name</span>
+          <Input
+            value={name}
+            maxLength={100}
+            required
+            disabled={pending}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <Button type="submit" variant="outline" disabled={pending}>
+          {pending ? "Updating..." : "Update Name"}
+        </Button>
+      </div>
+      <p className="muted">Renaming this Duration affects all relationships that use it.</p>
+      <ErrorMessage error={error} />
+    </form>
   );
 }
 
