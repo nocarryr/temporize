@@ -18,9 +18,18 @@ pnpm dev
 ```
 
 The current vertical slice supports account creation and sign-in, plus creating,
-renaming, listing, and deleting owner-scoped projects. The workspace also
-contains reserved packages for portable domain logic, temporal calculations,
-and serialization.
+renaming, listing, and deleting owner-scoped projects and timelines. Open a
+timeline to use the resizable workspace: select Moments, Durations, and
+relationships in the unified inventory or graph, and edit them in the detail
+panel. The workspace loads timeline data incrementally and marks results
+incomplete until all pages are available. Reference bounds sort with their
+owning Moment's creation time. The interface follows the system's light or
+dark color preference.
+
+The graph is a view of authored relationships, not a separate data store or
+a chronological timeline. See the [workspace POC](./docs/initial-ui-poc.md)
+for its scope. Portable domain logic, temporal calculations, and serialization
+live in the shared packages.
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for tooling decisions and validation
 commands.

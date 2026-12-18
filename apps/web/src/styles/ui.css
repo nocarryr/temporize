@@ -1,29 +1,27 @@
 @import "tailwindcss/theme" layer(theme);
 @import "tailwindcss/utilities" layer(utilities);
 
-@custom-variant dark (&:is(.dark *));
-
 :root {
-  --background: #f3f5f4;
-  --foreground: #17212b;
-  --card: #ffffff;
-  --card-foreground: #17212b;
-  --popover: #ffffff;
-  --popover-foreground: #17212b;
-  --primary: #176b54;
-  --primary-foreground: #ffffff;
-  --secondary: #f1f5f3;
-  --secondary-foreground: #183c33;
-  --muted: #f1f5f3;
-  --muted-foreground: #66766f;
-  --accent: #e9f0ed;
-  --accent-foreground: #28443a;
-  --destructive: #a43b32;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: oklch(0.457 0.24 277.023);
+  --primary-foreground: oklch(0.962 0.018 272.314);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: #ffffff;
-  --border: #cbd8d1;
-  --input: #cbd8d1;
-  --ring: #32856c;
-  --radius: 0.7rem;
+  --border: oklch(0.92 0.004 286.32);
+  --input: oklch(0.92 0.004 286.32);
+  --ring: oklch(0.705 0.015 286.067);
+  --radius: 0.625rem;
 }
 
 @theme inline {

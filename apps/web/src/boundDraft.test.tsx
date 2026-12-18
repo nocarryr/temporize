@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundEndpoints, initialBoundDraft } from "./BoundEditor";
+import { boundEndpoints, initialBoundDraft } from "./boundDraft";
 
 describe("bounded assertion drafts", () => {
   it("initializes exact and unresolved assertions without changing their meaning", () => {

@@ -1,0 +1,152 @@
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: oklch(0.141 0.005 285.823);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.21 0.006 285.885);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.21 0.006 285.885);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.398 0.195 277.366);
+    --primary-foreground: oklch(0.962 0.018 272.314);
+    --secondary: oklch(0.274 0.006 286.033);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.274 0.006 286.033);
+    --muted-foreground: oklch(0.705 0.015 286.067);
+    --accent: oklch(0.274 0.006 286.033);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --destructive-foreground: #300f0c;
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.552 0.016 285.938);
+    color: var(--foreground);
+    background: var(--background);
+  }
+
+  .panel,
+  .project-item,
+  .primary-workspace .workspace-sidebar,
+  .primary-workspace .workspace-detail,
+  .primary-workspace .workspace-graph-region {
+    color: var(--foreground);
+    background: var(--card);
+    border-color: var(--border);
+  }
+
+  .primary-workspace {
+    color: var(--foreground);
+    background: var(--background);
+  }
+
+  .workspace-sidebar-header,
+  .workspace-detail-header,
+  .workspace-graph-header,
+  .workspace-sidebar-tools,
+  .workspace-sidebar-note,
+  .workspace-diagnostics-details,
+  .bound-editor fieldset {
+    border-color: var(--border);
+  }
+
+  .eyebrow,
+  .muted,
+  .field-hint,
+  .empty-state,
+  .loading-message,
+  .workspace-sidebar-tools p,
+  .workspace-sidebar-note,
+  .workspace-item-summary {
+    color: var(--muted-foreground);
+  }
+
+  .field {
+    color: var(--foreground);
+  }
+
+  .mode-switch,
+  .mode-button.active,
+  .workspace-inventory-item:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+
+  .mode-button {
+    color: var(--muted-foreground);
+  }
+
+  .primary-button {
+    color: var(--primary-foreground);
+    background: var(--primary);
+  }
+
+  .primary-button:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--primary), var(--foreground) 15%);
+  }
+
+  .secondary-button,
+  .danger-button,
+  input:not([data-slot]),
+  select:not([data-slot]) {
+    border-color: var(--border);
+    color: var(--foreground);
+    background: var(--background);
+  }
+
+  .secondary-button:hover:not(:disabled),
+  .danger-button:hover:not(:disabled) {
+    border-color: var(--ring);
+    background: var(--muted);
+  }
+
+  .danger-button {
+    color: var(--destructive);
+  }
+
+  .error-message {
+    color: #ffd5d1;
+    background: #4a211e;
+    border-color: #9c524b;
+  }
+
+  .workspace-inventory-item[data-workspace-selected="true"] {
+    color: var(--foreground);
+    border-color: var(--ring);
+    background: color-mix(in srgb, var(--primary) 16%, var(--card));
+  }
+
+  .workspace-graph__status {
+    color: var(--muted-foreground);
+    background: var(--background);
+    border-color: var(--border);
+  }
+
+  .workspace-graph .react-flow {
+    color-scheme: dark;
+    --xy-background-color: var(--background);
+    --xy-edge-stroke: #a1a1aa;
+    --xy-edge-label-background-color: var(--background);
+  }
+
+  .workspace-graph-node {
+    background: #27272a;
+  }
+
+  .workspace-graph-node--missing {
+    background: #3f3f46;
+  }
+
+  .workspace-graph-node__button,
+  .workspace-graph-node__placeholder {
+    color: var(--foreground);
+  }
+
+  .workspace-graph-node__kind,
+  .workspace-graph-node__subtitle {
+    color: #d4d4d8;
+  }
+
+  .workspace-graph .react-flow__edge-text {
+    fill: #fafafa;
+  }
+}

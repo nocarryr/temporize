@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted for the initial connected constraint workspace.
+Accepted for the initial connected constraint workspace. Its navigable-list UI
+has since been replaced by the [workspace POC](../initial-ui-poc.md); the
+decisions below describe the original implementation.
 
 ## Decisions
 

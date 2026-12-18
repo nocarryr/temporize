@@ -46,9 +46,11 @@ commit that first adds this document.
 4. **Temporal resolution — date-only initial slice complete.** The
    bounded-inverse and generated-regression follow-ups are included and the
    repository checks have passed; broader temporal resolution remains future work.
-5. **Connected views — started, not complete.** A constraint/dependency map,
-   editing forms, synchronized selection, and a date rail exist; they are not
-   the full views described in the outline.
+5. **Connected views — started, not complete.** The primary workspace uses a
+   resizable inventory, selected-item editor, and dependency graph for one
+   timeline at a time; it is not the full set of views described in the outline.
+   The [workspace POC](./initial-ui-poc.md) guides this UI, rather than the
+   older phase 5 sequence below.
 6. **Portability and readiness — started, not complete.** Versioned JSON
    archives and CI exist; broader portability, identity, and release work remain.
 

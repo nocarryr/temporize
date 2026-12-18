@@ -1,0 +1,330 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import { PrimaryWorkspace } from "./PrimaryWorkspace";
+import type { GraphNode, WorkspaceSelection } from "./workspaceModel";
+
+const mocks = vi.hoisted(() => ({
+  data: {},
+  mutations: {} as Record<string, ReturnType<typeof vi.fn>>,
+}));
+
+vi.mock("./useWorkspaceData", () => ({ useWorkspaceData: () => mocks.data }));
+vi.mock("convex/react", () => ({
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
+    mocks.mutations[getFunctionName(reference)] ?? vi.fn(),
+}));
+vi.mock("./WorkspaceFrame", () => ({
+  WorkspaceFrame: ({ sidebar, editor, graph }: {
+    sidebar: React.ReactNode; editor: React.ReactNode; graph: React.ReactNode;
+  }) => <div>{sidebar}{editor}{graph}</div>,
+}));
+vi.mock("./WorkspaceGraph", () => ({
+  WorkspaceGraph: ({ nodes, onSelect }: {
+    nodes: GraphNode[]; onSelect: (selection: WorkspaceSelection) => void;
+  }) => <div>{nodes.map((node) => node.selection ? (
+    <button key={node.id} type="button" onClick={() => {
+      if (node.selection) onSelect(node.selection);
+    }}>Graph {node.label}</button>
+  ) : null)}</div>,
+}));
+
+const project = { _id: "project", name: "Project" } as Doc<"projects">;
+const timeline = { _id: "timeline", name: "Timeline" } as Doc<"timelines">;
+const moment = (id: string, name: string, createdAt: number) => ({
+  _id: id,
+  entityId: id,
+  name,
+  createdAt,
+  specifications: [{ id: `${id}-assertion`, kind: "unresolved", provenance: { kind: "authored" } }],
+}) as Doc<"moments">;
+const alpha = moment("a", "Alpha", 1);
+const beta = moment("b", "Beta", 2);
+
+function setData(moments: Doc<"moments">[], orders: Doc<"momentConstraints">[] = []) {
+  const page = <T,>(results: T[]) => ({ results, status: "Exhausted", loadMore: vi.fn() });
+  mocks.data = {
+    moments: page(moments),
+    orders: page(orders),
+    durations: page([]),
+    durationConstraints: page([]),
+    complete: true,
+  };
+}
+
+function workspace() {
+  return <PrimaryWorkspace project={project} timeline={timeline} onBack={vi.fn()} />;
+}
+
+beforeEach(() => {
+  setData([alpha, beta]);
+  mocks.mutations = {};
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("primary workspace", () => {
+  it("synchronizes graph selection and clears a search hiding the selected item", () => {
+    render(workspace());
+    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Alpha" } });
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).queryByRole("button", { name: /Beta/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
+    expect(screen.getByLabelText("Search items")).toHaveProperty("value", "");
+    expect(within(inventory).getByRole("button", { name: /Beta/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Beta");
+  });
+
+  it("keeps internal Moment and assertion IDs out of the detail editor", () => {
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+
+    const detail = screen.getByRole("region", { name: "Item detail" });
+    expect(within(detail).queryByText(/Document ID|entity ID/i)).toBeNull();
+    expect(within(detail).queryByText(/a-assertion/)).toBeNull();
+  });
+
+  it("saves the name and visible specification together", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    expect(within(specification).getByLabelText("Specification type")).toHaveProperty("value", "unresolved");
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Renamed" } });
+    fireEvent.change(within(specification).getByLabelText("Specification type"), { target: { value: "exact" } });
+    fireEvent.change(within(specification).getByLabelText("Exact date"), { target: { value: "2001-02-03" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, momentId: alpha._id,
+      name: "Renamed", changes: [{ kind: "exact", assertionId: "a-assertion", date: "2001-02-03" }],
+    }));
+  });
+
+  it("retains name and specification drafts when saving fails", async () => {
+    mocks.mutations["moments:saveEditor"] = vi.fn().mockRejectedValue(new Error("Save failed"));
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Renamed" } });
+    fireEvent.change(screen.getByLabelText("Specification type"), { target: { value: "exact" } });
+    fireEvent.change(screen.getByLabelText("Exact date"), { target: { value: "2001-02-03" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Save failed");
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Renamed");
+    expect(screen.getByLabelText("Exact date")).toHaveProperty("value", "2001-02-03");
+  });
+
+  it("saves edits to multiple specifications in one request", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    setData([{
+      ...alpha,
+      specifications: ["first", "second"].map((id) => ({
+        id, kind: "bounded", provenance: { kind: "authored" },
+        range: { minimum: { kind: "value", value: "2000-01-01", inclusive: true } },
+      })),
+    }, beta]);
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    const groups = screen.getAllByRole("group", { name: /^Authored specification \d/ });
+    fireEvent.change(within(groups[0]!).getByLabelText("Minimum date"), { target: { value: "2001-01-01" } });
+    fireEvent.change(within(groups[1]!).getByLabelText("Minimum date"), { target: { value: "2002-01-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id, momentId: alpha._id, name: "Alpha",
+      changes: [
+        { kind: "bounded", assertionId: "first", minimum: { kind: "value", value: "2001-01-01", inclusive: true } },
+        { kind: "bounded", assertionId: "second", minimum: { kind: "value", value: "2002-01-01", inclusive: true } },
+      ],
+    }));
+  });
+
+  it("does not discard a draft if its specification disappears", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.change(screen.getByLabelText("Specification type"), { target: { value: "exact" } });
+    fireEvent.change(screen.getByLabelText("Exact date"), { target: { value: "2001-02-03" } });
+    setData([{ ...alpha, specifications: [] }, beta]);
+    view.rerender(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByText(/edited specification no longer exists/)).toBeTruthy());
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reveals an already selected item when it is chosen again from the graph", () => {
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Beta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    expect(screen.getByLabelText("Search items")).toHaveProperty("value", "");
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).getByRole("button", { name: /Alpha/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("confirms before discarding an edited Moment", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(workspace());
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    fireEvent.click(within(inventory).getByRole("button", { name: /Alpha/ }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Changed" } });
+    fireEvent.click(within(inventory).getByRole("button", { name: /Beta/ }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Changed");
+    expect(within(inventory).getByRole("button", { name: /Alpha/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("preserves unsaved reference-bound edits when selection is cancelled", async () => {
+    const bounded = {
+      ...alpha,
+      specifications: [{
+        id: "bound",
+        kind: "bounded",
+        provenance: { kind: "authored" },
+        range: { minimum: {
+          kind: "reference", reference: { kind: "moment", id: beta.entityId }, inclusive: true,
+        } },
+      }],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Minimum bound for Alpha" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Minimum condition"));
+    fireEvent.change(screen.getByLabelText("Minimum condition"), { target: { value: "date-inclusive" } });
+    fireEvent.change(screen.getByLabelText("Minimum date"), { target: { value: "2001-02-03" } });
+    fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(screen.getByLabelText("Minimum date")).toHaveProperty("value", "2001-02-03");
+  });
+
+  it("reconciles a removed reference-bound selection to its owning Moment", async () => {
+    const bounded = {
+      ...alpha,
+      specifications: [{
+        id: "bound",
+        kind: "bounded",
+        provenance: { kind: "authored" },
+        range: { minimum: {
+          kind: "reference", reference: { kind: "moment", id: beta.entityId }, inclusive: true,
+        } },
+      }],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Minimum bound for Alpha" }));
+    setData([alpha, beta]);
+    view.rerender(workspace());
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    await waitFor(() =>
+      expect(within(inventory).getByRole("button", { name: /Alpha/ }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Alpha");
+  });
+
+  it("creates only after submit and selects the returned document when it arrives", async () => {
+    const create = vi.fn().mockResolvedValue("new-id");
+    mocks.mutations["moments:create"] = create;
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Moment" }));
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "New Moment" } });
+    fireEvent.change(screen.getByLabelText("Initial authored specification"), { target: { value: "unresolved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Moment" }));
+    await screen.findByText(/Created successfully/);
+    expect(create).toHaveBeenCalledOnce();
+    setData([alpha, beta, moment("new-id", "New Moment", 3)]);
+    view.rerender(workspace());
+    await waitFor(() => expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "New Moment"));
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).getByRole("button", { name: /New Moment/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps the creation draft and reports mutation errors", async () => {
+    mocks.mutations["moments:create"] = vi.fn().mockRejectedValue(new Error("Cannot create Moment"));
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Moment" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Unsaved" } });
+    fireEvent.change(screen.getByLabelText("Initial authored specification"), { target: { value: "unresolved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Moment" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Cannot create Moment");
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Unsaved");
+  });
+
+  it("creates an ordered calendar Duration without flattening its components", async () => {
+    const create = vi.fn().mockResolvedValue("duration-id");
+    mocks.mutations["durations:create"] = create;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Duration" }));
+    fireEvent.change(screen.getByLabelText("Duration name"), { target: { value: "Interval" } });
+    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Component 1 unit"), { target: { value: "months" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add component" }));
+    fireEvent.change(screen.getByLabelText("Component 2 value"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Duration" }));
+    await screen.findByText(/Created successfully/);
+    expect(create).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      name: "Interval",
+      components: [{ unit: "months", value: 2 }, { unit: "days", value: 3 }],
+    });
+  });
+
+  it("creates an order relationship using entity IDs and selects its returned record", async () => {
+    const create = vi.fn().mockResolvedValue("order-document");
+    mocks.mutations["momentConstraints:create"] = create;
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Relationship" }));
+    fireEvent.click(screen.getByRole("button", { name: "Moment order" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create relationship" }));
+    await screen.findByText(/Created successfully/);
+    expect(create).toHaveBeenCalledWith({
+      projectId: project._id, timelineId: timeline._id,
+      subjectEntityId: "a", referenceEntityId: "b", relation: "before",
+    });
+    const order = {
+      _id: "order-document", constraintId: "order-domain",
+      subjectEntityId: "a", referenceEntityId: "b", relation: "before", createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([alpha, beta], [order]);
+    view.rerender(workspace());
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    await waitFor(() => expect(within(inventory).getByRole("button", {
+      name: /Alpha is before Beta/,
+    }).getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("blocks selection changes while creation is in flight", async () => {
+    let resolveCreate: (id: string) => void = () => { throw new Error("Missing resolver"); };
+    mocks.mutations["moments:create"] = vi.fn().mockReturnValue(new Promise<string>((resolve) => {
+      resolveCreate = resolve;
+    }));
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Moment" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Pending" } });
+    fireEvent.change(screen.getByLabelText("Initial authored specification"), { target: { value: "unresolved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Moment" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add item" })).toHaveProperty("disabled", true));
+    fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Pending");
+    await act(async () => {
+      resolveCreate("new-id");
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(/Created successfully/)).toBeTruthy();
+  });
+});
