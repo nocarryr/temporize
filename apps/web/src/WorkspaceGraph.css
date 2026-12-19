@@ -36,8 +36,11 @@
 }
 
 .workspace-graph-node[data-selected="true"] {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+  outline: 3px solid var(--primary);
+  outline-offset: 4px;
+  box-shadow:
+    0 0 0 12px color-mix(in srgb, var(--primary) 65%, transparent),
+    0 6px 24px rgb(15 23 42 / 40%);
 }
 
 .workspace-graph-node--moment {
