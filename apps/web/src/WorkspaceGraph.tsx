@@ -16,6 +16,7 @@ import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef } from "react";
 import type { GraphLink, GraphNode, WorkspaceSelection } from "./workspaceModel";
 import { selectionKey } from "./workspaceModel";
+import { sortChronologically } from "./workspaceOrdering";
 import "./WorkspaceGraph.css";
 
 const nodeWidth = 220;
@@ -53,7 +54,12 @@ export function projectWorkspaceGraph(
   });
   graph.setDefaultEdgeLabel(() => ({}));
 
-  for (const node of nodes) {
+  const orderedNodes = sortChronologically(
+    nodes,
+    (node) => node.chronologicalDate,
+    (node) => node.id,
+  );
+  for (const node of orderedNodes) {
     graph.setNode(node.id, { width: nodeWidth, height: nodeHeight });
   }
 

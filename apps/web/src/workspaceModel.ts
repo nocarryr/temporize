@@ -30,6 +30,7 @@ export type WorkspaceItem = {
   name: string;
   summary: string;
   createdAt: number;
+  chronologicalDate?: string | undefined;
 };
 
 export type GraphNode = {
@@ -38,6 +39,7 @@ export type GraphNode = {
   subtitle: string;
   kind: "moment" | "duration" | "relationship" | "missing";
   selection?: WorkspaceSelection;
+  chronologicalDate?: string | undefined;
 };
 
 export type GraphLink = {
@@ -131,6 +133,15 @@ export function projectWorkspace(input: {
     const duration = durationByEntityId.get(id);
     return duration === undefined ? undefined : entityDisplayName(duration, durations);
   };
+  const momentDate = (id: string): string | undefined => {
+    const resolved = input.momentResolutions?.get(id)?.date;
+    if (resolved !== undefined) return resolved;
+    const moment = momentByEntityId.get(id);
+    return moment === undefined ? undefined : authoredExactDate(moment);
+  };
+  const earliestMomentDate = (...ids: string[]): string | undefined =>
+    ids.map(momentDate).filter((date): date is string => date !== undefined)
+      .sort((left, right) => left.localeCompare(right))[0];
   const momentLabel = (id: string) => momentName(id) ??
     `Moment ${momentStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`;
   const durationLabel = (id: string) => durationName(id) ??
@@ -180,6 +191,7 @@ export function projectWorkspace(input: {
           input.momentResolutions?.get(moment.entityId),
         ),
         createdAt: moment.createdAt,
+        chronologicalDate: momentDate(moment.entityId),
       };
     }),
     ...durations.map((duration) => {
@@ -207,6 +219,9 @@ export function projectWorkspace(input: {
         ),
         summary: `Subject: ${subject}; reference: ${reference}`,
         createdAt: order.createdAt,
+        chronologicalDate: earliestMomentDate(
+          order.subjectEntityId, order.referenceEntityId,
+        ),
       };
     }),
     ...durationConstraints.map((constraint) => {
@@ -227,6 +242,9 @@ export function projectWorkspace(input: {
         ),
         summary: `Start: ${start}; duration: ${duration}; end: ${end}`,
         createdAt: constraint.createdAt,
+        chronologicalDate: earliestMomentDate(
+          constraint.startEntityId, constraint.endEntityId,
+        ),
       };
     }),
     ...bounds.map(({ moment, specification, side, endpoint }) => {
@@ -254,6 +272,7 @@ export function projectWorkspace(input: {
           : (endpoint.inclusive ? "is on or before" : "is before")} ${reference}` +
           ` (${endpoint.inclusive ? "inclusive" : "exclusive"})`,
         createdAt: moment.createdAt,
+        chronologicalDate: momentDate(moment.entityId),
       };
     }),
   ].sort((left, right) =>
@@ -270,6 +289,7 @@ export function projectWorkspace(input: {
         ? "duration"
         : "relationship",
     selection: item.selection,
+    chronologicalDate: item.chronologicalDate,
   }));
   const links: GraphLink[] = [];
   const placeholderNodes = new Map<string, GraphNode>();
