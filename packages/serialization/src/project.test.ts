@@ -11,6 +11,7 @@ import type {
   PortableProjectV3,
   PortableProjectV4,
   PortableProjectV5,
+  PortableProjectV6,
 } from "./types.js";
 
 function validProject(): PortableProject {
@@ -250,7 +251,52 @@ function validProjectV5(): PortableProjectV5 {
   };
 }
 
+function validProjectV6(): PortableProjectV6 {
+  const project = validProjectV5();
+  const timeline = project.timelines[0]!;
+  const [start, ...rest] = timeline.moments;
+  return {
+    ...project,
+    version: 6,
+    timelines: [{
+      ...timeline,
+      constraints: [
+        { ...timeline.constraints[0]!, offset: {
+          kind: "exact" as const,
+          expression: { components: [{ unit: "weeks" as const, value: 3 }] },
+          provenance: { kind: "authored" as const, source: "diary" },
+        } },
+        {
+          ...timeline.constraints[0]!,
+          id: parseEntityId("constraint-bounded-offset"),
+          offset: { kind: "bounded" as const, bounds: {
+            minimum: { expression: { components: [{ unit: "weeks" as const, value: 2 }] }, inclusive: true },
+            maximum: { expression: { components: [{ unit: "weeks" as const, value: 4 }] }, inclusive: true },
+          }, provenance: { kind: "authored" as const } },
+        },
+      ],
+      moments: [
+        { ...start!, duration: { kind: "bounded", bounds: {
+          minimum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "days", value: 6 }] }, inclusive: true },
+        }, provenance: { kind: "authored", source: "diary" } } },
+        ...rest.map((moment) => ({ ...moment, duration: {
+          kind: "exact" as const,
+          expression: { components: [{ unit: "months" as const, value: 2 }] },
+          provenance: { kind: "authored" as const },
+        } })),
+      ],
+    }],
+  };
+}
+
 describe("project archive serialization", () => {
+  it("round-trips direct exact and bounded Moment duration specifications in v6", () => {
+    const project = validProjectV6();
+    const archive = stringifyProjectArchive(project);
+    expect(JSON.parse(archive)).toMatchObject({ version: 6 });
+    expect(parseProjectArchive(archive)).toEqual(project);
+  });
   it("keeps v1 round-tripping IDs, dates, references, and provenance unchanged", () => {
     const project = validProject();
 
@@ -454,7 +500,7 @@ describe("project archive serialization", () => {
     );
   });
 
-  it.each([0, 6, "1", "2", "3", "4", "5"])("rejects an unsupported version: %j", (version) => {
+  it.each([0, 7, "1", "2", "3", "4", "5"])("rejects an unsupported version: %j", (version) => {
     const archive = asJsonValue(validProject());
     archive.version = version;
 

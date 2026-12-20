@@ -1,7 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { momentSpecification } from "./momentSpecifications";
-import { durationBounds, durationComponent } from "./durationSpecifications";
+import { durationBounds, durationComponent, momentDuration } from "./durationSpecifications";
 
 export default defineSchema({
   users: defineTable({}),
@@ -31,6 +31,7 @@ export default defineSchema({
     name: v.string(),
     date: v.optional(v.string()),
     specifications: v.optional(v.array(momentSpecification)),
+    duration: v.optional(momentDuration),
     provenanceSource: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -109,6 +110,7 @@ export default defineSchema({
       v.literal("atOrAfter"),
     ),
     referenceEntityId: v.string(),
+    offset: v.optional(momentDuration),
     provenance: v.object({
       kind: v.literal("authored"),
       source: v.optional(v.string()),

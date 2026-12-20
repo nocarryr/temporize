@@ -18,6 +18,54 @@ afterEach(() => {
 });
 
 describe("momentConstraints", () => {
+  it("persists inline exact and bounded offsets and restricts their direction", async () => {
+    const t = createTest();
+    const { client, projectId, timelineId } = await createTimelineWithMoments(t);
+    const [subject, reference] = (await client.query(api.moments.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page;
+    const exactOffset = {
+      kind: "exact" as const,
+      expression: { components: [{ unit: "weeks" as const, value: 3 }] },
+      provenance: { kind: "authored" as const },
+    };
+    const constraintId = await client.mutation(api.momentConstraints.create, {
+      projectId, timelineId, subjectEntityId: subject!.entityId,
+      relation: "before", referenceEntityId: reference!.entityId, offset: exactOffset,
+    });
+    let row = (await client.query(api.momentConstraints.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page.find((constraint) => constraint._id === constraintId)!;
+    expect(row.offset).toEqual(exactOffset);
+    const domainConstraintId = row.constraintId;
+
+    const boundedOffset = {
+      kind: "bounded" as const,
+      bounds: {
+        minimum: { expression: { components: [{ unit: "days" as const, value: 1 }] }, inclusive: true },
+        maximum: { expression: { components: [{ unit: "days" as const, value: 6 }] }, inclusive: true },
+      },
+      provenance: { kind: "authored" as const },
+    };
+    await client.mutation(api.momentConstraints.update, {
+      projectId, timelineId, constraintId: domainConstraintId, subjectEntityId: subject!.entityId,
+      relation: "before", referenceEntityId: reference!.entityId, offset: boundedOffset,
+    });
+    await expect(client.mutation(api.momentConstraints.update, {
+      projectId, timelineId, constraintId: domainConstraintId, subjectEntityId: subject!.entityId,
+      relation: "at", referenceEntityId: reference!.entityId, offset: boundedOffset,
+    })).rejects.toThrow("requires a before or after");
+    await client.mutation(api.momentConstraints.update, {
+      projectId, timelineId, constraintId: domainConstraintId, subjectEntityId: subject!.entityId,
+      relation: "after", referenceEntityId: reference!.entityId, offset: null,
+    });
+    row = (await client.query(api.momentConstraints.list, {
+      projectId, timelineId, paginationOpts: page,
+    })).page.find((constraint) => constraint._id === constraintId)!;
+    expect(row).toMatchObject({ relation: "after" });
+    expect(row.offset).toBeUndefined();
+  });
+
   it("requires authentication and isolates owner, project, and timeline scope", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

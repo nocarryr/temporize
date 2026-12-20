@@ -17,6 +17,33 @@ afterEach(() => {
 });
 
 describe("projects", () => {
+  it("round-trips inline Moment duration constraints in v6 archives", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const provenance = { kind: "authored", source: "notes" };
+    const archive = {
+      format: "temporize-project", version: 6, name: "Moment duration",
+      timelines: [{
+        name: "Timeline",
+        moments: [{
+          kind: "moment", id: "event", name: "Event",
+          specifications: [{ kind: "exact", id: "start-date", value: "2024-01-01", provenance }],
+          duration: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance },
+        }, {
+          kind: "moment", id: "trip", name: "Trip",
+          specifications: [{ kind: "unresolved", id: "trip-position", provenance }],
+          duration: { kind: "bounded", bounds: {
+            minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
+            maximum: { expression: { components: [{ unit: "months", value: 2 }] }, inclusive: true },
+          }, provenance },
+        }],
+        constraints: [], durations: [], durationConstraints: [],
+      }],
+    };
+    const projectId = await alice.mutation(api.projects.importArchive, { json: JSON.stringify(archive) });
+    expect(JSON.parse(await alice.query(api.projects.exportArchive, { projectId }))).toEqual(archive);
+  });
+
   it("round-trips an unresolved Duration and its relationship in a v5 archive", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);

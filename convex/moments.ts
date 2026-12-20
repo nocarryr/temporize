@@ -20,6 +20,7 @@ import {
   momentBoundEndpoint,
   momentSpecification,
 } from "./momentSpecifications";
+import { momentDuration as momentDurationValidator } from "./durationSpecifications";
 
 const MAX_MOMENT_NAME_LENGTH = 100;
 const momentValidator = v.object({
@@ -33,6 +34,7 @@ const momentValidator = v.object({
   name: v.string(),
   date: v.optional(v.string()),
   specifications: v.optional(v.array(momentSpecification)),
+  duration: v.optional(momentDurationValidator),
   provenanceSource: v.optional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -490,11 +492,12 @@ export const saveEditor = mutation({
     momentId: v.id("moments"),
     name: v.string(),
     changes: v.array(saveEditorChange),
+    duration: v.optional(v.union(momentDurationValidator, v.null())),
   },
   returns: v.null(),
   handler: async (
     ctx,
-    { projectId, timelineId, momentId, name, changes },
+    { projectId, timelineId, momentId, name, changes, duration },
   ) => {
     const ownerId = await getOwnerId(ctx);
     const normalizedName = normalizeName(name);
@@ -505,6 +508,16 @@ export const saveEditor = mutation({
         throw new Error("Duplicate Moment assertion in editor changes.");
       }
       assertionIds.add(change.assertionId);
+    }
+    if (duration !== undefined && duration !== null) {
+      const expressions = duration.kind === "exact"
+        ? [duration.expression]
+        : duration.kind === "bounded"
+          ? [duration.bounds.minimum?.expression, duration.bounds.maximum?.expression].filter((value) => value !== undefined)
+          : [];
+      if (expressions.some((expression) => expression.components.length === 0 || expression.components.some((component) => !Number.isSafeInteger(component.value)))) {
+        throw new Error("Duration components must be non-empty safe integers.");
+      }
     }
 
     for (const change of changes) {
@@ -532,6 +545,7 @@ export const saveEditor = mutation({
     }
     await ctx.db.patch(momentId, {
       name: normalizedName,
+      ...(duration === undefined ? {} : { duration: duration ?? undefined }),
       updatedAt: Date.now(),
     });
     return null;

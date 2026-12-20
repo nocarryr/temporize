@@ -11,9 +11,11 @@ export type {
   PortableProjectV3,
   PortableProjectV4,
   PortableProjectV5,
+  PortableProjectV6,
   PortableTimeline,
   PortableTimelineV2,
   PortableTimelineV3,
   PortableTimelineV4,
   PortableTimelineV5,
+  PortableTimelineV6,
 } from "./types.js";
