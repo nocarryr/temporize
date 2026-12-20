@@ -14,6 +14,10 @@ export interface MomentResolution {
   readonly date?: string;
   readonly range?: string;
   readonly conditional?: boolean;
+  readonly durationEnd?:
+    | { readonly kind: "exact"; readonly date?: string; readonly range?: string }
+    | { readonly kind: "bounded"; readonly range?: string }
+    | { readonly kind: "unresolved" | "contradiction" };
 }
 
 export function momentResolutionStatusLabel(

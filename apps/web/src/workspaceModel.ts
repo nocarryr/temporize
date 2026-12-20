@@ -1,4 +1,5 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
+import type { CalendarDurationComponent, MomentDuration } from "@temporize/core";
 import {
   authoredExactDate,
   entityDisplayName,
@@ -58,7 +59,7 @@ const relationLabels = {
 } as const;
 
 function describeComponents(
-  components: NonNullable<Doc<"durations">["components"]>,
+  components: readonly CalendarDurationComponent[],
 ): string {
   return components.map(({ value, unit }) =>
     `${value} ${Math.abs(value) === 1 ? unit.slice(0, -1) : unit}`,
@@ -82,16 +83,33 @@ export function describeDuration(duration: Doc<"durations">): string {
   ].filter(Boolean).join("; ");
 }
 
+export function describeMomentDuration(duration: MomentDuration): string {
+  if (duration.kind === "unresolved") return "Unresolved";
+  if (duration.kind === "exact") return `Exact: ${describeComponents(duration.expression.components)}`;
+  const { minimum, maximum } = duration.bounds;
+  return [
+    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeComponents(minimum.expression.components)}`,
+    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeComponents(maximum.expression.components)}`,
+  ].filter(Boolean).join("; ");
+}
+
 export function describeMoment(
   moment: Doc<"moments">,
   resolution?: MomentResolution,
 ): string {
   const authoredDate = authoredExactDate(moment);
-  if (authoredDate !== undefined) return authoredDate;
+  const duration = resolution?.durationEnd;
+  const authoredDuration = moment.duration === undefined ? undefined : `Duration: ${describeMomentDuration(moment.duration)}`;
+  const resolvedDuration = duration === undefined ? undefined
+    : duration.kind === "exact" ? `End: ${duration.date ?? duration.range ?? "range unresolved"}`
+      : duration.kind === "bounded" ? `End: ${duration.range ?? "bounded range"}`
+        : duration.kind === "contradiction" ? "Duration bounds conflict" : "Duration end unresolved";
+  const durationLabel = [authoredDuration, resolvedDuration].filter(Boolean).join("; ") || undefined;
+  if (authoredDate !== undefined) return [authoredDate, durationLabel].filter(Boolean).join("; ");
   if (resolution?.state === "derived" && resolution.date !== undefined) {
-    return `Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`;
+    return [`Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`, durationLabel].filter(Boolean).join("; ");
   }
-  return "Unresolved";
+  return ["Unresolved", durationLabel].filter(Boolean).join("; ");
 }
 
 function stableRelationshipName(
@@ -151,7 +169,8 @@ export function projectWorkspace(input: {
   for (const order of orders) {
     const baseName = `${momentLabel(order.subjectEntityId)} ` +
       `${relationLabels[order.relation]} ` +
-      momentLabel(order.referenceEntityId);
+      `${momentLabel(order.referenceEntityId)}` +
+      (order.offset === undefined ? "" : ` by ${describeMomentDuration(order.offset)}`);
     const values = orderBaseNames.get(baseName) ?? [];
     values.push({ domainId: order.constraintId, documentId: String(order._id) });
     orderBaseNames.set(baseName, values);
@@ -209,7 +228,9 @@ export function projectWorkspace(input: {
       const selection: WorkspaceSelection = { kind: "order", id: order._id };
       const subject = momentLabel(order.subjectEntityId);
       const reference = momentLabel(order.referenceEntityId);
-      const baseName = `${subject} ${relationLabels[order.relation]} ${reference}`;
+      const offset = order.offset === undefined ? undefined : describeMomentDuration(order.offset);
+      const baseName = `${subject} ${relationLabels[order.relation]} ${reference}` +
+        (offset === undefined ? "" : ` by ${offset}`);
       return {
         key: selectionKey(selection),
         selection,
@@ -217,7 +238,8 @@ export function projectWorkspace(input: {
         name: stableRelationshipName(
           baseName, order.constraintId, String(order._id), orderBaseNames,
         ),
-        summary: `Subject: ${subject}; reference: ${reference}`,
+        summary: `Subject: ${subject}; reference: ${reference}` +
+          (offset === undefined ? "" : `; duration offset: ${offset}`),
         createdAt: order.createdAt,
         chronologicalDate: earliestMomentDate(
           order.subjectEntityId, order.referenceEntityId,

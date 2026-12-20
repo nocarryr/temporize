@@ -168,6 +168,24 @@ describe("primary workspace", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
   });
 
+  it("saves an exact Moment duration with the shared duration components", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Duration specification"), { target: { value: "exact" } });
+    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      duration: {
+        kind: "exact",
+        expression: { components: [{ unit: "days", value: 3 }] },
+        provenance: { kind: "authored" },
+      },
+    })));
+  });
+
   it("retains name and specification drafts when saving fails", async () => {
     mocks.mutations["moments:saveEditor"] = vi.fn().mockRejectedValue(new Error("Save failed"));
     render(workspace());
@@ -432,6 +450,29 @@ describe("primary workspace", () => {
     await waitFor(() => expect(within(inventory).getByRole("button", {
       name: /Alpha is before Beta/,
     }).getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("creates an exact relative Moment offset through the shared duration controls", async () => {
+    const create = vi.fn().mockResolvedValue("offset-order-document");
+    mocks.mutations["momentConstraints:create"] = create;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Relationship" }));
+    fireEvent.click(screen.getByRole("button", { name: "Moment order" }));
+    fireEvent.change(screen.getByLabelText("Duration specification"), { target: { value: "exact" } });
+    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Component 1 unit"), { target: { value: "weeks" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create relationship" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      subjectEntityId: "a",
+      relation: "before",
+      referenceEntityId: "b",
+      offset: {
+        kind: "exact",
+        expression: { components: [{ unit: "weeks", value: 3 }] },
+        provenance: { kind: "authored" },
+      },
+    })));
   });
 
   it("blocks selection changes while creation is in flight", async () => {

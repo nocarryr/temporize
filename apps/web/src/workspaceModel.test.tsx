@@ -71,6 +71,30 @@ const emptyInput = {
 };
 
 describe("workspace model", () => {
+  it("projects inline Moment duration and its resolved end into the workspace summary", () => {
+    const event = {
+      ...moment("event", 1, "Event", [{ id: "start", kind: "exact", value: "2020-01-01", provenance: { kind: "authored" } }]),
+      duration: {
+        kind: "bounded" as const,
+        bounds: {
+          minimum: { expression: { components: [{ unit: "days" as const, value: 1 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "days" as const, value: 6 }] }, inclusive: true },
+        },
+        provenance: { kind: "authored" as const },
+      },
+    } as Doc<"moments">;
+    const projected = projectWorkspace({
+      ...emptyInput,
+      moments: [event],
+      momentResolutions: new Map([["event", {
+        state: "specified" as const,
+        date: "2020-01-01",
+        durationEnd: { kind: "bounded" as const, range: "Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07" },
+      }]]),
+    });
+    expect(projected.items[0]?.summary).toBe("2020-01-01; Duration: At least 1 day; At most 6 days; End: Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07");
+  });
+
   it("describes authored, derived, conditional, and unresolved Moment dates", () => {
     const exact = moment("exact", 1, "Exact", [{
       id: "exact-assertion",
