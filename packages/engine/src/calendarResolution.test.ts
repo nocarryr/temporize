@@ -63,6 +63,92 @@ describe("resolveCalendarDurations", () => {
     unresolved: true, provenance: authored,
   };
 
+  it("resolves a Moment-attached exact duration from its date while retaining unresolved anchors", () => {
+    const direct = {
+      ...moment("event", [exact("2020-01-01")]),
+      duration: { kind: "exact" as const, expression: { components: [{ unit: "days" as const, value: 3 }] }, provenance: authored },
+    };
+    const result = resolve([direct], [], []);
+    expect(result.status).toBe("consistent");
+    expect(resultFor(result, "event").duration).toMatchObject({
+      kind: "exact",
+      range: { lower: { value: date("2020-01-04") }, upper: { value: date("2020-01-04") } },
+    });
+
+    const noAnchor = { ...moment("floating"), duration: direct.duration };
+    const unresolved = resolve([noAnchor], [], []);
+    expect(unresolved.status).toBe("unresolved");
+    expect(resultFor(unresolved, "floating").duration).toMatchObject({ kind: "unresolved", reason: "missing-anchor" });
+  });
+
+  it("projects exact calendar durations from bounded Moment positions with Temporal month semantics", () => {
+    const position: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("position-range"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: date("2020-01-30"), inclusive: true },
+        maximum: { kind: "value", value: date("2020-01-31"), inclusive: true },
+      },
+    };
+    const uncertain = {
+      ...moment("uncertain", [position]),
+      duration: { kind: "exact" as const, expression: { components: [{ unit: "months" as const, value: 1 }] }, provenance: authored },
+    };
+    expect(resultFor(resolve([uncertain], [], []), "uncertain").duration).toMatchObject({
+      kind: "exact",
+      range: { lower: { value: date("2020-02-29") }, upper: { value: date("2020-02-29") } },
+    });
+  });
+
+  it("keeps bounded Moment durations distinct and reports contradictory bounds", () => {
+    const direct = {
+      ...moment("event", [exact("2020-01-01")]),
+      duration: {
+        kind: "bounded" as const,
+        bounds: {
+          minimum: { expression: { components: [{ unit: "days" as const, value: 1 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "days" as const, value: 6 }] }, inclusive: true },
+        },
+        provenance: authored,
+      },
+    };
+    const result = resolve([direct], [], []);
+    expect(resultFor(result, "event").duration).toMatchObject({
+      kind: "bounded",
+      range: { lower: { value: date("2020-01-02") }, upper: { value: date("2020-01-07") } },
+    });
+
+    const conflict = {
+      ...direct,
+      duration: { ...direct.duration, bounds: {
+        minimum: { expression: { components: [{ unit: "days" as const, value: 6 }] }, inclusive: true },
+        maximum: { expression: { components: [{ unit: "days" as const, value: 1 }] }, inclusive: true },
+      } },
+    };
+    expect(resolve([conflict], [], []).status).toBe("contradiction");
+  });
+
+  it("preserves partially known and unresolved Moment duration bounds", () => {
+    const partial = {
+      ...moment("partial", [exact("2020-01-01")]),
+      duration: {
+        kind: "bounded" as const,
+        bounds: { minimum: { expression: { components: [{ unit: "days" as const, value: 4 }] }, inclusive: false } },
+        provenance: authored,
+      },
+    };
+    expect(resultFor(resolve([partial], [], []), "partial").duration).toMatchObject({
+      kind: "bounded",
+      range: { lower: { value: date("2020-01-05"), inclusive: false } },
+    });
+
+    const unknownDuration = {
+      ...moment("known-position", [exact("2020-01-01")]),
+      duration: { kind: "unresolved" as const, provenance: authored },
+    };
+    expect(resultFor(resolve([unknownDuration], [], []), "known-position").duration)
+      .toMatchObject({ kind: "unresolved", reason: "unknown-duration" });
+  });
+
   it("propagates a bounded day/week inverse through an exact predecessor", () => {
     const start = moment("a");
     const middle = moment("b");

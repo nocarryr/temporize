@@ -806,4 +806,63 @@ describe("analyzeCalendarMomentModel", () => {
       { kind: "constraint", id: id("root-before-upper") },
     ]));
   });
+
+  it("resolves an inline Moment duration from a position established by order constraints", () => {
+    const anchor = start;
+    const event: MomentEntity<Temporal.PlainDate> = {
+      ...reference("event"), name: "Event", specifications: [],
+      duration: {
+        kind: "exact", expression: { components: [{ unit: "days", value: 2 }] }, provenance: authored,
+      },
+    };
+    const constraint: MomentConstraint = {
+      id: id("event-at-anchor"), subject: reference("event"), relation: "at",
+      reference: reference("start"), provenance: authored,
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([anchor, event].map((item) => [item.id, item])),
+      new Map(), [], [constraint],
+    );
+    expect(result.status).toBe("consistent");
+    expect(result.calendar.moments.find((item) => item.moment.id === event.id)?.duration).toMatchObject({
+      kind: "exact",
+      range: { lower: { value: Temporal.PlainDate.from("2020-02-02") }, upper: { value: Temporal.PlainDate.from("2020-02-02") } },
+    });
+  });
+
+  it("resolves exact and bounded Moment offsets bidirectionally without a Duration entity", () => {
+    const a = reference("offset-a");
+    const b = reference("offset-b");
+    const offset = (kind: "exact" | "bounded", units: "days" | "weeks", values: number[]): NonNullable<MomentConstraint["offset"]> => kind === "exact"
+      ? { kind, expression: { components: [{ unit: units, value: values[0]! }] }, provenance: authored }
+      : { kind, bounds: {
+          minimum: { expression: { components: [{ unit: units, value: values[0]! }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: units, value: values[1]! }] }, inclusive: true },
+        }, provenance: authored };
+    const before = (subject: MomentEntity<Temporal.PlainDate>, referenceMoment: MomentEntity<Temporal.PlainDate>, relation: MomentConstraint["relation"], value: NonNullable<MomentConstraint["offset"]>) => analyzeCalendarMomentModel(
+      new Map([subject, referenceMoment].map((item) => [item.id, item])),
+      new Map(), [], [{ id: id(`offset-${relation}-${subject.id}`), subject: { ...reference(subject.id), kind: "moment" }, relation, reference: { ...reference(referenceMoment.id), kind: "moment" }, offset: value, provenance: authored }],
+    );
+    const unspecified = (name: string): MomentEntity<Temporal.PlainDate> => ({ ...reference(name), name, specifications: [] });
+    const exact = (name: string, value: string): MomentEntity<Temporal.PlainDate> => ({
+      ...reference(name), name, specifications: [{ kind: "exact", id: id(`${name}-date`), value: Temporal.PlainDate.from(value), provenance: authored }],
+    });
+
+    const earlierFromLater = before(unspecified("offset-b"), exact("offset-a", "2020-03-01"), "before", offset("exact", "weeks", [3]));
+    expect(earlierFromLater.status).toBe("consistent");
+    expect(earlierFromLater.calendar.moments.find((item) => item.moment.id === b.id)?.derived?.value.toString()).toBe("2020-02-09");
+
+    const laterFromEarlier = before(exact("offset-b", "2020-02-09"), unspecified("offset-a"), "before", offset("exact", "weeks", [3]));
+    expect(laterFromEarlier.calendar.moments.find((item) => item.moment.id === a.id)?.derived?.value.toString()).toBe("2020-03-01");
+
+    const boundedEarlier = before(unspecified("offset-b"), exact("offset-a", "2020-03-01"), "before", offset("bounded", "days", [1, 6]));
+    expect(boundedEarlier.calendar.moments.find((item) => item.moment.id === b.id)?.bounded?.range).toEqual({
+      lower: { value: Temporal.PlainDate.from("2020-02-24"), inclusive: true },
+      upper: { value: Temporal.PlainDate.from("2020-02-29"), inclusive: true },
+    });
+
+    const unresolved = before(unspecified("offset-b"), unspecified("offset-a"), "before", offset("exact", "days", [1]));
+    expect(unresolved.status).toBe("unresolved");
+    expect(unresolved.calendar.moments.every((item) => item.derived === undefined)).toBe(true);
+  });
 });

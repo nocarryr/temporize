@@ -12,6 +12,7 @@ import {
   rangeHasDate,
   resolveCalendarDurations,
   resolveCalendarDurationsWithOrderAnchors,
+  resolveMomentDuration,
   singleDateInRange,
 } from "./calendarResolution.js";
 import type { CalendarOrderAnchor, CalendarResolution } from "./calendarResolution.js";
@@ -34,6 +35,16 @@ export interface CalendarMomentModelAnalysis {
   readonly orderConsistency: MomentModelAnalysis<Temporal.PlainDate>["relationConsistency"];
   readonly orderRangePropagation: MomentModelAnalysis<Temporal.PlainDate>["rangePropagation"];
   readonly exactOrderChecks: ExactMomentConstraintAnalysis<Temporal.PlainDate>;
+  /** Relationship offsets stay separate from durations that describe a Moment's span. */
+  readonly offsets: readonly MomentOffsetResolution[];
+}
+
+export interface MomentOffsetResolution {
+  readonly constraintId: EntityId;
+  readonly subject: EntityId;
+  readonly reference: EntityId;
+  readonly kind: "exact" | "bounded" | "unresolved";
+  readonly state: "consistent" | "unresolved" | "contradiction";
 }
 
 /**
@@ -52,11 +63,28 @@ export function analyzeCalendarMomentModel(
     ...momentConstraints,
     ...[...moments.values()].flatMap(extractMomentReferenceConstraints),
   ];
+  const inlineOffsetConstraints: CalendarDurationConstraint[] = momentConstraints.flatMap((constraint) => {
+    if (constraint.offset === undefined) return [];
+    if (constraint.relation !== "before" && constraint.relation !== "after") {
+      throw new Error("A duration offset requires a before or after Moment relationship.");
+    }
+    const start = constraint.relation === "before" ? constraint.subject : constraint.reference;
+    const end = constraint.relation === "before" ? constraint.reference : constraint.subject;
+    return [{
+      id: constraint.id,
+      start,
+      end,
+      duration: { id: constraint.id, kind: "duration" },
+      durationSpecification: constraint.offset,
+      provenance: constraint.provenance,
+    }];
+  });
+  const allCalendarConstraints = [...calendarConstraints, ...inlineOffsetConstraints];
   const orderConsistency = checkMomentConstraints(allOrderConstraints);
   const independentOrder = propagateMomentRanges(
     moments, allOrderConstraints, compare, undefined, rangeHasDate,
   );
-  const baseline = resolveCalendarDurations(moments, durations, calendarConstraints);
+  const baseline = resolveCalendarDurations(moments, durations, allCalendarConstraints);
   const anchors = new Map<EntityId, CalendarOrderAnchor>();
   if (orderConsistency.kind === "consistent" && independentOrder.kind === "consistent" &&
       baseline.status !== "contradiction" && baseline.cycles.kind !== "cyclic") {
@@ -73,8 +101,8 @@ export function analyzeCalendarMomentModel(
     );
     for (const result of independentOrder.momentRanges) {
       if (result.kind !== "feasible" ||
-          calendarConstraints.some((edge) => edge.end.id === result.moment.id) ||
-          !calendarConstraints.some((edge) => edge.start.id === result.moment.id)) continue;
+          allCalendarConstraints.some((edge) => edge.end.id === result.moment.id) ||
+          !allCalendarConstraints.some((edge) => edge.start.id === result.moment.id)) continue;
       const moment = moments.get(result.moment.id)!;
       const analysis = analyzeMomentSpecifications(moment.specifications, compare);
       if (analysis.kind === "contradiction") continue;
@@ -123,9 +151,9 @@ export function analyzeCalendarMomentModel(
       });
     }
   }
-  const calendar = anchors.size === 0
+  let calendar = anchors.size === 0
     ? baseline
-    : resolveCalendarDurationsWithOrderAnchors(moments, durations, calendarConstraints, anchors);
+    : resolveCalendarDurationsWithOrderAnchors(moments, durations, allCalendarConstraints, anchors);
   const values = new Map<EntityId, Temporal.PlainDate>();
   const derivedRanges = new Map<EntityId, DerivedMomentRangeSeed<Temporal.PlainDate>>();
   for (const { moment, derived, bounded } of calendar.moments) {
@@ -161,6 +189,43 @@ export function analyzeCalendarMomentModel(
   const orderRangePropagation = propagateMomentRanges(
     moments, allOrderConstraints, compare, derivedRanges, rangeHasDate,
   );
+  const orderRanges = new Map(orderRangePropagation.momentRanges.map((result) => [result.moment.id, result]));
+  const newlyResolvedDurationMoments = new Set<EntityId>();
+  const durationContradictions: CalendarResolution["contradictions"][number][] = [];
+  const durationUnresolved: CalendarResolution["unresolved"][number][] = [];
+  const momentsWithOrderResolvedDurations = calendar.moments.map((result) => {
+    if (result.moment.duration === undefined) return result;
+    const projected = orderRanges.get(result.moment.id);
+    if (projected?.kind !== "feasible") return result;
+    const duration = resolveMomentDuration(result.moment.duration, projected.range, result.moment.id);
+    if (duration.kind === "unresolved") {
+      if (duration.reason === "unsupported-evaluation") {
+        durationUnresolved.push({ reason: "unsupported-evaluation", momentId: result.moment.id });
+      }
+      return result;
+    }
+    newlyResolvedDurationMoments.add(result.moment.id);
+    if (duration.kind === "contradiction") {
+      durationContradictions.push({ reason: "incompatible-specifications", momentId: result.moment.id, message: "Moment duration produces an empty end range." });
+    }
+    return { ...result, duration };
+  });
+  const unresolvedAfterOrderResolution = [
+    ...calendar.unresolved.filter((issue) => !(issue.reason === "unresolved-moment-duration" &&
+      issue.momentId !== undefined && newlyResolvedDurationMoments.has(issue.momentId))),
+    ...durationUnresolved,
+  ];
+  const contradictionsAfterOrderResolution = [...calendar.contradictions, ...durationContradictions];
+  if (newlyResolvedDurationMoments.size > 0 || durationContradictions.length > 0 || durationUnresolved.length > 0) {
+    calendar = {
+      ...calendar,
+      moments: momentsWithOrderResolvedDurations,
+      unresolved: unresolvedAfterOrderResolution,
+      contradictions: contradictionsAfterOrderResolution,
+      status: contradictionsAfterOrderResolution.length > 0 ? "contradiction"
+        : unresolvedAfterOrderResolution.length > 0 ? "unresolved" : "consistent",
+    };
+  }
   const projectedSingletons = new Set<EntityId>();
   for (const result of orderRangePropagation.momentRanges) {
     if (result.kind !== "feasible" || values.has(result.moment.id)) continue;
@@ -193,7 +258,7 @@ export function analyzeCalendarMomentModel(
     }
     if (issue.reason === "missing-anchor" && issue.momentId !== undefined &&
         projectedSingletons.has(issue.momentId) &&
-        !calendarConstraints.some((edge) =>
+        !allCalendarConstraints.some((edge) =>
           edge.start.id === issue.momentId || edge.end.id === issue.momentId)) {
       return false;
     }
@@ -207,11 +272,28 @@ export function analyzeCalendarMomentModel(
     orderRangePropagation.kind === "unresolved" ||
     exactOrderChecks.kind === "unresolved";
 
+  const offsets: MomentOffsetResolution[] = momentConstraints.flatMap((constraint) => {
+    const offset = constraint.offset;
+    if (offset === undefined) return [];
+    const contradiction = calendar.contradictions.some((issue) => issue.constraintId === constraint.id) ||
+      (exactOrderChecks.kind === "contradiction" && exactOrderChecks.conflicts.some((conflict) => conflict.constraintId === constraint.id));
+    const unresolvedOffset = calendar.unresolved.some((issue) => issue.constraintId === constraint.id) ||
+      (exactOrderChecks.kind === "unresolved" && exactOrderChecks.unresolvedConstraintIds.includes(constraint.id));
+    return [{
+      constraintId: constraint.id,
+      subject: constraint.subject.id,
+      reference: constraint.reference.id,
+      kind: offset.kind,
+      state: contradiction ? "contradiction" as const : unresolvedOffset ? "unresolved" as const : "consistent" as const,
+    }];
+  });
+
   return {
     status: contradiction ? "contradiction" : unresolved ? "unresolved" : "consistent",
     calendar,
     orderConsistency,
     orderRangePropagation,
     exactOrderChecks,
+    offsets,
   };
 }

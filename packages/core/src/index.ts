@@ -8,8 +8,11 @@ export type {
   CalendarDurationComponent,
   CalendarDurationConstraint,
   CalendarDurationExpression,
+  CalendarDurationSpecification,
   CalendarDurationUnit,
   DefinedCalendarDuration,
+  MomentDuration,
+  MomentDurationOffset,
   UnresolvedCalendarDuration,
 } from "./calendarDurations.js";
 export { createEntityId, parseEntityId } from "./identity.js";

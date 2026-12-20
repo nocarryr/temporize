@@ -30,6 +30,7 @@ export type {
   CalendarResolution,
   CalendarResolutionIssue,
   CalendarResolutionMoment,
+  MomentDurationResolution,
 } from "./calendarResolution.js";
 export { analyzeCalendarMomentModel } from "./calendarModel.js";
 export type { CalendarMomentModelAnalysis } from "./calendarModel.js";

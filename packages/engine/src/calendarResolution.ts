@@ -2,15 +2,18 @@ import { Temporal } from "@js-temporal/polyfill";
 import type {
   BoundedCalendarDuration,
   CalendarDurationConstraint,
+  CalendarDurationExpression,
   DefinedCalendarDuration,
   DerivedProvenance,
   EntityId,
   MomentEntity,
+  MomentDuration,
   UnresolvedCalendarDuration,
 } from "@temporize/core";
 import {
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
+  evaluateCalendarDurationExpressions,
   evaluateInverseBoundedCalendarDurationConstraint,
   evaluateInverseCalendarDurationRangeConstraint,
 } from "./calendarDurations.js";
@@ -37,7 +40,8 @@ export interface CalendarResolutionIssue {
     | "blocked-dependency"
     | "relative-bound"
     | "range-dependencies-unresolved"
-    | "unsupported-evaluation";
+    | "unsupported-evaluation"
+    | "unresolved-moment-duration";
   readonly momentId?: EntityId;
   readonly constraintId?: EntityId;
   readonly message?: string;
@@ -56,10 +60,18 @@ export interface CalendarResolutionMoment {
     readonly range: LiteralRange<DateValue>;
     readonly provenance: readonly DerivedProvenance[];
   };
+  /** A Moment-attached duration projects an end without inventing another Moment. */
+  readonly duration?: MomentDurationResolution;
 }
 
+export type MomentDurationResolution =
+  | { readonly kind: "unresolved"; readonly reason: "unknown-duration" | "missing-anchor" | "unsupported-evaluation" }
+  | { readonly kind: "exact"; readonly range: LiteralRange<DateValue>; readonly provenance: DerivedProvenance }
+  | { readonly kind: "bounded"; readonly range: LiteralRange<DateValue>; readonly provenance: DerivedProvenance }
+  | { readonly kind: "contradiction"; readonly provenance: DerivedProvenance };
+
 export interface CalendarResolution {
-  /** Status covers only the supplied calendar relationships and Moment specifications. */
+  /** Status covers supplied calendar relationships, Moment specifications, and direct Moment durations. */
   readonly status: "consistent" | "unresolved" | "contradiction";
   readonly moments: readonly CalendarResolutionMoment[];
   readonly contradictions: readonly CalendarResolutionIssue[];
@@ -166,7 +178,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
     }
     if (!moments.has(edge.start.id)) unresolved.push({ reason: "missing-moment", momentId: edge.start.id, constraintId: edge.id });
     if (!moments.has(edge.end.id)) unresolved.push({ reason: "missing-moment", momentId: edge.end.id, constraintId: edge.id });
-    const duration = durations.get(edge.duration.id);
+    const duration = durationForEdge(edge, durations);
     if (duration === undefined) unresolved.push({ reason: "missing-duration", constraintId: edge.id });
     else if ("unresolved" in duration) {
       unresolved.push({ reason: "unresolved-duration", constraintId: edge.id });
@@ -226,7 +238,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
   for (const edge of edges) {
     const start = states.get(edge.start.id);
     const end = states.get(edge.end.id);
-    const duration = durations.get(edge.duration.id);
+    const duration = durationForEdge(edge, durations);
     if (start?.asserted === undefined || end?.asserted === undefined ||
         duration === undefined || "unresolved" in duration) continue;
     try {
@@ -310,7 +322,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
 
     for (const edge of incoming.get(id) ?? []) {
       const source = states.get(edge.start.id);
-      const duration = durations.get(edge.duration.id);
+      const duration = durationForEdge(edge, durations);
       if (source === undefined || source.incompatible || source.relative ||
           blocked.has(edge.start.id) || blocked.has(id) ||
           invalidAssertions.has(id) || invalidInverseSeeds.has(id) ||
@@ -320,7 +332,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
       const predecessors = incoming.get(edge.start.id) ?? [];
       if (predecessors.length > 0 && predecessors.every((predecessor) => {
         const predecessorState = states.get(predecessor.start.id);
-        const predecessorDuration = durations.get(predecessor.duration.id);
+        const predecessorDuration = durationForEdge(predecessor, durations);
         const predecessorAnchor = predecessorState?.asserted ??
           orderAnchors.get(predecessor.start.id)?.value;
         return predecessorState !== undefined && predecessorAnchor !== undefined &&
@@ -441,7 +453,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
       const anchorRange = ranges.get(edge.start.id);
       const anchor = values.get(edge.start.id) ??
         (anchorRange === undefined ? undefined : singleDateInRange(anchorRange));
-      const duration = durations.get(edge.duration.id);
+      const duration = durationForEdge(edge, durations);
       if (duration !== undefined && "unresolved" in duration) {
         incomplete = true;
         continue;
@@ -652,17 +664,94 @@ export function resolveCalendarDurationsWithOrderAnchors(
   for (const id of [...rangeAnchors].sort(compareIds)) {
     unresolved.push({ reason: "range-dependencies-unresolved", momentId: id });
   }
+  const momentDurationResolutions = new Map<EntityId, MomentDurationResolution>();
+  for (const moment of orderedMoments) {
+    if (moment.duration === undefined) continue;
+    const anchor = values.get(moment.id);
+    const startRange = anchor === undefined
+      ? ranges.get(moment.id) ?? states.get(moment.id)?.range
+      : { lower: { value: anchor, inclusive: true }, upper: { value: anchor, inclusive: true } };
+    const resolved = resolveMomentDuration(moment.duration, startRange, moment.id);
+    momentDurationResolutions.set(moment.id, resolved);
+    if (resolved.kind === "unresolved") {
+      unresolved.push({
+        reason: resolved.reason === "unsupported-evaluation" ? "unsupported-evaluation" : "unresolved-moment-duration",
+        momentId: moment.id,
+      });
+    } else if (resolved.kind === "contradiction") {
+      contradictions.push({ reason: "incompatible-specifications", momentId: moment.id, message: "Moment duration produces an empty end range." });
+    }
+  }
+
   return {
     status: contradictions.length > 0 ? "contradiction" : unresolved.length > 0 ? "unresolved" : "consistent",
     moments: orderedMoments.map((moment) => ({
       moment,
       ...(derived.has(moment.id) ? { derived: derived.get(moment.id)! } : {}),
       ...(bounded.has(moment.id) ? { bounded: bounded.get(moment.id)! } : {}),
+      ...(momentDurationResolutions.has(moment.id) ? { duration: momentDurationResolutions.get(moment.id)! } : {}),
     })),
     contradictions,
     unresolved,
     cycles,
   };
+}
+
+export function resolveMomentDuration(
+  duration: MomentDuration,
+  startRange: LiteralRange<DateValue> | undefined,
+  momentId: EntityId,
+): MomentDurationResolution {
+  const provenance: DerivedProvenance = {
+    kind: "derived", inputs: [{ id: momentId, kind: "moment" }], method: "moment-duration",
+  };
+  if (duration.kind === "unresolved") return { kind: "unresolved", reason: "unknown-duration" };
+  if (startRange === undefined || (startRange.lower === undefined && startRange.upper === undefined)) {
+    return { kind: "unresolved", reason: "missing-anchor" };
+  }
+  try {
+    const shift = (value: DateValue, expression: CalendarDurationExpression) => {
+      const evaluation = evaluateCalendarDurationExpressions([expression], value);
+      if (evaluation.kind !== "resolved") throw new RangeError("Duration anchor is unavailable.");
+      return evaluation.end;
+    };
+    if (duration.kind === "exact") {
+      const range: LiteralRange<DateValue> = {
+        ...(startRange.lower === undefined ? {} : { lower: { value: shift(startRange.lower.value, duration.expression), inclusive: startRange.lower.inclusive } }),
+        ...(startRange.upper === undefined ? {} : { upper: { value: shift(startRange.upper.value, duration.expression), inclusive: startRange.upper.inclusive } }),
+      };
+      return rangeHasDate(range) ? { kind: "exact", range, provenance } : { kind: "contradiction", provenance };
+    }
+    const range: LiteralRange<DateValue> = {
+      ...(startRange.lower === undefined || duration.bounds.minimum === undefined ? {} : {
+        lower: { value: shift(startRange.lower.value, duration.bounds.minimum.expression), inclusive: startRange.lower.inclusive && duration.bounds.minimum.inclusive },
+      }),
+      ...(startRange.upper === undefined || duration.bounds.maximum === undefined ? {} : {
+        upper: { value: shift(startRange.upper.value, duration.bounds.maximum.expression), inclusive: startRange.upper.inclusive && duration.bounds.maximum.inclusive },
+      }),
+    };
+    return rangeHasDate(range) ? { kind: "bounded", range, provenance } : { kind: "contradiction", provenance };
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return { kind: "unresolved", reason: "unsupported-evaluation" };
+  }
+}
+
+function durationForEdge(
+  edge: CalendarDurationConstraint,
+  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
+): DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration | undefined {
+  const specification = edge.durationSpecification;
+  if (specification === undefined) return durations.get(edge.duration.id);
+  const base = {
+    id: edge.duration.id,
+    kind: "duration" as const,
+    name: "Inline offset",
+    provenance: specification.provenance,
+  };
+  if (specification.kind === "unresolved") return { ...base, unresolved: true };
+  if (specification.kind === "exact") return { ...base, expression: specification.expression };
+  return { ...base, bounds: specification.bounds };
 }
 
 export function singleDateInRange(range: LiteralRange<DateValue>): DateValue | undefined {

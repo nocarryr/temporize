@@ -12,6 +12,10 @@ import type { LiteralRange } from "./ranges.js";
 const earliestDate = Temporal.PlainDate.from("-271821-04-19");
 const latestDate = Temporal.PlainDate.from("+275760-09-13");
 
+function durationReferenceInputs(constraint: CalendarDurationConstraint) {
+  return constraint.durationSpecification === undefined ? [constraint.duration] : [];
+}
+
 export interface CalendarDurationEvaluationStep {
   readonly expressionIndex: number;
   readonly componentIndex: number;
@@ -164,7 +168,7 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
   if (validLower > validUpper) return { kind: "unresolved", reason: "date-limit" };
   const provenance: DerivedProvenance = {
     kind: "derived",
-    inputs: [constraint.end, constraint.duration, { id: constraint.id, kind: "constraint" }],
+    inputs: [constraint.end, ...durationReferenceInputs(constraint), { id: constraint.id, kind: "constraint" }],
     method: "inverse-bounded-day-week-duration-constraint",
   };
   const ordinal = BigInt(earliestDate.until(end.withCalendar("iso8601"), { largestUnit: "day" }).days);
@@ -528,7 +532,7 @@ function inverseRangeProvenance(
     kind: "derived",
     inputs: [
       constraint.end,
-      constraint.duration,
+      ...durationReferenceInputs(constraint),
       { id: constraint.id, kind: "constraint" },
     ],
     method: dayWeekOnly
@@ -548,7 +552,7 @@ function inverseProvenance(
     kind: "derived",
     inputs: [
       constraint.end,
-      constraint.duration,
+      ...durationReferenceInputs(constraint),
       { id: constraint.id, kind: "constraint" },
     ],
     method: dayWeekOnly
@@ -606,7 +610,7 @@ export function evaluateBoundedCalendarDurationConstraint(
       kind: "derived",
       inputs: [
         constraint.start,
-        constraint.duration,
+        ...durationReferenceInputs(constraint),
         { id: constraint.id, kind: "constraint" },
       ],
       method: "bounded-calendar-duration-constraint",
@@ -703,7 +707,7 @@ export function evaluateCalendarDurationConstraint(
       kind: "derived",
       inputs: [
         constraint.start,
-        constraint.duration,
+        ...durationReferenceInputs(constraint),
         { id: constraint.id, kind: "constraint" },
       ],
       method: "calendar-duration-constraint",
