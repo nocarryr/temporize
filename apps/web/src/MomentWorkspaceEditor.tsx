@@ -19,6 +19,7 @@ import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
   boundEndpoints,
   initialBoundDraft,
+  type BoundDraft,
 } from "./boundDraft";
 import {
   describeMomentSpecification,
@@ -27,7 +28,7 @@ import {
   type MomentResolution,
 } from "./momentDisplay";
 import type { WorkspaceSelection } from "./workspaceModel";
-import { BoundsFields, ComponentFields, type BoundsDraft } from "./durationFields";
+import { BoundsFields, ComponentFields, type BoundsDraft, type DurationDraft } from "./durationFields";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import {
@@ -61,13 +62,9 @@ type AssertionDraft = {
 type AssertionChange =
   | { kind: "exact"; assertionId: string; date: string }
   | { kind: "unresolved"; assertionId: string }
-  | ({ kind: "bounded"; assertionId: string } & ReturnType<typeof boundEndpoints>);
+  | ({ kind: "bounded"; assertionId: string } & ReturnType<typeof boundEndpointsWithOffsets>);
 
-type MomentDurationDraft = {
-  kind: "none" | "exact" | "bounded" | "unresolved";
-  components: CalendarDurationComponent[];
-  bounds: BoundsDraft;
-};
+type MomentDurationDraft = DurationDraft;
 
 function authoredDurationProvenance(duration: MomentDuration | undefined) {
   return {
@@ -134,6 +131,27 @@ function durationDraftValue(
     return { kind: "bounded", bounds: checkedMomentDurationBounds(draft.bounds), provenance };
   }
   return { kind: "unresolved", provenance };
+}
+
+function boundEndpointsWithOffsets(draft: BoundDraft, specification: Specification) {
+  const endpoints = boundEndpoints(draft);
+  const existing = specification.kind === "bounded" ? specification.range : undefined;
+  const addOffset = (side: BoundSide) => {
+    const endpoint = endpoints[side];
+    if (endpoint?.kind !== "reference") return endpoint;
+    const previous = existing?.[side];
+    const offset = durationDraftValue(
+      draft[side].offset ?? initialMomentDurationDraft(undefined),
+      previous?.kind === "reference" ? previous.offset : undefined,
+    );
+    return offset == null ? endpoint : { ...endpoint, offset };
+  };
+  const minimum = addOffset("minimum");
+  const maximum = addOffset("maximum");
+  return {
+    ...(minimum === undefined ? {} : { minimum }),
+    ...(maximum === undefined ? {} : { maximum }),
+  };
 }
 
 function DurationSpecificationFields({
@@ -428,7 +446,7 @@ function MomentEditor({
         if (authored.length === 1 && draft.kind === "unresolved") {
           return [{ kind: "unresolved" as const, assertionId: specification.id }];
         }
-        return [{ kind: "bounded" as const, assertionId: specification.id, ...boundEndpoints(draft.bounds) }];
+        return [{ kind: "bounded" as const, assertionId: specification.id, ...boundEndpointsWithOffsets(draft.bounds, specification) }];
       });
       const duration = durationDraftValue(durationDraft, moment.duration);
       await saveMoment({
@@ -665,6 +683,9 @@ function AssertionEditor({
                       kind: selected.kind,
                       value: selected.kind === item.kind ? item.value : "",
                       inclusive: selected.inclusive,
+                      offset: selected.kind === "reference" && item.kind === "reference"
+                        ? item.offset ?? initialMomentDurationDraft(undefined)
+                        : initialMomentDurationDraft(undefined),
                     });
                   }}
                 >
@@ -686,35 +707,46 @@ function AssertionEditor({
                   />
                 </label>
               ) : item.kind === "reference" ? (
-                <label className="field">
-                  <span>{label} Moment</span>
-                  <NativeSelect
-                    className="w-full"
-                    required
-                    value={item.value}
-                    onChange={(event) => update({ value: event.target.value })}
-                  >
-                    <NativeSelectOption value="">Choose a Moment</NativeSelectOption>
-                    {item.value && !momentByEntityId.has(item.value) ? (
-                      <NativeSelectOption value={item.value}>
-                        Moment not loaded or unavailable
-                      </NativeSelectOption>
-                    ) : null}
-                    {moments.map((choiceMoment) => (
-                      <NativeSelectOption
-                        key={choiceMoment.entityId}
-                        value={choiceMoment.entityId}
-                      >
-                        {entityDisplayName(choiceMoment, moments)} (
-                        {momentResolutionLabel(
-                          choiceMoment,
-                          momentResolutions?.get(choiceMoment.entityId),
-                        )}
-                        )
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
+                <>
+                  <label className="field">
+                    <span>{label} Moment</span>
+                    <NativeSelect
+                      className="w-full"
+                      required
+                      value={item.value}
+                      onChange={(event) => update({ value: event.target.value })}
+                    >
+                      <NativeSelectOption value="">Choose a Moment</NativeSelectOption>
+                      {item.value && !momentByEntityId.has(item.value) ? (
+                        <NativeSelectOption value={item.value}>
+                          Moment not loaded or unavailable
+                        </NativeSelectOption>
+                      ) : null}
+                      {moments.map((choiceMoment) => (
+                        <NativeSelectOption
+                          key={choiceMoment.entityId}
+                          value={choiceMoment.entityId}
+                        >
+                          {entityDisplayName(choiceMoment, moments)} (
+                          {momentResolutionLabel(
+                            choiceMoment,
+                            momentResolutions?.get(choiceMoment.entityId),
+                          )}
+                          )
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  <DurationSpecificationFields
+                    title="Duration offset"
+                    note={side === "minimum"
+                      ? "Shifts this minimum threshold forward from the selected Moment. The Moment may occur any time on or after it."
+                      : "Shifts this maximum threshold backward from the selected Moment. The Moment may occur any time on or before it."}
+                    draft={item.offset ?? initialMomentDurationDraft(undefined)}
+                    disabled={disabled}
+                    onChange={(offset) => update({ offset })}
+                  />
+                </>
               ) : null}
             </fieldset>
           );
@@ -760,7 +792,6 @@ function OrderEditor({
   const [subject, setSubject] = useState(order.subjectEntityId);
   const [reference, setReference] = useState(order.referenceEntityId);
   const [relation, setRelation] = useState<MomentRelation>(order.relation);
-  const [offsetDraft, setOffsetDraft] = useState<MomentDurationDraft>(() => initialMomentDurationDraft(order.offset));
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -772,11 +803,9 @@ function OrderEditor({
     setSubject(order.subjectEntityId);
     setReference(order.referenceEntityId);
     setRelation(order.relation);
-    setOffsetDraft(initialMomentDurationDraft(order.offset));
   }, [
     dirty,
     order.referenceEntityId,
-    order.offset,
     order.relation,
     order.subjectEntityId,
   ]);
@@ -788,7 +817,6 @@ function OrderEditor({
     setError(null);
     setPending(true);
     try {
-      const offset = durationDraftValue(offsetDraft, order.offset);
       await updateOrder({
         projectId: project._id,
         timelineId: timeline._id,
@@ -796,7 +824,7 @@ function OrderEditor({
         subjectEntityId: subject,
         relation,
         referenceEntityId: reference,
-        ...(offset === undefined ? {} : { offset }),
+        ...(relation === "before" || relation === "after" ? {} : { offset: null }),
       });
       setDirty(false);
       saved = true;
@@ -875,9 +903,6 @@ function OrderEditor({
                 const next = relations.find((value) => value === event.target.value);
                 if (next !== undefined) {
                   setRelation(next);
-                  if (next !== "before" && next !== "after") {
-                    setOffsetDraft(initialMomentDurationDraft(undefined));
-                  }
                   setDirty(true);
                 }
               }}
@@ -902,16 +927,6 @@ function OrderEditor({
             }}
           />
         </div>
-        <DurationSpecificationFields
-          title="Duration offset"
-          note="For ‘before’, this is the positive distance from subject to reference. For ‘after’, it is the positive distance from reference to subject."
-          draft={offsetDraft}
-          disabled={pending || (relation !== "before" && relation !== "after")}
-          onChange={(draft) => {
-            setOffsetDraft(draft);
-            setDirty(true);
-          }}
-        />
         {error ? <p className="error-message" role="alert">{error}</p> : null}
         <div className="workspace-editor-actions">
           <Button type="submit" disabled={pending || !dirty}>
@@ -1117,10 +1132,9 @@ export function MomentOrderCreateForm({
   const [subject, setSubject] = useState("");
   const [reference, setReference] = useState("");
   const [relation, setRelation] = useState<MomentRelation>("before");
-  const [offsetDraft, setOffsetDraft] = useState<MomentDurationDraft>(() => initialMomentDurationDraft(undefined));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dirty = subject !== "" || reference !== "" || relation !== "before" || offsetDraft.kind !== "none";
+  const dirty = subject !== "" || reference !== "" || relation !== "before";
   useDirtyNotification(dirty, onDirtyChange);
   usePendingNotification(pending, onPendingChange);
 
@@ -1138,19 +1152,16 @@ export function MomentOrderCreateForm({
     setError(null);
     setPending(true);
     try {
-      const offset = durationDraftValue(offsetDraft, undefined);
       const id = await createOrder({
         projectId: project._id,
         timelineId: timeline._id,
         subjectEntityId: selectedSubject,
         relation,
         referenceEntityId: selectedReference,
-        ...(offset === undefined ? {} : { offset }),
       });
       setSubject("");
       setReference("");
       setRelation("before");
-      setOffsetDraft(initialMomentDurationDraft(undefined));
       onCreated({ kind: "order", id });
     } catch (cause) {
       setError(mutationMessage(
@@ -1200,9 +1211,6 @@ export function MomentOrderCreateForm({
                   );
                   if (selected !== undefined) {
                     setRelation(selected);
-                    if (selected !== "before" && selected !== "after") {
-                      setOffsetDraft(initialMomentDurationDraft(undefined));
-                    }
                   }
                 }}
               >
@@ -1223,13 +1231,6 @@ export function MomentOrderCreateForm({
               onChange={setReference}
             />
           </div>
-          <DurationSpecificationFields
-            title="Duration offset"
-            note="For ‘before’, this is the positive distance from subject to reference. For ‘after’, it is the positive distance from reference to subject."
-            draft={offsetDraft}
-            disabled={pending || (relation !== "before" && relation !== "after")}
-            onChange={setOffsetDraft}
-          />
           {error ? <p className="error-message" role="alert">{error}</p> : null}
           <div className="workspace-editor-actions">
             <Button type="submit" disabled={pending}>

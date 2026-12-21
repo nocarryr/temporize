@@ -6,6 +6,11 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 export const durationUnits: readonly CalendarDurationUnit[] = ["years", "months", "weeks", "days"];
 export type BoundDraft = { expression: { components: CalendarDurationComponent[] }; inclusive: boolean };
 export type BoundsDraft = { minimum?: BoundDraft; maximum?: BoundDraft };
+export type DurationDraft = {
+  kind: "none" | "exact" | "bounded" | "unresolved";
+  components: CalendarDurationComponent[];
+  bounds: BoundsDraft;
+};
 
 export function BoundsFields({
   bounds,

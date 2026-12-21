@@ -258,6 +258,44 @@ const moments = new Map([[start.id, start], [end.id, end]]);
 const durations = new Map([[duration.id, duration]]);
 
 describe("analyzeCalendarMomentModel", () => {
+  it("treats an exact minimum offset as a threshold, not an exact separation", () => {
+    const anchor: MomentEntity<Temporal.PlainDate> = {
+      ...reference("bound-anchor"), name: "Anchor",
+      specifications: [{ kind: "exact", id: id("bound-anchor-date"),
+        value: Temporal.PlainDate.from("2020-01-01"), provenance: authored }],
+    };
+    const subject: MomentEntity<Temporal.PlainDate> = {
+      ...reference("bound-subject"), name: "Subject",
+      specifications: [{ kind: "bounded", id: id("bound-minimum"), provenance: authored,
+        range: { minimum: { kind: "reference", reference: reference("bound-anchor"), inclusive: true,
+          offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: authored } } } }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[anchor.id, anchor], [subject.id, subject]]), new Map(), [], [],
+    );
+    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range)
+      .toMatchObject({ lower: { value: Temporal.PlainDate.from("2020-01-04"), inclusive: true } });
+  });
+
+  it("reverses a maximum offset while retaining an inequality", () => {
+    const anchor: MomentEntity<Temporal.PlainDate> = {
+      ...reference("upper-anchor"), name: "Anchor",
+      specifications: [{ kind: "exact", id: id("upper-anchor-date"),
+        value: Temporal.PlainDate.from("2020-02-01"), provenance: authored }],
+    };
+    const subject: MomentEntity<Temporal.PlainDate> = {
+      ...reference("upper-subject"), name: "Subject",
+      specifications: [{ kind: "bounded", id: id("bound-maximum"), provenance: authored,
+        range: { maximum: { kind: "reference", reference: reference("upper-anchor"), inclusive: true,
+          offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: authored } } } }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[anchor.id, anchor], [subject.id, subject]]), new Map(), [], [],
+    );
+    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range)
+      .toMatchObject({ upper: { value: Temporal.PlainDate.from("2020-01-29"), inclusive: true } });
+  });
+
   it("reports unresolved durations without hiding independent order contradictions", () => {
     const unknown: UnresolvedCalendarDuration = {
       kind: "duration", id: duration.id, name: "Unknown", unresolved: true, provenance: authored,

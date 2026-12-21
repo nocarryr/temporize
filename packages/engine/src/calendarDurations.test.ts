@@ -50,7 +50,10 @@ describe("evaluateCalendarDurationExpressions", () => {
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, duration).kind).toBe("unresolved");
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
       ...duration, bounds: { minimum: duration.bounds.minimum! },
-    }, end)).toEqual({ kind: "unresolved", reason: "unsupported-bounds" });
+    }, end)).toMatchObject({
+      kind: "derived",
+      expectedStart: { upper: { value: Temporal.PlainDate.from("2020-03-05"), inclusive: true } },
+    });
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
       ...duration, bounds: { minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
         maximum: duration.bounds.maximum! },

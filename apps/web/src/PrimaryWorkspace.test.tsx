@@ -452,26 +452,37 @@ describe("primary workspace", () => {
     }).getAttribute("aria-pressed")).toBe("true"));
   });
 
-  it("creates an exact relative Moment offset through the shared duration controls", async () => {
-    const create = vi.fn().mockResolvedValue("offset-order-document");
-    mocks.mutations["momentConstraints:create"] = create;
+  it("authors an exact duration offset through a Moment reference bound", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
     render(workspace());
-    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
-    fireEvent.click(screen.getByRole("button", { name: "Relationship" }));
-    fireEvent.click(screen.getByRole("button", { name: "Moment order" }));
-    fireEvent.change(screen.getByLabelText("Duration specification"), { target: { value: "exact" } });
-    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "3" } });
-    fireEvent.change(screen.getByLabelText("Component 1 unit"), { target: { value: "weeks" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create relationship" }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      subjectEntityId: "a",
-      relation: "before",
-      referenceEntityId: "b",
-      offset: {
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    fireEvent.change(within(specification).getByLabelText("Specification type"), { target: { value: "bounded" } });
+    fireEvent.change(within(specification).getByLabelText("Minimum condition"), { target: { value: "moment-inclusive" } });
+    fireEvent.change(within(specification).getByLabelText("Minimum Moment"), { target: { value: "b" } });
+    const durationSpecifications = within(specification).getAllByLabelText("Duration specification");
+    fireEvent.change(durationSpecifications[0]!, { target: { value: "exact" } });
+    fireEvent.change(within(specification).getByLabelText("Component 1 value"), { target: { value: "3" } });
+    fireEvent.change(within(specification).getByLabelText("Component 1 unit"), { target: { value: "weeks" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      momentId: "a",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: "b" },
+          inclusive: true,
+          offset: {
         kind: "exact",
         expression: { components: [{ unit: "weeks", value: 3 }] },
         provenance: { kind: "authored" },
-      },
+          },
+        },
+      }],
     })));
   });
 

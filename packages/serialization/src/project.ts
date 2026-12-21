@@ -363,6 +363,7 @@ function parseMoment(
             `${path}.specifications[${index}]`,
             domainIds,
             momentIds,
+            version >= 6,
           )
         : parseExactSpecification(
             specification,
@@ -451,6 +452,7 @@ function parseSpecificationV3(
   path: string,
   domainIds: Set<string>,
   momentIds: ReadonlySet<string>,
+  allowBoundOffsets = false,
 ): TemporalSpecification<string, "moment"> {
   const object = expectObject(value, path);
   if (object.kind === "exact") {
@@ -471,10 +473,10 @@ function parseSpecificationV3(
     const range = expectObject(object.range, rangePath);
     expectKeys(range, rangePath, [], ["minimum", "maximum"]);
     const minimum = Object.hasOwn(range, "minimum")
-      ? parseBound(range.minimum, `${rangePath}.minimum`, momentIds)
+      ? parseBound(range.minimum, `${rangePath}.minimum`, momentIds, allowBoundOffsets)
       : undefined;
     const maximum = Object.hasOwn(range, "maximum")
-      ? parseBound(range.maximum, `${rangePath}.maximum`, momentIds)
+      ? parseBound(range.maximum, `${rangePath}.maximum`, momentIds, allowBoundOffsets)
       : undefined;
     if (minimum === undefined && maximum === undefined) {
       fail(rangePath, "must contain at least one bound");
@@ -497,6 +499,7 @@ function parseBound(
   value: unknown,
   path: string,
   momentIds: ReadonlySet<string>,
+  allowOffset: boolean,
 ): BoundEndpoint<string, "moment"> {
   const object = expectObject(value, path);
   if (object.kind === "value") {
@@ -508,11 +511,14 @@ function parseBound(
     };
   }
   if (object.kind === "reference") {
-    expectKeys(object, path, ["kind", "reference", "inclusive"]);
+    expectKeys(object, path, ["kind", "reference", "inclusive"], allowOffset ? ["offset"] : []);
     return {
       kind: "reference",
       reference: parseReference(object.reference, `${path}.reference`, momentIds),
       inclusive: expectBoolean(object.inclusive, `${path}.inclusive`),
+      ...(allowOffset && object.offset !== undefined
+        ? { offset: parseMomentDuration(object.offset, `${path}.offset`) }
+        : {}),
     };
   }
   fail(`${path}.kind`, 'expected "value" or "reference"');

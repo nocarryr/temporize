@@ -3,6 +3,7 @@ import {
   createEntityId,
   parseEntityId,
   type BoundEndpoint,
+  type MomentDurationOffset,
 } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
 import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
@@ -17,6 +18,7 @@ import {
 } from "./_generated/server";
 import {
   authoredMomentSpecifications,
+  momentSpecificationsForStorage,
   momentBoundEndpoint,
   momentSpecification,
 } from "./momentSpecifications";
@@ -128,6 +130,19 @@ function normalizeDate(date: string) {
       throw new Error(`Invalid moment date: ${cause.message}`);
     }
     throw cause;
+  }
+}
+
+function validateBoundOffset(offset: MomentDurationOffset) {
+  if (offset.kind === "unresolved") return;
+  const expressions = offset.kind === "exact"
+    ? [offset.expression]
+    : [offset.bounds.minimum?.expression, offset.bounds.maximum?.expression].filter(
+        (expression) => expression !== undefined,
+      );
+  if (expressions.some((expression) => expression.components.length === 0 ||
+      expression.components.some((component) => !Number.isSafeInteger(component.value) || component.value < 0))) {
+    throw new Error("Duration offsets must contain non-negative safe integer components.");
   }
 }
 
@@ -260,6 +275,7 @@ async function updateBoundSpecification(
     if (endpoint.kind === "value") {
       return { ...endpoint, value: normalizeDate(endpoint.value) };
     }
+    if (endpoint.offset !== undefined) validateBoundOffset(endpoint.offset);
     const id = parseEntityId(endpoint.reference.id);
     const referenced = await ctx.db
       .query("moments")
@@ -338,7 +354,7 @@ async function updateBoundSpecification(
     assertionId: undefined,
     date: undefined,
     provenanceSource: undefined,
-    specifications,
+    specifications: momentSpecificationsForStorage(specifications),
     updatedAt: Date.now(),
   });
 }

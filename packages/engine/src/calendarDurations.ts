@@ -140,8 +140,49 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
   }
   if (end === undefined) return { kind: "unresolved", reason: "missing-end" };
   const { minimum, maximum } = duration.bounds;
-  if (constraint.start.id === constraint.end.id || minimum === undefined || maximum === undefined) {
+  if (constraint.start.id === constraint.end.id || (minimum === undefined && maximum === undefined)) {
     return { kind: "unresolved", reason: "unsupported-bounds" };
+  }
+  if (minimum === undefined || maximum === undefined) {
+    const bound = minimum ?? maximum!;
+    const exactDuration: DefinedCalendarDuration = {
+      id: duration.id,
+      kind: "duration",
+      name: duration.name,
+      expression: bound.expression,
+      provenance: duration.provenance,
+    };
+    const inverse = evaluateInverseCalendarDurationRangeConstraint(
+      constraint,
+      exactDuration,
+      { lower: { value: end, inclusive: true }, upper: { value: end, inclusive: true } },
+    );
+    if (inverse.kind === "unresolved") return { kind: "unresolved", reason: "unsupported-bounds" };
+    if (inverse.kind === "contradiction") return { kind: "contradiction", provenance: inverse.provenance };
+    try {
+      const expectedStart: LiteralRange<Temporal.PlainDate> = minimum !== undefined
+        ? {
+            upper: minimum.inclusive
+              ? inverse.expectedStart.upper!
+              : { value: inverse.expectedStart.lower!.value.subtract({ days: 1 }), inclusive: true },
+          }
+        : {
+            lower: maximum!.inclusive
+              ? inverse.expectedStart.lower!
+              : { value: inverse.expectedStart.upper!.value.add({ days: 1 }), inclusive: true },
+          };
+      return {
+        kind: "derived",
+        expectedStart,
+        provenance: {
+          ...inverse.provenance,
+          method: "inverse-threshold-duration-constraint",
+        },
+      };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return { kind: "unresolved", reason: "date-limit" };
+    }
   }
   const finalOrdinal = BigInt(earliestDate.until(latestDate, { largestUnit: "day" }).days);
   let validLower = 0n;

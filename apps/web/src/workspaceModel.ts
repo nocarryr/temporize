@@ -1,7 +1,8 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
-import type { CalendarDurationComponent, MomentDuration } from "@temporize/core";
 import {
   authoredExactDate,
+  describeDurationComponents,
+  describeMomentDuration,
   entityDisplayName,
   type MomentResolution,
 } from "./momentDisplay";
@@ -58,14 +59,6 @@ const relationLabels = {
   atOrAfter: "is at or after",
 } as const;
 
-function describeComponents(
-  components: readonly CalendarDurationComponent[],
-): string {
-  return components.map(({ value, unit }) =>
-    `${value} ${Math.abs(value) === 1 ? unit.slice(0, -1) : unit}`,
-  ).join(", then ");
-}
-
 export function describeDuration(duration: Doc<"durations">): string {
   const specificationCount =
     Number(duration.components !== undefined) +
@@ -73,23 +66,13 @@ export function describeDuration(duration: Doc<"durations">): string {
     Number(duration.unresolved === true);
   if (specificationCount !== 1) return "Invalid specification";
   if (duration.unresolved === true) return "Unresolved";
-  if (duration.components !== undefined) return `Exact: ${describeComponents(duration.components)}`;
+  if (duration.components !== undefined) return `Exact: ${describeDurationComponents(duration.components)}`;
   const bounds = duration.bounds;
   if (bounds === undefined) return "Invalid specification";
   const { minimum, maximum } = bounds;
   return [
-    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeComponents(minimum.expression.components)}`,
-    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeComponents(maximum.expression.components)}`,
-  ].filter(Boolean).join("; ");
-}
-
-export function describeMomentDuration(duration: MomentDuration): string {
-  if (duration.kind === "unresolved") return "Unresolved";
-  if (duration.kind === "exact") return `Exact: ${describeComponents(duration.expression.components)}`;
-  const { minimum, maximum } = duration.bounds;
-  return [
-    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeComponents(minimum.expression.components)}`,
-    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeComponents(maximum.expression.components)}`,
+    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeDurationComponents(minimum.expression.components)}`,
+    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeDurationComponents(maximum.expression.components)}`,
   ].filter(Boolean).join("; ");
 }
 

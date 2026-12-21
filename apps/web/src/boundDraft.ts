@@ -1,16 +1,38 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
+import type { CalendarDurationBounds, CalendarDurationComponent, MomentDurationOffset } from "@temporize/core";
+import type { BoundsDraft, DurationDraft } from "./durationFields";
 
 type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
 type Endpoint = NonNullable<Extract<Specification, { kind: "bounded" }>["range"]["minimum"]>;
-type EndpointDraft = { kind: "none" | "value" | "reference"; value: string; inclusive: boolean };
-type BoundDraft = { minimum: EndpointDraft; maximum: EndpointDraft };
+type EndpointDraft = { kind: "none" | "value" | "reference"; value: string; inclusive: boolean; offset?: DurationDraft };
+export type BoundDraft = { minimum: EndpointDraft; maximum: EndpointDraft };
+
+function durationDraft(offset?: MomentDurationOffset): DurationDraft {
+  const cloneBounds = (bounds: CalendarDurationBounds | undefined): BoundsDraft => {
+    if (bounds === undefined) return {};
+    const clone = (bound: CalendarDurationBounds["minimum"]) => bound === undefined
+      ? undefined
+      : { ...bound, expression: { components: bound.expression.components.map((component) => ({ ...component })) } };
+    const minimum = clone(bounds.minimum);
+    const maximum = clone(bounds.maximum);
+    return { ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }) };
+  };
+  return {
+    kind: offset?.kind ?? "none",
+    components: offset?.kind === "exact"
+      ? offset.expression.components.map((component): CalendarDurationComponent => ({ ...component }))
+      : [{ unit: "days", value: 1 }],
+    bounds: cloneBounds(offset?.kind === "bounded" ? offset.bounds : undefined),
+  };
+}
 
 function endpointDraft(endpoint?: Endpoint): EndpointDraft {
-  if (endpoint === undefined) return { kind: "none", value: "", inclusive: true };
+  if (endpoint === undefined) return { kind: "none", value: "", inclusive: true, offset: durationDraft() };
   return {
     kind: endpoint.kind,
     value: endpoint.kind === "value" ? endpoint.value : endpoint.reference.id,
     inclusive: endpoint.inclusive,
+    offset: endpoint.kind === "reference" ? durationDraft(endpoint.offset) : durationDraft(),
   };
 }
 

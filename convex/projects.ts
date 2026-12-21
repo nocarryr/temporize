@@ -28,7 +28,10 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { authoredMomentSpecifications } from "./momentSpecifications";
+import {
+  authoredMomentSpecifications,
+  momentSpecificationsForStorage,
+} from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
 
@@ -276,7 +279,10 @@ export const exportArchive = query({
       };
     });
 
-    if (moments.some((moment) => moment.duration !== undefined) ||
+    if (moments.some((moment) => moment.duration !== undefined ||
+        (moment.specifications ?? []).some((specification) => specification.kind === "bounded" &&
+          [specification.range.minimum, specification.range.maximum].some((endpoint) =>
+            endpoint?.kind === "reference" && endpoint.offset !== undefined))) ||
         momentConstraints.some((constraint) => constraint.offset !== undefined)) {
       return stringifyProjectArchive({
         format: "temporize-project", version: 6, name: project.name, timelines: portableTimelines,
@@ -342,7 +348,7 @@ export const importArchive = mutation({
           name: moment.name,
           ...(archive.version >= 3
             ? {
-                specifications: [...moment.specifications],
+                specifications: momentSpecificationsForStorage(moment.specifications),
                 ...(moment.specifications.length === 1 && specification?.kind === "exact"
                   ? { date: specification.value }
                   : {}),

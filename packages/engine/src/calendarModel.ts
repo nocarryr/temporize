@@ -1,10 +1,12 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type {
   BoundedCalendarDuration,
+  CalendarDurationExpression,
   CalendarDurationConstraint,
   DefinedCalendarDuration,
   EntityId,
   MomentConstraint,
+  MomentDurationOffset,
   MomentEntity,
   UnresolvedCalendarDuration,
 } from "@temporize/core";
@@ -47,6 +49,30 @@ export interface MomentOffsetResolution {
   readonly state: "consistent" | "unresolved" | "contradiction";
 }
 
+/** Convert an authored threshold shift into a one-sided calendar bound.
+ * For a bounded offset, the lower edge is the earliest possible threshold;
+ * the Moment bound remains an inequality beyond that threshold.
+ */
+function thresholdDuration(
+  offset: MomentDurationOffset,
+  inclusive: boolean,
+): MomentDurationOffset {
+  if (offset.kind === "unresolved") return offset;
+  const offsetMinimum = offset.kind === "exact"
+    ? { expression: offset.expression, inclusive: true }
+    : offset.bounds.minimum ?? {
+        expression: { components: [{ unit: "days" as const, value: 0 }] },
+        inclusive: true,
+      };
+  const expression: CalendarDurationExpression = offsetMinimum.expression;
+  const bound = { expression, inclusive: inclusive && offsetMinimum.inclusive };
+  return {
+    kind: "bounded",
+    bounds: { minimum: bound },
+    provenance: offset.provenance,
+  };
+}
+
 /**
  * Combines exact calendar derivations with Moment ordering checks. Calendar
  * derivations are conditional until the combined model is consistent.
@@ -63,7 +89,7 @@ export function analyzeCalendarMomentModel(
     ...momentConstraints,
     ...[...moments.values()].flatMap(extractMomentReferenceConstraints),
   ];
-  const inlineOffsetConstraints: CalendarDurationConstraint[] = momentConstraints.flatMap((constraint) => {
+  const inlineRelationshipOffsets: CalendarDurationConstraint[] = momentConstraints.flatMap((constraint) => {
     if (constraint.offset === undefined) return [];
     if (constraint.relation !== "before" && constraint.relation !== "after") {
       throw new Error("A duration offset requires a before or after Moment relationship.");
@@ -79,7 +105,34 @@ export function analyzeCalendarMomentModel(
       provenance: constraint.provenance,
     }];
   });
-  const allCalendarConstraints = [...calendarConstraints, ...inlineOffsetConstraints];
+  const inlineBoundOffsets: CalendarDurationConstraint[] = [...moments.values()].flatMap((moment) =>
+    moment.specifications.flatMap((specification) => {
+      if (specification.kind !== "bounded") return [];
+      return ([
+        ["minimum", specification.range.minimum],
+        ["maximum", specification.range.maximum],
+      ] as const).flatMap(([side, endpoint]) => {
+        if (endpoint?.kind !== "reference" || endpoint.offset === undefined) return [];
+        // A minimum bound is reference -> subject; a maximum bound is
+        // subject -> reference. Both use a positive minimum elapsed duration.
+        const start = side === "minimum" ? endpoint.reference.id : moment.id;
+        const end = side === "minimum" ? moment.id : endpoint.reference.id;
+        return [{
+          id: specification.id,
+          start: { kind: "moment" as const, id: start },
+          end: { kind: "moment" as const, id: end },
+          duration: { id: specification.id, kind: "duration" as const },
+          durationSpecification: thresholdDuration(endpoint.offset, endpoint.inclusive),
+          provenance: specification.provenance,
+        }];
+      });
+    }),
+  );
+  const allCalendarConstraints = [
+    ...calendarConstraints,
+    ...inlineRelationshipOffsets,
+    ...inlineBoundOffsets,
+  ];
   const orderConsistency = checkMomentConstraints(allOrderConstraints);
   const independentOrder = propagateMomentRanges(
     moments, allOrderConstraints, compare, undefined, rangeHasDate,

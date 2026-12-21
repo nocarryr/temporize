@@ -1,4 +1,21 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
+import type { CalendarDurationComponent, MomentDuration } from "@temporize/core";
+
+export function describeDurationComponents(components: readonly CalendarDurationComponent[]): string {
+  return components.map(({ value, unit }) =>
+    `${value} ${Math.abs(value) === 1 ? unit.slice(0, -1) : unit}`,
+  ).join(", then ");
+}
+
+export function describeMomentDuration(duration: MomentDuration): string {
+  if (duration.kind === "unresolved") return "Unresolved";
+  if (duration.kind === "exact") return `Exact: ${describeDurationComponents(duration.expression.components)}`;
+  const { minimum, maximum } = duration.bounds;
+  return [
+    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeDurationComponents(minimum.expression.components)}`,
+    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeDurationComponents(maximum.expression.components)}`,
+  ].filter(Boolean).join("; ");
+}
 
 export function entityDisplayName<T extends { name: string; entityId: string }>(
   entity: T,
@@ -76,9 +93,15 @@ export function describeMomentSpecification(
   if (specification.kind === "exact") return `Exact date: ${specification.value}${source}`;
   if (specification.kind === "unresolved") return `Unresolved${source}`;
   const { minimum, maximum } = specification.range;
-  const value = (bound: NonNullable<typeof minimum>) => bound.kind === "value"
-    ? bound.value
-    : `Moment ${moments.get(bound.reference.id)?.name ?? "unavailable"}`;
+  const value = (bound: NonNullable<typeof minimum>) => {
+    if (bound.kind === "value") return bound.value;
+    const name = moments.get(bound.reference.id)?.name ?? "unavailable";
+    if (bound.offset === undefined) return `Moment ${name}`;
+    const offset = bound.offset.kind === "exact"
+      ? describeDurationComponents(bound.offset.expression.components)
+      : describeMomentDuration(bound.offset);
+    return `Moment ${name} by ${offset}`;
+  };
   const parts = [
     ...(minimum === undefined ? [] : [`${minimum.inclusive ? "On or after" : "After"} ${value(minimum)}`]),
     ...(maximum === undefined ? [] : [`${maximum.inclusive ? "On or before" : "Before"} ${value(maximum)}`]),

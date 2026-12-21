@@ -276,7 +276,19 @@ function validProjectV6(): PortableProjectV6 {
         },
       ],
       moments: [
-        { ...start!, duration: { kind: "bounded", bounds: {
+        { ...start!, specifications: [{
+          kind: "bounded" as const,
+          id: parseEntityId("bound-start"),
+          range: { minimum: {
+            kind: "reference" as const,
+            reference: { kind: "moment" as const, id: parseEntityId("moment-finish") },
+            inclusive: true,
+            offset: { kind: "exact" as const,
+              expression: { components: [{ unit: "days" as const, value: 3 }] },
+              provenance: { kind: "authored" as const } },
+          } },
+          provenance: { kind: "authored" as const },
+        }], duration: { kind: "bounded", bounds: {
           minimum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true },
           maximum: { expression: { components: [{ unit: "days", value: 6 }] }, inclusive: true },
         }, provenance: { kind: "authored", source: "diary" } } },

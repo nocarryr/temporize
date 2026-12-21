@@ -1091,11 +1091,12 @@ describe("resolveCalendarDurations", () => {
       ],
     );
     expect(result.status).toBe("unresolved");
-    for (const name of ["c", "d", "e", "f", "h", "i"]) {
+    for (const name of ["c", "d", "f", "h", "i"]) {
       expect(resultFor(result, name).bounded).toBeUndefined();
       expect(resultFor(result, name).derived).toBeUndefined();
     }
-    for (const constraintId of ["bc", "bd", "be", "bf"]) {
+    expect(resultFor(result, "e").bounded?.range.lower?.value.toString()).toBe("2020-01-07");
+    for (const constraintId of ["bc", "bd", "bf"]) {
       const issue = result.unresolved.find((item) =>
         item.reason === "unsupported-evaluation" && item.constraintId === id(constraintId));
       expect(issue?.message).toBeTruthy();
