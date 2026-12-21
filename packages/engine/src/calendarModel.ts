@@ -55,6 +55,7 @@ export interface MomentOffsetResolution {
  */
 function thresholdDuration(
   offset: MomentDurationOffset,
+  side: "minimum" | "maximum",
   inclusive: boolean,
 ): MomentDurationOffset {
   if (offset.kind === "unresolved") return offset;
@@ -64,11 +65,16 @@ function thresholdDuration(
         expression: { components: [{ unit: "days" as const, value: 0 }] },
         inclusive: true,
       };
-  const expression: CalendarDurationExpression = offsetMinimum.expression;
+  const expression: CalendarDurationExpression = side === "minimum"
+    ? offsetMinimum.expression
+    : { components: offsetMinimum.expression.components.map((component) => ({
+        ...component,
+        value: -component.value,
+      })) };
   const bound = { expression, inclusive: inclusive && offsetMinimum.inclusive };
   return {
     kind: "bounded",
-    bounds: { minimum: bound },
+    bounds: side === "minimum" ? { minimum: bound } : { maximum: bound },
     provenance: offset.provenance,
   };
 }
@@ -115,14 +121,14 @@ export function analyzeCalendarMomentModel(
         if (endpoint?.kind !== "reference" || endpoint.offset === undefined) return [];
         // A minimum bound is reference -> subject; a maximum bound is
         // subject -> reference. Both use a positive minimum elapsed duration.
-        const start = side === "minimum" ? endpoint.reference.id : moment.id;
-        const end = side === "minimum" ? moment.id : endpoint.reference.id;
+        const start = endpoint.reference.id;
+        const end = moment.id;
         return [{
           id: specification.id,
           start: { kind: "moment" as const, id: start },
           end: { kind: "moment" as const, id: end },
           duration: { id: specification.id, kind: "duration" as const },
-          durationSpecification: thresholdDuration(endpoint.offset, endpoint.inclusive),
+          durationSpecification: thresholdDuration(endpoint.offset, side, endpoint.inclusive),
           provenance: specification.provenance,
         }];
       });
@@ -264,8 +270,11 @@ export function analyzeCalendarMomentModel(
     return { ...result, duration };
   });
   const unresolvedAfterOrderResolution = [
-    ...calendar.unresolved.filter((issue) => !(issue.reason === "unresolved-moment-duration" &&
-      issue.momentId !== undefined && newlyResolvedDurationMoments.has(issue.momentId))),
+    ...calendar.unresolved.filter((issue) => !(
+      (issue.reason === "unresolved-moment-duration" ||
+        (issue.reason === "unsupported-evaluation" && issue.constraintId === undefined)) &&
+      issue.momentId !== undefined && newlyResolvedDurationMoments.has(issue.momentId)
+    )),
     ...durationUnresolved,
   ];
   const contradictionsAfterOrderResolution = [...calendar.contradictions, ...durationContradictions];

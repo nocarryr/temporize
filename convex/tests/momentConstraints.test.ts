@@ -55,6 +55,15 @@ describe("momentConstraints", () => {
       projectId, timelineId, constraintId: domainConstraintId, subjectEntityId: subject!.entityId,
       relation: "at", referenceEntityId: reference!.entityId, offset: boundedOffset,
     })).rejects.toThrow("requires a before or after");
+    await expect(client.mutation(api.momentConstraints.update, {
+      projectId, timelineId, constraintId: domainConstraintId, subjectEntityId: subject!.entityId,
+      relation: "at", referenceEntityId: reference!.entityId,
+    })).rejects.toThrow("requires a before or after");
+    await expect(client.mutation(api.momentConstraints.create, {
+      projectId, timelineId, subjectEntityId: subject!.entityId,
+      relation: "after", referenceEntityId: reference!.entityId,
+      offset: { ...exactOffset, expression: { components: [{ unit: "days" as const, value: -1 }] } },
+    })).rejects.toThrow("non-negative safe integer");
     await client.mutation(api.momentConstraints.update, {
       projectId, timelineId, constraintId: domainConstraintId, subjectEntityId: subject!.entityId,
       relation: "after", referenceEntityId: reference!.entityId, offset: null,

@@ -411,11 +411,12 @@ function MomentEditor({
   const [nameDirty, setNameDirty] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, AssertionDraft>>({});
   const [durationDraft, setDurationDraft] = useState<MomentDurationDraft>(() => initialMomentDurationDraft(moment.duration));
+  const [durationEdited, setDurationEdited] = useState(false);
+  const durationBaseline = useRef(initialMomentDurationDraft(moment.duration));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const authored = specifications(moment);
-  const durationDirty = JSON.stringify(durationDraft) !== JSON.stringify(initialMomentDurationDraft(moment.duration));
-  const dirty = nameDirty || Object.keys(drafts).length > 0 || durationDirty;
+  const dirty = nameDirty || Object.keys(drafts).length > 0 || durationEdited;
   useDirtyNotification(dirty, onDirtyChange);
   usePendingNotification(pending, onPendingChange);
 
@@ -423,8 +424,11 @@ function MomentEditor({
     if (!nameDirty) setName(moment.name);
   }, [moment.name, nameDirty]);
   useEffect(() => {
-    if (!durationDirty) setDurationDraft(initialMomentDurationDraft(moment.duration));
-  }, [moment.duration, durationDirty]);
+    const persisted = initialMomentDurationDraft(moment.duration);
+    if (JSON.stringify(persisted) === JSON.stringify(durationBaseline.current)) return;
+    durationBaseline.current = persisted;
+    if (!durationEdited) setDurationDraft(persisted);
+  }, [moment.duration, durationEdited]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -448,7 +452,9 @@ function MomentEditor({
         }
         return [{ kind: "bounded" as const, assertionId: specification.id, ...boundEndpointsWithOffsets(draft.bounds, specification) }];
       });
-      const duration = durationDraftValue(durationDraft, moment.duration);
+      const duration = durationEdited
+        ? durationDraftValue(durationDraft, moment.duration)
+        : undefined;
       await saveMoment({
         projectId: project._id,
         timelineId: timeline._id,
@@ -459,7 +465,12 @@ function MomentEditor({
       });
       setNameDirty(false);
       setDrafts({});
-      setDurationDraft(initialMomentDurationDraft(moment.duration));
+      if (duration !== undefined) {
+        const nextDuration = duration === null ? undefined : duration;
+        durationBaseline.current = initialMomentDurationDraft(nextDuration);
+        setDurationDraft(durationBaseline.current);
+      }
+      setDurationEdited(false);
       saved = true;
     } catch (cause) {
       setError(mutationMessage(cause, "We couldn't update the Moment. Please try again."));
@@ -551,7 +562,10 @@ function MomentEditor({
           note="The date above is the Moment’s position. This duration describes how long it lasts."
           draft={durationDraft}
           disabled={pending}
-          onChange={setDurationDraft}
+          onChange={(next) => {
+            setDurationDraft(next);
+            setDurationEdited(JSON.stringify(next) !== JSON.stringify(durationBaseline.current));
+          }}
         />
         {error ? <p className="error-message" role="alert">{error}</p> : null}
         <div className="workspace-editor-actions">

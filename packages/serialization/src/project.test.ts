@@ -309,6 +309,22 @@ describe("project archive serialization", () => {
     expect(JSON.parse(archive)).toMatchObject({ version: 6 });
     expect(parseProjectArchive(archive)).toEqual(project);
   });
+  it("rejects negative components in Moment-bound and relationship offsets", () => {
+    const boundArchive = JSON.parse(JSON.stringify(validProjectV6())) as { timelines: Array<Record<string, unknown>> };
+    const moments = boundArchive.timelines[0]!.moments as Array<Record<string, unknown>>;
+    const specifications = moments[0]!.specifications as Array<Record<string, unknown>>;
+    const range = specifications[0]!.range as Record<string, unknown>;
+    const minimum = range.minimum as Record<string, unknown>;
+    const boundOffset = minimum.offset as { expression: { components: Array<{ value: number }> } };
+    boundOffset.expression.components[0]!.value = -1;
+    expect(() => parseProjectArchive(JSON.stringify(boundArchive))).toThrow(ProjectArchiveError);
+
+    const relationshipArchive = JSON.parse(JSON.stringify(validProjectV6())) as { timelines: Array<Record<string, unknown>> };
+    const constraints = relationshipArchive.timelines[0]!.constraints as Array<Record<string, unknown>>;
+    const offset = constraints[0]!.offset as { expression: { components: Array<{ value: number }> } };
+    offset.expression.components[0]!.value = -1;
+    expect(() => parseProjectArchive(JSON.stringify(relationshipArchive))).toThrow(ProjectArchiveError);
+  });
   it("keeps v1 round-tripping IDs, dates, references, and provenance unchanged", () => {
     const project = validProject();
 

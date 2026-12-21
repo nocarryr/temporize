@@ -1,8 +1,10 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
   createEntityId,
+  isValidMomentDurationOffset,
   parseEntityId,
   type MomentRelation,
+  type MomentDurationOffset,
 } from "@temporize/core";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
@@ -149,21 +151,8 @@ function validateOffset(relation: MomentRelation, offset: unknown) {
   if (relation !== "before" && relation !== "after") {
     throw new Error("A duration offset requires a before or after relationship.");
   }
-  const specification = offset as {
-    kind: "exact" | "bounded" | "unresolved";
-    expression?: { components: { value: number }[] };
-    bounds?: {
-      minimum?: { expression: { components: { value: number }[] } };
-      maximum?: { expression: { components: { value: number }[] } };
-    };
-  };
-  const expressions = specification.kind === "exact"
-    ? [specification.expression]
-    : specification.kind === "bounded"
-      ? [specification.bounds?.minimum?.expression, specification.bounds?.maximum?.expression].filter((value) => value !== undefined)
-      : [];
-  if (expressions.some((expression) => expression === undefined || expression.components.length === 0 || expression.components.some((component) => !Number.isSafeInteger(component.value)))) {
-    throw new Error("Duration offsets must contain non-empty safe integer components.");
+  if (!isValidMomentDurationOffset(offset as MomentDurationOffset)) {
+    throw new Error("Duration offsets must contain non-negative safe integer components.");
   }
 }
 
@@ -263,7 +252,6 @@ export const update = mutation({
     const constraintId = parseEntityId(rawConstraintId);
     const parsedSubjectId = parseEntityId(subjectEntityId);
     const parsedReferenceId = parseEntityId(referenceEntityId);
-    validateOffset(relation, offset);
     const constraint = await getOwnedConstraint(
       ctx,
       projectId,
@@ -271,6 +259,7 @@ export const update = mutation({
       constraintId,
       ownerId,
     );
+    validateOffset(relation, offset === undefined ? constraint.offset : offset);
     await validateReferences(
       ctx,
       projectId,

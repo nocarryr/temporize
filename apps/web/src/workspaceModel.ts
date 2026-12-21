@@ -2,6 +2,7 @@ import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   authoredExactDate,
   describeDurationComponents,
+  describeMomentOffset,
   describeMomentDuration,
   entityDisplayName,
   type MomentResolution,
@@ -275,7 +276,8 @@ export function projectWorkspace(input: {
         summary: `${owner} ${side === "minimum"
           ? (endpoint.inclusive ? "is on or after" : "is after")
           : (endpoint.inclusive ? "is on or before" : "is before")} ${reference}` +
-          ` (${endpoint.inclusive ? "inclusive" : "exclusive"})`,
+          ` (${endpoint.inclusive ? "inclusive" : "exclusive"})` +
+          (endpoint.offset === undefined ? "" : ` by ${describeMomentOffset(endpoint.offset)}`),
         createdAt: moment.createdAt,
         chronologicalDate: momentDate(moment.entityId),
       };

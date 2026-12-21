@@ -208,7 +208,10 @@ describe("workspace model", () => {
         kind: "bounded",
         provenance: { kind: "authored" },
         range: {
-          minimum: reference("earlier", false),
+          minimum: {
+            ...reference("earlier", false),
+            offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: { kind: "authored" } },
+          },
           maximum: reference("later", true),
         },
       }])],
@@ -221,7 +224,7 @@ describe("workspace model", () => {
     ]);
     expect(bounds.map((item) => item.summary)).toEqual([
       "Owner is on or before Moment missing (later) (inclusive)",
-      "Owner is after Moment missing (earlier) (exclusive)",
+      "Owner is after Moment missing (earlier) (exclusive) by 3 days",
     ]);
     expect(projected.nodes.filter((node) => node.kind === "missing").map((node) => node.label))
       .toEqual(["Moment missing (earlier)", "Moment missing (later)"]);

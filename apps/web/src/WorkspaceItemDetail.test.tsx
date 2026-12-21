@@ -21,6 +21,11 @@ const moments = [
           kind: "reference",
           reference: { kind: "moment", id: "anchor" },
           inclusive: true,
+          offset: {
+            kind: "exact",
+            expression: { components: [{ unit: "days", value: 3 }] },
+            provenance: { kind: "authored" },
+          },
         },
       },
       provenance: { kind: "authored", source: "family record" },
@@ -159,6 +164,7 @@ describe("WorkspaceItemDetail", () => {
     expect(screen.getByRole("button", { name: "Owner" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Anchor" })).toBeTruthy();
     expect(screen.getByText(/on or after/)).toBeTruthy();
+    expect(screen.getByText(/by 3 days/)).toBeTruthy();
   });
 
   it("distinguishes missing from not-yet-loaded references", () => {

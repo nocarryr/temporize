@@ -14,6 +14,7 @@ import {
   type MomentConstraint,
   type MomentEntity,
   type MomentDuration,
+  isValidMomentDurationOffset,
   type MomentRelation,
   type TemporalSpecification,
 } from "@temporize/core";
@@ -411,6 +412,14 @@ function parseMomentDuration(value: unknown, path: string): MomentDuration {
   fail(`${path}.kind`, 'expected "exact", "bounded", or "unresolved"');
 }
 
+function parseMomentOffset(value: unknown, path: string): MomentDuration {
+  const offset = parseMomentDuration(value, path);
+  if (!isValidMomentDurationOffset(offset)) {
+    fail(path, "offset components must be non-negative safe integers and non-empty");
+  }
+  return offset;
+}
+
 function parseExactSpecification(
   value: unknown,
   path: string,
@@ -517,7 +526,7 @@ function parseBound(
       reference: parseReference(object.reference, `${path}.reference`, momentIds),
       inclusive: expectBoolean(object.inclusive, `${path}.inclusive`),
       ...(allowOffset && object.offset !== undefined
-        ? { offset: parseMomentDuration(object.offset, `${path}.offset`) }
+        ? { offset: parseMomentOffset(object.offset, `${path}.offset`) }
         : {}),
     };
   }
@@ -567,7 +576,7 @@ function parseConstraint(
     relation: object.relation as MomentRelation,
     reference,
     ...(allowOffset && object.offset !== undefined
-      ? { offset: parseMomentDuration(object.offset, `${path}.offset`) }
+      ? { offset: parseMomentOffset(object.offset, `${path}.offset`) }
       : {}),
     provenance: parseProvenance(object.provenance, `${path}.provenance`),
   };

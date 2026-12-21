@@ -149,7 +149,19 @@ export function resolveCalendarDurationsWithOrderAnchors(
     const incompatible = analysis.kind === "contradiction" || !rangeHasDate(range);
     const asserted = range === undefined ? undefined : singleDateInRange(range);
     const relative = analysis.kind === "unresolved" && analysis.reason === "relative-reference" &&
-      analysis.relativeBounds.some((bound) => bound.offset === undefined);
+      analysis.relativeBounds.some((bound) => {
+        if (bound.offset !== undefined) {
+          const hasMatchingEdge = edges.some((edge) => {
+            if (edge.id !== bound.assertionId || edge.start.id !== bound.reference.id ||
+                edge.end.id !== moment.id || edge.durationSpecification?.kind !== "bounded") return false;
+            return bound.direction === "minimum"
+              ? edge.durationSpecification.bounds.minimum !== undefined
+              : edge.durationSpecification.bounds.maximum !== undefined;
+          });
+          return !hasMatchingEdge;
+        }
+        return true;
+      });
     const assertionIds = moment.specifications.flatMap((specification) => {
       if (specification.kind === "exact") return [specification.id];
       if (specification.kind !== "bounded") return [];
@@ -627,8 +639,10 @@ export function resolveCalendarDurationsWithOrderAnchors(
         }
       }
     }
+    const hasOffsetProjection = feasibleRange !== undefined &&
+      (incoming.get(id) ?? []).some((edge) => edge.durationSpecification !== undefined);
     if (!invalid && (!incomplete || inverseSeeds.has(id)) &&
-        (!state.relative || orderAnchor !== undefined)) {
+        (!state.relative || orderAnchor !== undefined || hasOffsetProjection)) {
       for (const provenance of inheritedOrderProvenance) {
         if (!provenances.includes(provenance)) provenances.push(provenance);
       }
@@ -726,6 +740,40 @@ export function resolveMomentDuration(
     return { kind: "unresolved", reason: "missing-anchor" };
   }
   try {
+    if (duration.kind === "bounded" && duration.bounds.minimum !== undefined &&
+        duration.bounds.maximum !== undefined) {
+      const dayWeekTotal = (expression: CalendarDurationExpression) => {
+        if (expression.components.some((component) => component.unit !== "days" && component.unit !== "weeks")) {
+          return undefined;
+        }
+        return expression.components.reduce((total, component) =>
+          total + BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n), 0n);
+      };
+      const minimum = duration.bounds.minimum;
+      const maximum = duration.bounds.maximum;
+      const minimumDays = dayWeekTotal(minimum.expression);
+      const maximumDays = dayWeekTotal(maximum.expression);
+      if (minimumDays !== undefined && maximumDays !== undefined &&
+          (minimumDays > maximumDays ||
+            (minimumDays === maximumDays && (!minimum.inclusive || !maximum.inclusive)))) {
+        return { kind: "contradiction", provenance };
+      }
+    }
+    const includedStartRange: LiteralRange<DateValue> = {
+      ...(startRange.lower === undefined ? {} : {
+        lower: {
+          value: startRange.lower.inclusive ? startRange.lower.value : startRange.lower.value.add({ days: 1 }),
+          inclusive: true,
+        },
+      }),
+      ...(startRange.upper === undefined ? {} : {
+        upper: {
+          value: startRange.upper.inclusive ? startRange.upper.value : startRange.upper.value.subtract({ days: 1 }),
+          inclusive: true,
+        },
+      }),
+    };
+    if (!rangeHasDate(includedStartRange)) return { kind: "contradiction", provenance };
     const shift = (value: DateValue, expression: CalendarDurationExpression) => {
       const evaluation = evaluateCalendarDurationExpressions([expression], value);
       if (evaluation.kind !== "resolved") throw new RangeError("Duration anchor is unavailable.");
@@ -733,17 +781,17 @@ export function resolveMomentDuration(
     };
     if (duration.kind === "exact") {
       const range: LiteralRange<DateValue> = {
-        ...(startRange.lower === undefined ? {} : { lower: { value: shift(startRange.lower.value, duration.expression), inclusive: startRange.lower.inclusive } }),
-        ...(startRange.upper === undefined ? {} : { upper: { value: shift(startRange.upper.value, duration.expression), inclusive: startRange.upper.inclusive } }),
+        ...(includedStartRange.lower === undefined ? {} : { lower: { value: shift(includedStartRange.lower.value, duration.expression), inclusive: true } }),
+        ...(includedStartRange.upper === undefined ? {} : { upper: { value: shift(includedStartRange.upper.value, duration.expression), inclusive: true } }),
       };
       return rangeHasDate(range) ? { kind: "exact", range, provenance } : { kind: "contradiction", provenance };
     }
     const range: LiteralRange<DateValue> = {
-      ...(startRange.lower === undefined || duration.bounds.minimum === undefined ? {} : {
-        lower: { value: shift(startRange.lower.value, duration.bounds.minimum.expression), inclusive: startRange.lower.inclusive && duration.bounds.minimum.inclusive },
+      ...(includedStartRange.lower === undefined || duration.bounds.minimum === undefined ? {} : {
+        lower: { value: shift(includedStartRange.lower.value, duration.bounds.minimum.expression), inclusive: duration.bounds.minimum.inclusive },
       }),
-      ...(startRange.upper === undefined || duration.bounds.maximum === undefined ? {} : {
-        upper: { value: shift(startRange.upper.value, duration.bounds.maximum.expression), inclusive: startRange.upper.inclusive && duration.bounds.maximum.inclusive },
+      ...(includedStartRange.upper === undefined || duration.bounds.maximum === undefined ? {} : {
+        upper: { value: shift(includedStartRange.upper.value, duration.bounds.maximum.expression), inclusive: duration.bounds.maximum.inclusive },
       }),
     };
     return rangeHasDate(range) ? { kind: "bounded", range, provenance } : { kind: "contradiction", provenance };

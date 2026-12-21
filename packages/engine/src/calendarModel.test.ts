@@ -273,8 +273,8 @@ describe("analyzeCalendarMomentModel", () => {
     const result = analyzeCalendarMomentModel(
       new Map([[anchor.id, anchor], [subject.id, subject]]), new Map(), [], [],
     );
-    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range)
-      .toMatchObject({ lower: { value: Temporal.PlainDate.from("2020-01-04"), inclusive: true } });
+    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range.lower?.value.toString())
+      .toBe("2020-01-04");
   });
 
   it("reverses a maximum offset while retaining an inequality", () => {
@@ -292,8 +292,55 @@ describe("analyzeCalendarMomentModel", () => {
     const result = analyzeCalendarMomentModel(
       new Map([[anchor.id, anchor], [subject.id, subject]]), new Map(), [], [],
     );
-    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range)
-      .toMatchObject({ upper: { value: Temporal.PlainDate.from("2020-01-29"), inclusive: true } });
+    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range.upper?.value.toString())
+      .toBe("2020-01-29");
+  });
+
+  it("anchors a maximum month offset at the referenced Moment", () => {
+    const anchor: MomentEntity<Temporal.PlainDate> = {
+      ...reference("month-anchor"), name: "Anchor",
+      specifications: [{ kind: "exact", id: id("month-anchor-date"),
+        value: Temporal.PlainDate.from("2021-02-28"), provenance: authored }],
+    };
+    const subject: MomentEntity<Temporal.PlainDate> = {
+      ...reference("month-subject"), name: "Subject",
+      specifications: [{ kind: "bounded", id: id("month-maximum"), provenance: authored,
+        range: { maximum: { kind: "reference", reference: reference("month-anchor"), inclusive: true,
+          offset: { kind: "exact", expression: { components: [{ unit: "months", value: 1 }] }, provenance: authored } } } }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[anchor.id, anchor], [subject.id, subject]]), new Map(), [], [],
+    );
+    expect(result.calendar.moments.find((entry) => entry.moment.id === subject.id)?.bounded?.range.upper?.value.toString())
+      .toBe("2021-01-28");
+  });
+
+  it("intersects an offset minimum with an offset-free maximum reference bound", () => {
+    const lower: MomentEntity<Temporal.PlainDate> = {
+      ...reference("lower-anchor"), name: "Lower",
+      specifications: [{ kind: "exact", id: id("lower-date"), value: Temporal.PlainDate.from("2020-01-01"), provenance: authored }],
+    };
+    const upper: MomentEntity<Temporal.PlainDate> = {
+      ...reference("upper-anchor-free"), name: "Upper",
+      specifications: [{ kind: "exact", id: id("upper-date-free"), value: Temporal.PlainDate.from("2020-01-10"), provenance: authored }],
+    };
+    const subject: MomentEntity<Temporal.PlainDate> = {
+      ...reference("combined-subject"), name: "Subject",
+      specifications: [{ kind: "bounded", id: id("combined-bound"), provenance: authored,
+        range: {
+          minimum: { kind: "reference", reference: reference("lower-anchor"), inclusive: true,
+            offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: authored } },
+          maximum: { kind: "reference", reference: reference("upper-anchor-free"), inclusive: true },
+        } }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[lower.id, lower], [upper.id, upper], [subject.id, subject]]), new Map(), [], [],
+    );
+    const range = result.orderRangePropagation.momentRanges.find((entry) => entry.moment.id === subject.id);
+    expect(range?.kind).toBe("feasible");
+    if (range?.kind !== "feasible") throw new Error("Expected a projected bounded range.");
+    expect(range.range.lower?.value.toString()).toBe("2020-01-04");
+    expect(range.range.upper?.value.toString()).toBe("2020-01-10");
   });
 
   it("reports unresolved durations without hiding independent order contradictions", () => {
@@ -862,10 +909,43 @@ describe("analyzeCalendarMomentModel", () => {
       new Map(), [], [constraint],
     );
     expect(result.status).toBe("consistent");
-    expect(result.calendar.moments.find((item) => item.moment.id === event.id)?.duration).toMatchObject({
-      kind: "exact",
-      range: { lower: { value: Temporal.PlainDate.from("2020-02-02") }, upper: { value: Temporal.PlainDate.from("2020-02-02") } },
-    });
+    const projected = result.calendar.moments.find((item) => item.moment.id === event.id)?.duration;
+    expect(projected?.kind).toBe("exact");
+    if (projected?.kind !== "exact") throw new Error("Expected an exact duration range.");
+    expect(projected.range.lower?.value.toString()).toBe("2020-02-02");
+    expect(projected.range.upper?.value.toString()).toBe("2020-02-02");
+  });
+
+  it("clears a superseded duration overflow after order constraints narrow its start", () => {
+    const position: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("near-date-limit"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: Temporal.PlainDate.from("+275760-09-11"), inclusive: true },
+        maximum: { kind: "value", value: Temporal.PlainDate.from("+275760-09-13"), inclusive: true },
+      },
+    };
+    const event: MomentEntity<Temporal.PlainDate> = {
+      ...reference("near-limit-event"), name: "Event", specifications: [position],
+      duration: { kind: "exact", expression: { components: [{ unit: "days", value: 2 }] }, provenance: authored },
+    };
+    const anchor: MomentEntity<Temporal.PlainDate> = {
+      ...reference("near-limit-anchor"), name: "Anchor",
+      specifications: [{ kind: "exact", id: id("near-limit-date"), value: Temporal.PlainDate.from("+275760-09-11"), provenance: authored }],
+    };
+    const result = analyzeCalendarMomentModel(
+      new Map([[event.id, event], [anchor.id, anchor]]), new Map(), [], [{
+        id: id("event-at-limit-anchor"), subject: reference("near-limit-event"), relation: "at",
+        reference: reference("near-limit-anchor"), provenance: authored,
+      }],
+    );
+    expect(result.calendar.status).toBe("consistent");
+    const projected = result.calendar.moments.find((item) => item.moment.id === event.id)?.duration;
+    expect(projected?.kind).toBe("exact");
+    if (projected?.kind !== "exact") throw new Error("Expected the narrowed Moment duration.");
+    expect(projected.range.lower?.value.toString()).toBe("+275760-09-13");
+    expect(result.calendar.unresolved).not.toContainEqual(expect.objectContaining({
+      reason: "unsupported-evaluation", momentId: event.id,
+    }));
   });
 
   it("resolves exact and bounded Moment offsets bidirectionally without a Duration entity", () => {

@@ -48,12 +48,19 @@ describe("evaluateCalendarDurationExpressions", () => {
       expect(forward.kind === "consistent").toBe(expected);
     }
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, duration).kind).toBe("unresolved");
-    expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+    const thresholdInverse = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
       ...duration, bounds: { minimum: duration.bounds.minimum! },
-    }, end)).toMatchObject({
-      kind: "derived",
-      expectedStart: { upper: { value: Temporal.PlainDate.from("2020-03-05"), inclusive: true } },
-    });
+    }, end);
+    expect(thresholdInverse.kind).toBe("derived");
+    if (thresholdInverse.kind !== "derived") throw new Error("Expected an inverse threshold.");
+    expect(thresholdInverse.expectedStart.upper?.value.toString()).toBe("2020-03-05");
+    const monthThreshold = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      ...duration,
+      bounds: { maximum: { expression: { components: [{ unit: "months", value: -1 }] }, inclusive: true } },
+    }, Temporal.PlainDate.from("2020-02-28"));
+    expect(monthThreshold.kind).toBe("derived");
+    if (monthThreshold.kind !== "derived") throw new Error("Expected an inverse month threshold.");
+    expect(monthThreshold.expectedStart.lower?.value.toString()).toBe("2020-03-28");
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
       ...duration, bounds: { minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
         maximum: duration.bounds.maximum! },

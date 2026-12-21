@@ -28,6 +28,20 @@ export type MomentDuration = CalendarDurationSpecification;
 /** Duration offset between two Moment positions; it does not describe either Moment's span. */
 export type MomentDurationOffset = CalendarDurationSpecification;
 
+/** Moment relationship offsets are non-negative distances from their threshold. */
+export function isValidMomentDurationOffset(offset: MomentDurationOffset): boolean {
+  if (offset.kind === "unresolved") return true;
+  const expressions = offset.kind === "exact"
+    ? [offset.expression]
+    : [offset.bounds.minimum?.expression, offset.bounds.maximum?.expression].filter(
+        (expression): expression is CalendarDurationExpression => expression !== undefined,
+      );
+  return expressions.length > 0 && expressions.every((expression) =>
+    expression.components.length > 0 && expression.components.every((component) =>
+      Number.isSafeInteger(component.value) && component.value >= 0,
+    ));
+}
+
 export interface CalendarDurationBound {
   readonly expression: CalendarDurationExpression;
   readonly inclusive: boolean;

@@ -4,6 +4,7 @@ import {
   parseEntityId,
   type BoundEndpoint,
   type MomentDurationOffset,
+  isValidMomentDurationOffset,
 } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
 import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
@@ -134,14 +135,7 @@ function normalizeDate(date: string) {
 }
 
 function validateBoundOffset(offset: MomentDurationOffset) {
-  if (offset.kind === "unresolved") return;
-  const expressions = offset.kind === "exact"
-    ? [offset.expression]
-    : [offset.bounds.minimum?.expression, offset.bounds.maximum?.expression].filter(
-        (expression) => expression !== undefined,
-      );
-  if (expressions.some((expression) => expression.components.length === 0 ||
-      expression.components.some((component) => !Number.isSafeInteger(component.value) || component.value < 0))) {
+  if (!isValidMomentDurationOffset(offset)) {
     throw new Error("Duration offsets must contain non-negative safe integer components.");
   }
 }

@@ -186,6 +186,35 @@ describe("primary workspace", () => {
     })));
   });
 
+  it("does not submit a stale persisted duration with an unrelated Moment edit", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Renamed" } });
+
+    const updatedAlpha = {
+      ...alpha,
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 3 }] },
+        provenance: { kind: "authored" as const },
+      },
+    } as Doc<"moments">;
+    setData([updatedAlpha, beta]);
+    view.rerender(workspace());
+    await waitFor(() => expect(screen.getByLabelText("Duration specification")).toHaveProperty("value", "exact"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Renamed",
+      changes: [],
+    }));
+  });
+
   it("retains name and specification drafts when saving fails", async () => {
     mocks.mutations["moments:saveEditor"] = vi.fn().mockRejectedValue(new Error("Save failed"));
     render(workspace());

@@ -17,6 +17,12 @@ export function describeMomentDuration(duration: MomentDuration): string {
   ].filter(Boolean).join("; ");
 }
 
+export function describeMomentOffset(offset: MomentDuration): string {
+  return offset.kind === "exact"
+    ? describeDurationComponents(offset.expression.components)
+    : describeMomentDuration(offset);
+}
+
 export function entityDisplayName<T extends { name: string; entityId: string }>(
   entity: T,
   entities: readonly T[],
@@ -97,10 +103,7 @@ export function describeMomentSpecification(
     if (bound.kind === "value") return bound.value;
     const name = moments.get(bound.reference.id)?.name ?? "unavailable";
     if (bound.offset === undefined) return `Moment ${name}`;
-    const offset = bound.offset.kind === "exact"
-      ? describeDurationComponents(bound.offset.expression.components)
-      : describeMomentDuration(bound.offset);
-    return `Moment ${name} by ${offset}`;
+    return `Moment ${name} by ${describeMomentOffset(bound.offset)}`;
   };
   const parts = [
     ...(minimum === undefined ? [] : [`${minimum.inclusive ? "On or after" : "After"} ${value(minimum)}`]),

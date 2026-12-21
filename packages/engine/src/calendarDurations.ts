@@ -145,44 +145,88 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
   }
   if (minimum === undefined || maximum === undefined) {
     const bound = minimum ?? maximum!;
-    const exactDuration: DefinedCalendarDuration = {
-      id: duration.id,
-      kind: "duration",
-      name: duration.name,
-      expression: bound.expression,
-      provenance: duration.provenance,
+    const thresholdProvenance: DerivedProvenance = {
+      kind: "derived",
+      inputs: [constraint.end, ...durationReferenceInputs(constraint), { id: constraint.id, kind: "constraint" }],
+      method: "inverse-threshold-duration-constraint",
     };
-    const inverse = evaluateInverseCalendarDurationRangeConstraint(
-      constraint,
-      exactDuration,
-      { lower: { value: end, inclusive: true }, upper: { value: end, inclusive: true } },
-    );
-    if (inverse.kind === "unresolved") return { kind: "unresolved", reason: "unsupported-bounds" };
-    if (inverse.kind === "contradiction") return { kind: "contradiction", provenance: inverse.provenance };
-    try {
-      const expectedStart: LiteralRange<Temporal.PlainDate> = minimum !== undefined
-        ? {
-            upper: minimum.inclusive
-              ? inverse.expectedStart.upper!
-              : { value: inverse.expectedStart.lower!.value.subtract({ days: 1 }), inclusive: true },
-          }
-        : {
-            lower: maximum!.inclusive
-              ? inverse.expectedStart.lower!
-              : { value: inverse.expectedStart.upper!.value.add({ days: 1 }), inclusive: true },
-          };
-      return {
-        kind: "derived",
-        expectedStart,
-        provenance: {
-          ...inverse.provenance,
-          method: "inverse-threshold-duration-constraint",
-        },
-      };
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      return { kind: "unresolved", reason: "date-limit" };
+    let minOrdinal = 0;
+    let maxOrdinal = Number(earliestDate.until(latestDate, { largestUnit: "day" }).days);
+    const compareAt = (ordinal: number) => {
+      try {
+        const shifted = evaluateCalendarDurationExpressions([bound.expression], dateAtOrdinal(ordinal));
+        if (shifted.kind !== "resolved") return undefined;
+        return Temporal.PlainDate.compare(shifted.end, end);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return undefined;
+      }
+    };
+    if (compareAt(minOrdinal) === undefined) {
+      if (compareAt(maxOrdinal) === undefined) return { kind: "unresolved", reason: "date-limit" };
+      let lo = minOrdinal - 1;
+      let hi = maxOrdinal;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (compareAt(mid) === undefined) lo = mid;
+        else hi = mid;
+      }
+      minOrdinal = hi;
     }
+    if (compareAt(maxOrdinal) === undefined) {
+      let lo = minOrdinal;
+      let hi = maxOrdinal + 1;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (compareAt(mid) === undefined) hi = mid;
+        else lo = mid;
+      }
+      maxOrdinal = lo;
+    }
+    let first: number;
+    let last: number;
+    if (minimum !== undefined) {
+      // A minimum duration permits starts whose shifted threshold is at or
+      // before the fixed end (strictly before for an exclusive minimum).
+      const allowed = (comparison: number | undefined) => comparison !== undefined &&
+        (comparison < 0 || (minimum.inclusive && comparison === 0));
+      if (!allowed(compareAt(minOrdinal))) {
+        return { kind: "contradiction", provenance: thresholdProvenance };
+      }
+      let lo = minOrdinal;
+      let hi = maxOrdinal + 1;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (allowed(compareAt(mid))) lo = mid;
+        else hi = mid;
+      }
+      last = lo;
+      first = minOrdinal;
+    } else {
+      // A maximum duration permits starts whose shifted threshold is at or
+      // after the fixed end (strictly after for an exclusive maximum).
+      const allowed = (comparison: number | undefined) => comparison !== undefined &&
+        (comparison > 0 || (maximum!.inclusive && comparison === 0));
+      if (!allowed(compareAt(maxOrdinal))) {
+        return { kind: "contradiction", provenance: thresholdProvenance };
+      }
+      let lo = minOrdinal - 1;
+      let hi = maxOrdinal;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (allowed(compareAt(mid))) hi = mid;
+        else lo = mid;
+      }
+      first = hi;
+      last = maxOrdinal;
+    }
+    return {
+      kind: "derived",
+      expectedStart: minimum !== undefined
+        ? { upper: { value: dateAtOrdinal(last), inclusive: true } }
+        : { lower: { value: dateAtOrdinal(first), inclusive: true } },
+      provenance: thresholdProvenance,
+    };
   }
   const finalOrdinal = BigInt(earliestDate.until(latestDate, { largestUnit: "day" }).days);
   let validLower = 0n;

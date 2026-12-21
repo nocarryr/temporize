@@ -15,6 +15,7 @@ export type {
   MomentDurationOffset,
   UnresolvedCalendarDuration,
 } from "./calendarDurations.js";
+export { isValidMomentDurationOffset } from "./calendarDurations.js";
 export { createEntityId, parseEntityId } from "./identity.js";
 export type {
   EntityId,
