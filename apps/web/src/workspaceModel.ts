@@ -1,6 +1,9 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   authoredExactDate,
+  describeDurationComponents,
+  describeMomentOffset,
+  describeMomentDuration,
   entityDisplayName,
   type MomentResolution,
 } from "./momentDisplay";
@@ -57,14 +60,6 @@ const relationLabels = {
   atOrAfter: "is at or after",
 } as const;
 
-function describeComponents(
-  components: NonNullable<Doc<"durations">["components"]>,
-): string {
-  return components.map(({ value, unit }) =>
-    `${value} ${Math.abs(value) === 1 ? unit.slice(0, -1) : unit}`,
-  ).join(", then ");
-}
-
 export function describeDuration(duration: Doc<"durations">): string {
   const specificationCount =
     Number(duration.components !== undefined) +
@@ -72,13 +67,13 @@ export function describeDuration(duration: Doc<"durations">): string {
     Number(duration.unresolved === true);
   if (specificationCount !== 1) return "Invalid specification";
   if (duration.unresolved === true) return "Unresolved";
-  if (duration.components !== undefined) return `Exact: ${describeComponents(duration.components)}`;
+  if (duration.components !== undefined) return `Exact: ${describeDurationComponents(duration.components)}`;
   const bounds = duration.bounds;
   if (bounds === undefined) return "Invalid specification";
   const { minimum, maximum } = bounds;
   return [
-    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeComponents(minimum.expression.components)}`,
-    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeComponents(maximum.expression.components)}`,
+    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeDurationComponents(minimum.expression.components)}`,
+    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeDurationComponents(maximum.expression.components)}`,
   ].filter(Boolean).join("; ");
 }
 
@@ -87,11 +82,18 @@ export function describeMoment(
   resolution?: MomentResolution,
 ): string {
   const authoredDate = authoredExactDate(moment);
-  if (authoredDate !== undefined) return authoredDate;
+  const duration = resolution?.durationEnd;
+  const authoredDuration = moment.duration === undefined ? undefined : `Duration: ${describeMomentDuration(moment.duration)}`;
+  const resolvedDuration = duration === undefined ? undefined
+    : duration.kind === "exact" ? `End: ${duration.date ?? duration.range ?? "range unresolved"}`
+      : duration.kind === "bounded" ? `End: ${duration.range ?? "bounded range"}`
+        : duration.kind === "contradiction" ? "Duration bounds conflict" : "Duration end unresolved";
+  const durationLabel = [authoredDuration, resolvedDuration].filter(Boolean).join("; ") || undefined;
+  if (authoredDate !== undefined) return [authoredDate, durationLabel].filter(Boolean).join("; ");
   if (resolution?.state === "derived" && resolution.date !== undefined) {
-    return `Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`;
+    return [`Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`, durationLabel].filter(Boolean).join("; ");
   }
-  return "Unresolved";
+  return ["Unresolved", durationLabel].filter(Boolean).join("; ");
 }
 
 function stableRelationshipName(
@@ -151,7 +153,8 @@ export function projectWorkspace(input: {
   for (const order of orders) {
     const baseName = `${momentLabel(order.subjectEntityId)} ` +
       `${relationLabels[order.relation]} ` +
-      momentLabel(order.referenceEntityId);
+      `${momentLabel(order.referenceEntityId)}` +
+      (order.offset === undefined ? "" : ` by ${describeMomentDuration(order.offset)}`);
     const values = orderBaseNames.get(baseName) ?? [];
     values.push({ domainId: order.constraintId, documentId: String(order._id) });
     orderBaseNames.set(baseName, values);
@@ -209,7 +212,9 @@ export function projectWorkspace(input: {
       const selection: WorkspaceSelection = { kind: "order", id: order._id };
       const subject = momentLabel(order.subjectEntityId);
       const reference = momentLabel(order.referenceEntityId);
-      const baseName = `${subject} ${relationLabels[order.relation]} ${reference}`;
+      const offset = order.offset === undefined ? undefined : describeMomentDuration(order.offset);
+      const baseName = `${subject} ${relationLabels[order.relation]} ${reference}` +
+        (offset === undefined ? "" : ` by ${offset}`);
       return {
         key: selectionKey(selection),
         selection,
@@ -217,7 +222,8 @@ export function projectWorkspace(input: {
         name: stableRelationshipName(
           baseName, order.constraintId, String(order._id), orderBaseNames,
         ),
-        summary: `Subject: ${subject}; reference: ${reference}`,
+        summary: `Subject: ${subject}; reference: ${reference}` +
+          (offset === undefined ? "" : `; duration offset: ${offset}`),
         createdAt: order.createdAt,
         chronologicalDate: earliestMomentDate(
           order.subjectEntityId, order.referenceEntityId,
@@ -270,7 +276,8 @@ export function projectWorkspace(input: {
         summary: `${owner} ${side === "minimum"
           ? (endpoint.inclusive ? "is on or after" : "is after")
           : (endpoint.inclusive ? "is on or before" : "is before")} ${reference}` +
-          ` (${endpoint.inclusive ? "inclusive" : "exclusive"})`,
+          ` (${endpoint.inclusive ? "inclusive" : "exclusive"})` +
+          (endpoint.offset === undefined ? "" : ` by ${describeMomentOffset(endpoint.offset)}`),
         createdAt: moment.createdAt,
         chronologicalDate: momentDate(moment.entityId),
       };

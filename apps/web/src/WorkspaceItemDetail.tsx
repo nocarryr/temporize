@@ -2,6 +2,7 @@ import type { PaginationStatus } from "convex/react";
 import type { ReactNode } from "react";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
+  describeMomentOffset,
   entityDisplayName,
   momentResolutionLabel,
   type MomentResolution,
@@ -669,7 +670,8 @@ function BoundDetail(props: WorkspaceItemDetailProps & {
           {side === "minimum"
             ? endpoint.inclusive ? "on or after" : "after"
             : endpoint.inclusive ? "on or before" : "before"}{" "}
-          the referenced Moment ({endpoint.inclusive ? "inclusive" : "exclusive"}).
+          the referenced Moment ({endpoint.inclusive ? "inclusive" : "exclusive"})
+          {endpoint.offset === undefined ? "." : ` by ${describeMomentOffset(endpoint.offset)}.`}
         </DetailField>
         <DetailField label="Provenance">{provenanceLabel(specification.provenance)}.</DetailField>
       </dl>

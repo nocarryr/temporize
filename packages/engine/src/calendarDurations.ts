@@ -12,6 +12,90 @@ import type { LiteralRange } from "./ranges.js";
 const earliestDate = Temporal.PlainDate.from("-271821-04-19");
 const latestDate = Temporal.PlainDate.from("+275760-09-13");
 
+function durationReferenceInputs(constraint: CalendarDurationConstraint) {
+  return constraint.durationSpecification === undefined ? [constraint.duration] : [];
+}
+
+function dayWeekValidOrdinalInterval(
+  expression: CalendarDurationExpression,
+  finalOrdinal: number,
+): { readonly minimum: number; readonly maximum: number } | undefined {
+  let minimumOffset = 0n;
+  let maximumOffset = 0n;
+  let offset = 0n;
+  for (const component of expression.components) {
+    if (!Number.isSafeInteger(component.value)) {
+      throw new RangeError("Calendar duration values must be safe integers.");
+    }
+    offset += BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n);
+    if (offset < minimumOffset) minimumOffset = offset;
+    if (offset > maximumOffset) maximumOffset = offset;
+  }
+  const final = BigInt(finalOrdinal);
+  const minimum = -minimumOffset;
+  const maximum = final - maximumOffset;
+  return minimum > maximum
+    ? undefined
+    : { minimum: Number(minimum), maximum: Number(maximum) };
+}
+
+function validOrdinalInterval(
+  expression: CalendarDurationExpression,
+  finalOrdinal: number,
+): { readonly minimum: number; readonly maximum: number } | undefined {
+  if (expression.components.every((component) =>
+    component.unit === "days" || component.unit === "weeks")) {
+    return dayWeekValidOrdinalInterval(expression, finalOrdinal);
+  }
+  let minimum = 0;
+  let maximum = finalOrdinal;
+  const prefix: CalendarDurationExpression["components"][number][] = [];
+  for (const component of expression.components) {
+    if (!Number.isSafeInteger(component.value)) {
+      throw new RangeError("Calendar duration values must be safe integers.");
+    }
+    // Refine one prefix step at a time: negative additions can only
+    // invalidate the lower side, and positive additions only the upper side.
+    prefix.push(component);
+    const evaluateAt = (ordinal: number) => {
+      try {
+        let date = dateAtOrdinal(ordinal);
+        for (const item of prefix) date = addComponent(date, item);
+        return date;
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return undefined;
+      }
+    };
+    if (component.value < 0) {
+      if (evaluateAt(maximum) === undefined) return undefined;
+      if (evaluateAt(minimum) === undefined) {
+        let lower = minimum - 1;
+        let upper = maximum;
+        while (lower + 1 < upper) {
+          const middle = Math.floor((lower + upper) / 2);
+          if (evaluateAt(middle) === undefined) lower = middle;
+          else upper = middle;
+        }
+        minimum = upper;
+      }
+    } else if (component.value > 0) {
+      if (evaluateAt(minimum) === undefined) return undefined;
+      if (evaluateAt(maximum) === undefined) {
+        let lower = minimum;
+        let upper = maximum + 1;
+        while (lower + 1 < upper) {
+          const middle = Math.floor((lower + upper) / 2);
+          if (evaluateAt(middle) === undefined) upper = middle;
+          else lower = middle;
+        }
+        maximum = lower;
+      }
+    }
+  }
+  return { minimum, maximum };
+}
+
 export interface CalendarDurationEvaluationStep {
   readonly expressionIndex: number;
   readonly componentIndex: number;
@@ -136,8 +220,77 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
   }
   if (end === undefined) return { kind: "unresolved", reason: "missing-end" };
   const { minimum, maximum } = duration.bounds;
-  if (constraint.start.id === constraint.end.id || minimum === undefined || maximum === undefined) {
+  if (constraint.start.id === constraint.end.id || (minimum === undefined && maximum === undefined)) {
     return { kind: "unresolved", reason: "unsupported-bounds" };
+  }
+  if (minimum === undefined || maximum === undefined) {
+    const bound = minimum ?? maximum!;
+    const thresholdProvenance: DerivedProvenance = {
+      kind: "derived",
+      inputs: [constraint.end, ...durationReferenceInputs(constraint), { id: constraint.id, kind: "constraint" }],
+      method: "inverse-threshold-duration-constraint",
+    };
+    let minOrdinal = 0;
+    let maxOrdinal = Number(earliestDate.until(latestDate, { largestUnit: "day" }).days);
+    const compareAt = (ordinal: number) => {
+      try {
+        const shifted = evaluateCalendarDurationExpressions([bound.expression], dateAtOrdinal(ordinal));
+        if (shifted.kind !== "resolved") return undefined;
+        return Temporal.PlainDate.compare(shifted.end, end);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return undefined;
+      }
+    };
+    const validDomain = validOrdinalInterval(bound.expression, maxOrdinal);
+    if (validDomain === undefined) return { kind: "unresolved", reason: "date-limit" };
+    minOrdinal = validDomain.minimum;
+    maxOrdinal = validDomain.maximum;
+    let first: number;
+    let last: number;
+    if (minimum !== undefined) {
+      // A minimum duration permits starts whose shifted threshold is at or
+      // before the fixed end (strictly before for an exclusive minimum).
+      const allowed = (comparison: number | undefined) => comparison !== undefined &&
+        (comparison < 0 || (minimum.inclusive && comparison === 0));
+      if (!allowed(compareAt(minOrdinal))) {
+        return { kind: "contradiction", provenance: thresholdProvenance };
+      }
+      let lo = minOrdinal;
+      let hi = maxOrdinal + 1;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (allowed(compareAt(mid))) lo = mid;
+        else hi = mid;
+      }
+      last = lo;
+      first = minOrdinal;
+    } else {
+      // A maximum duration permits starts whose shifted threshold is at or
+      // after the fixed end (strictly after for an exclusive maximum).
+      const allowed = (comparison: number | undefined) => comparison !== undefined &&
+        (comparison > 0 || (maximum!.inclusive && comparison === 0));
+      if (!allowed(compareAt(maxOrdinal))) {
+        return { kind: "contradiction", provenance: thresholdProvenance };
+      }
+      let lo = minOrdinal - 1;
+      let hi = maxOrdinal;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (allowed(compareAt(mid))) hi = mid;
+        else lo = mid;
+      }
+      first = hi;
+      last = maxOrdinal;
+    }
+    return {
+      kind: "derived",
+      expectedStart: {
+        lower: { value: dateAtOrdinal(first), inclusive: true },
+        upper: { value: dateAtOrdinal(last), inclusive: true },
+      },
+      provenance: thresholdProvenance,
+    };
   }
   const finalOrdinal = BigInt(earliestDate.until(latestDate, { largestUnit: "day" }).days);
   let validLower = 0n;
@@ -164,7 +317,7 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
   if (validLower > validUpper) return { kind: "unresolved", reason: "date-limit" };
   const provenance: DerivedProvenance = {
     kind: "derived",
-    inputs: [constraint.end, constraint.duration, { id: constraint.id, kind: "constraint" }],
+    inputs: [constraint.end, ...durationReferenceInputs(constraint), { id: constraint.id, kind: "constraint" }],
     method: "inverse-bounded-day-week-duration-constraint",
   };
   const ordinal = BigInt(earliestDate.until(end.withCalendar("iso8601"), { largestUnit: "day" }).days);
@@ -528,7 +681,7 @@ function inverseRangeProvenance(
     kind: "derived",
     inputs: [
       constraint.end,
-      constraint.duration,
+      ...durationReferenceInputs(constraint),
       { id: constraint.id, kind: "constraint" },
     ],
     method: dayWeekOnly
@@ -548,7 +701,7 @@ function inverseProvenance(
     kind: "derived",
     inputs: [
       constraint.end,
-      constraint.duration,
+      ...durationReferenceInputs(constraint),
       { id: constraint.id, kind: "constraint" },
     ],
     method: dayWeekOnly
@@ -606,7 +759,7 @@ export function evaluateBoundedCalendarDurationConstraint(
       kind: "derived",
       inputs: [
         constraint.start,
-        constraint.duration,
+        ...durationReferenceInputs(constraint),
         { id: constraint.id, kind: "constraint" },
       ],
       method: "bounded-calendar-duration-constraint",
@@ -703,7 +856,7 @@ export function evaluateCalendarDurationConstraint(
       kind: "derived",
       inputs: [
         constraint.start,
-        constraint.duration,
+        ...durationReferenceInputs(constraint),
         { id: constraint.id, kind: "constraint" },
       ],
       method: "calendar-duration-constraint",

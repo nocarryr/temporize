@@ -48,9 +48,19 @@ describe("evaluateCalendarDurationExpressions", () => {
       expect(forward.kind === "consistent").toBe(expected);
     }
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, duration).kind).toBe("unresolved");
-    expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+    const thresholdInverse = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
       ...duration, bounds: { minimum: duration.bounds.minimum! },
-    }, end)).toEqual({ kind: "unresolved", reason: "unsupported-bounds" });
+    }, end);
+    expect(thresholdInverse.kind).toBe("derived");
+    if (thresholdInverse.kind !== "derived") throw new Error("Expected an inverse threshold.");
+    expect(thresholdInverse.expectedStart.upper?.value.toString()).toBe("2020-03-05");
+    const monthThreshold = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      ...duration,
+      bounds: { maximum: { expression: { components: [{ unit: "months", value: -1 }] }, inclusive: true } },
+    }, Temporal.PlainDate.from("2020-02-28"));
+    expect(monthThreshold.kind).toBe("derived");
+    if (monthThreshold.kind !== "derived") throw new Error("Expected an inverse month threshold.");
+    expect(monthThreshold.expectedStart.lower?.value.toString()).toBe("2020-03-28");
     expect(evaluateInverseBoundedCalendarDurationConstraint(constraint, {
       ...duration, bounds: { minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
         maximum: duration.bounds.maximum! },
@@ -82,6 +92,174 @@ describe("evaluateCalendarDurationExpressions", () => {
         maximum: duration.bounds.maximum!,
       },
     }, end)).toThrow(RangeError);
+  });
+
+  it("searches a valid interior for one-sided day/week offsets", () => {
+    const provenance = { kind: "authored" } as const;
+    const constraint: CalendarDurationConstraint = {
+      id: parseEntityId("interior-edge"), start: { kind: "moment", id: parseEntityId("start") },
+      end: { kind: "moment", id: parseEntityId("end") },
+      duration: { kind: "duration", id: parseEntityId("interior-duration") }, provenance,
+    };
+    const expression: CalendarDurationExpression = {
+      components: [{ unit: "days", value: -1 }, { unit: "days", value: 2 }],
+    };
+    const end = Temporal.PlainDate.from("2020-01-02");
+    const cases = [
+      { side: "minimum", inclusive: true, endpoint: "upper", expected: "2020-01-01" },
+      { side: "minimum", inclusive: false, endpoint: "upper", expected: "2019-12-31" },
+      { side: "maximum", inclusive: true, endpoint: "lower", expected: "2020-01-01" },
+      { side: "maximum", inclusive: false, endpoint: "lower", expected: "2020-01-02" },
+    ] as const;
+    for (const test of cases) {
+      const result = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+        id: constraint.duration.id,
+        kind: "duration",
+        name: "Interior offset",
+        provenance,
+        bounds: test.side === "minimum"
+          ? { minimum: { expression, inclusive: test.inclusive } }
+          : { maximum: { expression, inclusive: test.inclusive } },
+      }, end);
+      expect(result.kind).toBe("derived");
+      if (result.kind !== "derived") throw new Error(`Expected a derived ${test.side}.`);
+      expect(result.expectedStart[test.endpoint]?.value.toString()).toBe(test.expected);
+      expect(result.expectedStart.lower?.value.toString()).toBe(
+        test.side === "minimum" ? "-271821-04-20" : test.expected,
+      );
+      expect(result.expectedStart.lower?.inclusive).toBe(true);
+      expect(result.expectedStart.upper?.value.toString()).toBe(
+        test.side === "minimum" ? test.expected : "+275760-09-12",
+      );
+      expect(result.expectedStart.upper?.inclusive).toBe(true);
+    }
+
+    const noValidDate = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      id: constraint.duration.id,
+      kind: "duration",
+      name: "No valid offset",
+      provenance,
+      bounds: {
+        minimum: {
+          expression: {
+            components: [
+              { unit: "days", value: -100_000_000 },
+              { unit: "days", value: 300_000_000 },
+            ],
+          },
+          inclusive: true,
+        },
+      },
+    }, end);
+    expect(noValidDate).toEqual({ kind: "unresolved", reason: "date-limit" });
+
+    const noSatisfiedInequality = evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      id: constraint.duration.id,
+      kind: "duration",
+      name: "Unsatisfied threshold",
+      provenance,
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+      },
+    }, Temporal.PlainDate.from("-271821-04-19"));
+    expect(noSatisfiedInequality.kind).toBe("contradiction");
+  });
+
+  it("refines mixed-component evaluable domains before one-sided thresholds", () => {
+    const provenance = { kind: "authored" } as const;
+    const constraint: CalendarDurationConstraint = {
+      id: parseEntityId("mixed-domain-edge"), start: { kind: "moment", id: parseEntityId("start") },
+      end: { kind: "moment", id: parseEntityId("end") },
+      duration: { kind: "duration", id: parseEntityId("mixed-domain-duration") }, provenance,
+    };
+    const inverse = (
+      expression: CalendarDurationExpression,
+      side: "minimum" | "maximum",
+      inclusive: boolean,
+      end: Temporal.PlainDate,
+    ) => evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      id: constraint.duration.id,
+      kind: "duration",
+      name: "Mixed domain",
+      provenance,
+      bounds: side === "minimum"
+        ? { minimum: { expression, inclusive } }
+        : { maximum: { expression, inclusive } },
+    }, end);
+    const expectEndpoint = (
+      expression: CalendarDurationExpression,
+      side: "minimum" | "maximum",
+      inclusive: boolean,
+      endpoint: "lower" | "upper",
+      expected: string,
+      end = Temporal.PlainDate.from("2020-03-01"),
+    ) => {
+      const result = inverse(expression, side, inclusive, end);
+      expect(result.kind).toBe("derived");
+      if (result.kind !== "derived") throw new Error(`Expected a derived ${side}.`);
+      expect(result.expectedStart[endpoint]?.value.toString()).toBe(expected);
+    };
+    const boundaries = [
+      { side: "minimum", inclusive: true, endpoint: "upper", expected: "2020-02-03" },
+      { side: "minimum", inclusive: false, endpoint: "upper", expected: "2020-02-02" },
+      { side: "maximum", inclusive: true, endpoint: "lower", expected: "2020-02-03" },
+      { side: "maximum", inclusive: false, endpoint: "lower", expected: "2020-02-04" },
+    ] as const;
+    const expressions: CalendarDurationExpression[] = [
+      { components: [{ unit: "days", value: -2 }, { unit: "months", value: 1 }] },
+      { components: [{ unit: "months", value: 1 }, { unit: "days", value: -2 }] },
+    ];
+    for (const expression of expressions) {
+      for (const boundary of boundaries) {
+        expectEndpoint(
+          expression,
+          boundary.side,
+          boundary.inclusive,
+          boundary.endpoint,
+          boundary.expected,
+        );
+      }
+    }
+
+    const skewed: CalendarDurationExpression = {
+      components: [{ unit: "days", value: -120_000_000 }, { unit: "months", value: 2_000_000 }],
+    };
+    expectEndpoint(skewed, "minimum", true, "upper", "+163902-05-05");
+    expectEndpoint(skewed, "maximum", true, "lower", "+163902-05-05");
+
+    const mixedSigns: CalendarDurationExpression = {
+      components: [
+        { unit: "weeks", value: 2 },
+        { unit: "months", value: -1 },
+        { unit: "days", value: -3 },
+      ],
+    };
+    expectEndpoint(mixedSigns, "minimum", true, "upper", "2020-03-21");
+    expectEndpoint(mixedSigns, "maximum", true, "lower", "2020-03-21");
+
+    const empty: CalendarDurationExpression = {
+      components: [{ unit: "days", value: -300_000_000 }, { unit: "months", value: 1 }],
+    };
+    expect(inverse(empty, "minimum", true, Temporal.PlainDate.from("2020-03-01")))
+      .toEqual({ kind: "unresolved", reason: "date-limit" });
+    expect(inverse(empty, "maximum", true, Temporal.PlainDate.from("2020-03-01")))
+      .toEqual({ kind: "unresolved", reason: "date-limit" });
+
+    expect(inverse(
+      expressions[0]!,
+      "minimum",
+      true,
+      Temporal.PlainDate.from("-271821-04-19"),
+    ).kind).toBe("contradiction");
+    expect(inverse(
+      expressions[0]!,
+      "maximum",
+      false,
+      Temporal.PlainDate.from("+275760-09-13"),
+    ).kind).toBe("contradiction");
   });
 
   it("cross-checks bounded inverses against forward evaluation for signed ranges", () => {

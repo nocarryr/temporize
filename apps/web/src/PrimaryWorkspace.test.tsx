@@ -168,6 +168,53 @@ describe("primary workspace", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
   });
 
+  it("saves an exact Moment duration with the shared duration components", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Duration specification"), { target: { value: "exact" } });
+    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      duration: {
+        kind: "exact",
+        expression: { components: [{ unit: "days", value: 3 }] },
+        provenance: { kind: "authored" },
+      },
+    })));
+  });
+
+  it("does not submit a stale persisted duration with an unrelated Moment edit", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Renamed" } });
+
+    const updatedAlpha = {
+      ...alpha,
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 3 }] },
+        provenance: { kind: "authored" as const },
+      },
+    } as Doc<"moments">;
+    setData([updatedAlpha, beta]);
+    view.rerender(workspace());
+    await waitFor(() => expect(screen.getByLabelText("Duration specification")).toHaveProperty("value", "exact"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Renamed",
+      changes: [],
+    }));
+  });
+
   it("retains name and specification drafts when saving fails", async () => {
     mocks.mutations["moments:saveEditor"] = vi.fn().mockRejectedValue(new Error("Save failed"));
     render(workspace());
@@ -432,6 +479,413 @@ describe("primary workspace", () => {
     await waitFor(() => expect(within(inventory).getByRole("button", {
       name: /Alpha is before Beta/,
     }).getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("authors an exact duration offset through a Moment reference bound", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    fireEvent.change(within(specification).getByLabelText("Specification type"), { target: { value: "bounded" } });
+    fireEvent.change(within(specification).getByLabelText("Minimum condition"), { target: { value: "moment-inclusive" } });
+    fireEvent.change(within(specification).getByLabelText("Minimum Moment"), { target: { value: "b" } });
+    const durationSpecifications = within(specification).getAllByLabelText("Duration specification");
+    fireEvent.change(durationSpecifications[0]!, { target: { value: "exact" } });
+    fireEvent.change(within(specification).getByLabelText("Component 1 value"), { target: { value: "3" } });
+    fireEvent.change(within(specification).getByLabelText("Component 1 unit"), { target: { value: "weeks" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      momentId: "a",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: "b" },
+          inclusive: true,
+          offset: {
+        kind: "exact",
+        expression: { components: [{ unit: "weeks", value: 3 }] },
+        provenance: { kind: "authored" },
+          },
+        },
+      }],
+    })));
+  });
+
+  it("refreshes an untouched reference offset after editing the opposite bound", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const offset = (value: number) => ({
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value }] },
+      provenance: { kind: "authored" as const },
+    });
+    const boundSpecification = {
+      id: "a-assertion",
+      kind: "bounded" as const,
+      provenance: { kind: "authored" as const },
+      range: {
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+        maximum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+      },
+    };
+    const bounded = {
+      ...alpha,
+      specifications: [boundSpecification],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    const minimum = within(specification).getByRole("group", { name: "Minimum" });
+    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+
+    setData([{
+      ...bounded,
+      specifications: [{
+        ...boundSpecification,
+        range: {
+          ...boundSpecification.range,
+          maximum: {
+            ...boundSpecification.range.maximum,
+            offset: offset(3),
+          },
+        },
+      }],
+    }, beta]);
+    view.rerender(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(2),
+        },
+        maximum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(3),
+        },
+      }],
+    }));
+  });
+
+  it("preserves explicit offset removal while refreshing the opposite bound", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const offset = (value: number) => ({
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value }] },
+      provenance: { kind: "authored" as const },
+    });
+    const boundSpecification = {
+      id: "a-assertion",
+      kind: "bounded" as const,
+      provenance: { kind: "authored" as const },
+      range: {
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+        maximum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+      },
+    };
+    const bounded = {
+      ...alpha,
+      specifications: [boundSpecification],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    const minimum = within(specification).getByRole("group", { name: "Minimum" });
+    fireEvent.change(within(minimum).getByLabelText("Duration specification"), { target: { value: "none" } });
+
+    setData([{
+      ...bounded,
+      specifications: [{
+        ...boundSpecification,
+        range: {
+          ...boundSpecification.range,
+          maximum: {
+            ...boundSpecification.range.maximum,
+            offset: offset(3),
+          },
+        },
+      }],
+    }, beta]);
+    view.rerender(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+        },
+        maximum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(3),
+        },
+      }],
+    }));
+  });
+
+  it("treats a reverted reference offset as untouched", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const offset = (value: number) => ({
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value }] },
+      provenance: { kind: "authored" as const },
+    });
+    const boundSpecification = {
+      id: "a-assertion",
+      kind: "bounded" as const,
+      provenance: { kind: "authored" as const },
+      range: {
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+        maximum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+      },
+    };
+    const bounded = {
+      ...alpha,
+      specifications: [boundSpecification],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    const minimum = within(specification).getByRole("group", { name: "Minimum" });
+    const maximum = within(specification).getByRole("group", { name: "Maximum" });
+    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "1" } });
+    fireEvent.change(within(maximum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+
+    setData([{
+      ...bounded,
+      specifications: [{
+        ...boundSpecification,
+        range: {
+          ...boundSpecification.range,
+          minimum: {
+            ...boundSpecification.range.minimum,
+            offset: offset(3),
+          },
+        },
+      }],
+    }, beta]);
+    view.rerender(workspace());
+    expect(within(minimum).getByLabelText("Component 1 value")).toHaveProperty("value", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(3),
+        },
+        maximum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(2),
+        },
+      }],
+    }));
+  });
+
+  it.each(["minimum", "maximum"] as const)(
+    "preserves a %s offset reset through an endpoint condition change",
+    async (side) => {
+      const save = vi.fn().mockResolvedValue(null);
+      mocks.mutations["moments:saveEditor"] = save;
+      const offset = {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 1 }] },
+        provenance: { kind: "authored" as const },
+      };
+      const reference = {
+        kind: "reference" as const,
+        reference: { kind: "moment" as const, id: beta.entityId },
+        inclusive: true,
+        offset,
+      };
+      const boundSpecification = {
+        id: "a-assertion",
+        kind: "bounded" as const,
+        provenance: { kind: "authored" as const },
+        range: { minimum: reference, maximum: reference },
+      };
+      setData([{
+        ...alpha,
+        specifications: [boundSpecification],
+      }, beta]);
+      render(workspace());
+      fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      const specification = screen.getByRole("group", { name: "Authored specification" });
+      const label = side === "minimum" ? "Minimum" : "Maximum";
+      const endpoint = within(specification).getByRole("group", { name: label });
+      fireEvent.change(within(endpoint).getByLabelText(`${label} condition`), {
+        target: { value: "none" },
+      });
+      fireEvent.change(within(endpoint).getByLabelText(`${label} condition`), {
+        target: { value: "moment-inclusive" },
+      });
+      fireEvent.change(within(endpoint).getByLabelText(`${label} Moment`), {
+        target: { value: beta.entityId },
+      });
+      expect(within(endpoint).getByLabelText("Duration specification")).toHaveProperty("value", "none");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      const withoutOffset = {
+        kind: "reference" as const,
+        reference: { kind: "moment" as const, id: beta.entityId },
+        inclusive: true,
+      };
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        projectId: project._id,
+        timelineId: timeline._id,
+        momentId: alpha._id,
+        name: "Alpha",
+        changes: [{
+          kind: "bounded",
+          assertionId: "a-assertion",
+          minimum: side === "minimum" ? withoutOffset : reference,
+          maximum: side === "maximum" ? withoutOffset : reference,
+        }],
+      }));
+    },
+  );
+
+  it("refreshes an offset after changing only reference inclusivity", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const offset = (value: number) => ({
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value }] },
+      provenance: { kind: "authored" as const },
+    });
+    const boundSpecification = {
+      id: "a-assertion",
+      kind: "bounded" as const,
+      provenance: { kind: "authored" as const },
+      range: {
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+      },
+    };
+    const bounded = {
+      ...alpha,
+      specifications: [boundSpecification],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    fireEvent.change(within(specification).getByLabelText("Minimum condition"), {
+      target: { value: "moment-exclusive" },
+    });
+
+    setData([{
+      ...bounded,
+      specifications: [{
+        ...boundSpecification,
+        range: {
+          minimum: {
+            ...boundSpecification.range.minimum,
+            offset: offset(3),
+          },
+        },
+      }],
+    }, beta]);
+    view.rerender(workspace());
+    const minimum = within(specification).getByRole("group", { name: "Minimum" });
+    expect(within(minimum).getByLabelText("Component 1 value")).toHaveProperty("value", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: false,
+          offset: offset(3),
+        },
+      }],
+    }));
   });
 
   it("blocks selection changes while creation is in flight", async () => {

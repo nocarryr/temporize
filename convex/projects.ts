@@ -17,6 +17,7 @@ import {
   type PortableTimelineV2,
   type PortableTimelineV4,
   type PortableTimelineV5,
+  type PortableTimelineV6,
 } from "@temporize/serialization";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
@@ -27,7 +28,10 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { authoredMomentSpecifications } from "./momentSpecifications";
+import {
+  authoredMomentSpecifications,
+  momentSpecificationsForStorage,
+} from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
 
@@ -52,6 +56,14 @@ function copyDurationBounds(bounds: CalendarDurationBounds) {
     minimum: copyDurationBound(bounds.minimum),
     ...(bounds.maximum === undefined ? {} : { maximum: copyDurationBound(bounds.maximum) }),
   };
+}
+
+function copyMomentDuration(duration: NonNullable<MomentEntity<string>["duration"]>) {
+  if (duration.kind === "unresolved") return { ...duration };
+  if (duration.kind === "exact") {
+    return { ...duration, expression: { components: [...duration.expression.components] } };
+  }
+  return { ...duration, bounds: copyDurationBounds(duration.bounds) };
 }
 
 function normalizeProjectName(name: string) {
@@ -195,7 +207,7 @@ export const exportArchive = query({
     const momentConstraintsByTimeline = groupByTimeline(momentConstraints);
     const durationsByTimeline = groupByTimeline(durations);
     const durationConstraintsByTimeline = groupByTimeline(durationConstraints);
-    const portableTimelines: PortableTimelineV5[] = timelines.map((timeline) => {
+    const portableTimelines: PortableTimelineV6[] = timelines.map((timeline) => {
       const timelineMoments = momentsByTimeline.get(timeline._id) ?? [];
       const timelineMomentConstraints =
         momentConstraintsByTimeline.get(timeline._id) ?? [];
@@ -211,6 +223,7 @@ export const exportArchive = query({
             kind: "moment",
             name: moment.name,
             specifications: authoredMomentSpecifications(moment),
+            ...(moment.duration === undefined ? {} : { duration: moment.duration }),
           }),
         ),
         constraints: timelineMomentConstraints.map(
@@ -225,6 +238,7 @@ export const exportArchive = query({
               id: parseEntityId(constraint.referenceEntityId),
               kind: "moment",
             },
+            ...(constraint.offset === undefined ? {} : { offset: constraint.offset }),
             provenance: constraint.provenance,
           }),
         ),
@@ -265,6 +279,15 @@ export const exportArchive = query({
       };
     });
 
+    if (moments.some((moment) => moment.duration !== undefined ||
+        (moment.specifications ?? []).some((specification) => specification.kind === "bounded" &&
+          [specification.range.minimum, specification.range.maximum].some((endpoint) =>
+            endpoint?.kind === "reference" && endpoint.offset !== undefined))) ||
+        momentConstraints.some((constraint) => constraint.offset !== undefined)) {
+      return stringifyProjectArchive({
+        format: "temporize-project", version: 6, name: project.name, timelines: portableTimelines,
+      });
+    }
     if (!portableTimelines.every(isResolvedTimeline)) {
       return stringifyProjectArchive({
         format: "temporize-project", version: 5, name: project.name, timelines: portableTimelines,
@@ -325,7 +348,7 @@ export const importArchive = mutation({
           name: moment.name,
           ...(archive.version >= 3
             ? {
-                specifications: [...moment.specifications],
+                specifications: momentSpecificationsForStorage(moment.specifications),
                 ...(moment.specifications.length === 1 && specification?.kind === "exact"
                   ? { date: specification.value }
                   : {}),
@@ -339,6 +362,9 @@ export const importArchive = mutation({
                     : { provenanceSource: specification.provenance.source }),
                 }
               : {}),
+          ...(archive.version >= 6 && moment.duration !== undefined
+            ? { duration: copyMomentDuration(moment.duration) }
+            : {}),
           createdAt: now,
           updatedAt: now,
         });
@@ -372,6 +398,7 @@ export const importArchive = mutation({
           subjectEntityId: constraint.subject.id,
           relation: constraint.relation,
           referenceEntityId: constraint.reference.id,
+          ...(constraint.offset === undefined ? {} : { offset: copyMomentDuration(constraint.offset) }),
           provenance: constraint.provenance,
           createdAt: now,
           updatedAt: now,

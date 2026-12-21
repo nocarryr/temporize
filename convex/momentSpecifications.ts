@@ -1,8 +1,10 @@
 import { v } from "convex/values";
+import { momentDuration as momentDurationValidator } from "./durationSpecifications";
 import {
   parseEntityId,
   type BoundEndpoint,
   type TemporalSpecification,
+  type MomentDurationOffset,
 } from "@temporize/core";
 import type { Doc } from "./_generated/dataModel";
 
@@ -21,6 +23,7 @@ export const momentBoundEndpoint = v.union(
     kind: v.literal("reference"),
     reference: v.object({ kind: v.literal("moment"), id: v.string() }),
     inclusive: v.boolean(),
+    offset: v.optional(momentDurationValidator),
   }),
 );
 
@@ -67,11 +70,19 @@ export function authoredMomentSpecifications(
   return moment.specifications.map((specification) => {
     const id = parseEntityId(specification.id);
     if (specification.kind !== "bounded") return { ...specification, id };
-    const endpoint = (bound: typeof specification.range.minimum): BoundEndpoint<string, "moment"> | undefined =>
-      bound === undefined ? undefined : bound.kind === "value" ? bound : {
+    const endpoint = (bound: typeof specification.range.minimum): BoundEndpoint<string, "moment"> | undefined => {
+      if (bound === undefined) return undefined;
+      if (bound.kind === "value") return { ...bound };
+      const offset = bound.offset;
+      const copiedOffset: MomentDurationOffset | undefined = offset === undefined
+        ? undefined
+        : JSON.parse(JSON.stringify(offset)) as MomentDurationOffset;
+      return {
         ...bound,
         reference: { kind: "moment", id: parseEntityId(bound.reference.id) },
+        ...(copiedOffset === undefined ? {} : { offset: copiedOffset }),
       };
+    };
     const minimum = endpoint(specification.range.minimum);
     const maximum = endpoint(specification.range.maximum);
     if (minimum === undefined && maximum === undefined) {
@@ -82,4 +93,11 @@ export function authoredMomentSpecifications(
       : { minimum, ...(maximum === undefined ? {} : { maximum }) };
     return { ...specification, id, range };
   });
+}
+
+/** Clone readonly core data into Convex's mutable validator-inferred shape. */
+export function momentSpecificationsForStorage(
+  specifications: readonly TemporalSpecification<string, "moment">[],
+): NonNullable<Doc<"moments">["specifications"]> {
+  return JSON.parse(JSON.stringify(specifications)) as NonNullable<Doc<"moments">["specifications"]>;
 }

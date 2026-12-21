@@ -71,6 +71,30 @@ const emptyInput = {
 };
 
 describe("workspace model", () => {
+  it("projects inline Moment duration and its resolved end into the workspace summary", () => {
+    const event = {
+      ...moment("event", 1, "Event", [{ id: "start", kind: "exact", value: "2020-01-01", provenance: { kind: "authored" } }]),
+      duration: {
+        kind: "bounded" as const,
+        bounds: {
+          minimum: { expression: { components: [{ unit: "days" as const, value: 1 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "days" as const, value: 6 }] }, inclusive: true },
+        },
+        provenance: { kind: "authored" as const },
+      },
+    } as Doc<"moments">;
+    const projected = projectWorkspace({
+      ...emptyInput,
+      moments: [event],
+      momentResolutions: new Map([["event", {
+        state: "specified" as const,
+        date: "2020-01-01",
+        durationEnd: { kind: "bounded" as const, range: "Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07" },
+      }]]),
+    });
+    expect(projected.items[0]?.summary).toBe("2020-01-01; Duration: At least 1 day; At most 6 days; End: Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07");
+  });
+
   it("describes authored, derived, conditional, and unresolved Moment dates", () => {
     const exact = moment("exact", 1, "Exact", [{
       id: "exact-assertion",
@@ -184,7 +208,10 @@ describe("workspace model", () => {
         kind: "bounded",
         provenance: { kind: "authored" },
         range: {
-          minimum: reference("earlier", false),
+          minimum: {
+            ...reference("earlier", false),
+            offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: { kind: "authored" } },
+          },
           maximum: reference("later", true),
         },
       }])],
@@ -197,7 +224,7 @@ describe("workspace model", () => {
     ]);
     expect(bounds.map((item) => item.summary)).toEqual([
       "Owner is on or before Moment missing (later) (inclusive)",
-      "Owner is after Moment missing (earlier) (exclusive)",
+      "Owner is after Moment missing (earlier) (exclusive) by 3 days",
     ]);
     expect(projected.nodes.filter((node) => node.kind === "missing").map((node) => node.label))
       .toEqual(["Moment missing (earlier)", "Moment missing (later)"]);

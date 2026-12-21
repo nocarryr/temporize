@@ -3,6 +3,8 @@ import {
   createEntityId,
   parseEntityId,
   type BoundEndpoint,
+  type MomentDurationOffset,
+  isValidMomentDurationOffset,
 } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
 import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
@@ -17,9 +19,11 @@ import {
 } from "./_generated/server";
 import {
   authoredMomentSpecifications,
+  momentSpecificationsForStorage,
   momentBoundEndpoint,
   momentSpecification,
 } from "./momentSpecifications";
+import { momentDuration as momentDurationValidator } from "./durationSpecifications";
 
 const MAX_MOMENT_NAME_LENGTH = 100;
 const momentValidator = v.object({
@@ -33,6 +37,7 @@ const momentValidator = v.object({
   name: v.string(),
   date: v.optional(v.string()),
   specifications: v.optional(v.array(momentSpecification)),
+  duration: v.optional(momentDurationValidator),
   provenanceSource: v.optional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
@@ -126,6 +131,12 @@ function normalizeDate(date: string) {
       throw new Error(`Invalid moment date: ${cause.message}`);
     }
     throw cause;
+  }
+}
+
+function validateBoundOffset(offset: MomentDurationOffset) {
+  if (!isValidMomentDurationOffset(offset)) {
+    throw new Error("Duration offsets must contain non-negative safe integer components.");
   }
 }
 
@@ -258,6 +269,7 @@ async function updateBoundSpecification(
     if (endpoint.kind === "value") {
       return { ...endpoint, value: normalizeDate(endpoint.value) };
     }
+    if (endpoint.offset !== undefined) validateBoundOffset(endpoint.offset);
     const id = parseEntityId(endpoint.reference.id);
     const referenced = await ctx.db
       .query("moments")
@@ -336,7 +348,7 @@ async function updateBoundSpecification(
     assertionId: undefined,
     date: undefined,
     provenanceSource: undefined,
-    specifications,
+    specifications: momentSpecificationsForStorage(specifications),
     updatedAt: Date.now(),
   });
 }
@@ -490,11 +502,12 @@ export const saveEditor = mutation({
     momentId: v.id("moments"),
     name: v.string(),
     changes: v.array(saveEditorChange),
+    duration: v.optional(v.union(momentDurationValidator, v.null())),
   },
   returns: v.null(),
   handler: async (
     ctx,
-    { projectId, timelineId, momentId, name, changes },
+    { projectId, timelineId, momentId, name, changes, duration },
   ) => {
     const ownerId = await getOwnerId(ctx);
     const normalizedName = normalizeName(name);
@@ -505,6 +518,16 @@ export const saveEditor = mutation({
         throw new Error("Duplicate Moment assertion in editor changes.");
       }
       assertionIds.add(change.assertionId);
+    }
+    if (duration !== undefined && duration !== null) {
+      const expressions = duration.kind === "exact"
+        ? [duration.expression]
+        : duration.kind === "bounded"
+          ? [duration.bounds.minimum?.expression, duration.bounds.maximum?.expression].filter((value) => value !== undefined)
+          : [];
+      if (expressions.some((expression) => expression.components.length === 0 || expression.components.some((component) => !Number.isSafeInteger(component.value)))) {
+        throw new Error("Duration components must be non-empty safe integers.");
+      }
     }
 
     for (const change of changes) {
@@ -532,6 +555,7 @@ export const saveEditor = mutation({
     }
     await ctx.db.patch(momentId, {
       name: normalizedName,
+      ...(duration === undefined ? {} : { duration: duration ?? undefined }),
       updatedAt: Date.now(),
     });
     return null;

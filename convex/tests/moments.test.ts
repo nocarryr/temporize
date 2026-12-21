@@ -419,6 +419,24 @@ describe("moments", () => {
       ],
     });
 
+    const exactDuration = {
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value: 3 }] },
+      provenance: { kind: "authored" as const, source: "diary" },
+    };
+    await client.mutation(api.moments.saveEditor, {
+      projectId, timelineId, momentId, name: "Exact", changes: [], duration: exactDuration,
+    });
+    expect(await listMoment()).toMatchObject({ duration: exactDuration });
+    await expect(client.mutation(api.moments.saveEditor, {
+      projectId, timelineId, momentId, name: "Invalid", changes: [],
+      duration: { ...exactDuration, expression: { components: [{ unit: "days", value: 1.5 }] } },
+    })).rejects.toThrow("safe integers");
+    await client.mutation(api.moments.saveEditor, {
+      projectId, timelineId, momentId, name: "Exact", changes: [], duration: null,
+    });
+    expect((await listMoment()).duration).toBeUndefined();
+
     const before = await listMoment();
     await expect(
       client.mutation(api.moments.saveEditor, {

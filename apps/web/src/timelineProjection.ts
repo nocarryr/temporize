@@ -68,6 +68,7 @@ export function projectTimeline(
     return [id, {
       id, kind: "moment", name: moment.name,
       specifications: authoredMomentSpecifications(moment).map(calendarSpecification),
+      ...(moment.duration === undefined ? {} : { duration: moment.duration }),
     }];
   }));
   const durationMap = new Map<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>(
@@ -90,6 +91,7 @@ export function projectTimeline(
     reference: { kind: "moment", id: parseEntityId(constraint.referenceEntityId) },
     relation: constraint.relation,
     provenance: constraint.provenance,
+    ...(constraint.offset === undefined ? {} : { offset: constraint.offset }),
   }));
   const edges: CalendarDurationConstraint[] = durationConstraints.map((constraint) => ({
     id: parseEntityId(constraint.constraintId),
@@ -109,9 +111,17 @@ export function projectTimeline(
   const authoredDates = new Map(moments.map((moment) => [moment.entityId, authoredExactDate(moment)]));
   const momentResolutions = new Map<string, MomentResolution>();
   for (const moment of moments) {
+    const directDuration = calendarById.get(parseEntityId(moment.entityId))?.duration;
+    const durationEnd = directDuration === undefined ? undefined : directDuration.kind === "exact"
+      ? singleDate(directDuration.range) !== undefined
+        ? { kind: "exact" as const, date: singleDate(directDuration.range)!.toString() }
+        : { kind: "exact" as const, ...(rangeLabel(directDuration.range) === undefined ? {} : { range: rangeLabel(directDuration.range)! }) }
+      : directDuration.kind === "bounded"
+        ? { kind: "bounded" as const, ...(rangeLabel(directDuration.range) === undefined ? {} : { range: rangeLabel(directDuration.range)! }) }
+        : { kind: directDuration.kind };
     const authoredDate = authoredDates.get(moment.entityId);
     if (authoredDate !== undefined) {
-      momentResolutions.set(moment.entityId, { state: "specified", date: authoredDate });
+      momentResolutions.set(moment.entityId, { state: "specified", date: authoredDate, ...(durationEnd === undefined ? {} : { durationEnd }) });
       continue;
     }
 
@@ -127,12 +137,12 @@ export function projectTimeline(
       (propagated?.kind === "feasible" &&
         (propagated.constraintIds.length > 0 || (propagated.derivedFrom?.length ?? 0) > 0));
     momentResolutions.set(moment.entityId, date !== undefined
-      ? { state: "derived", date, conditional: analysis.status !== "consistent" }
+      ? { state: "derived", date, conditional: analysis.status !== "consistent", ...(durationEnd === undefined ? {} : { durationEnd }) }
       : label === undefined
-        ? { state: "unresolved" }
+        ? { state: "unresolved", ...(durationEnd === undefined ? {} : { durationEnd }) }
         : inferred
-          ? { state: "derived", range: label, conditional: analysis.status !== "consistent" }
-          : { state: "specified", range: label, conditional: analysis.status !== "consistent" });
+          ? { state: "derived", range: label, conditional: analysis.status !== "consistent", ...(durationEnd === undefined ? {} : { durationEnd }) }
+          : { state: "specified", range: label, conditional: analysis.status !== "consistent", ...(durationEnd === undefined ? {} : { durationEnd }) });
   }
 
   for (const result of analysis.calendar.moments) {
@@ -147,7 +157,12 @@ export function projectTimeline(
       labels.set(result.moment.id, `${analysis.status === "consistent" ? "" : "Conditional "}${label}`);
     }
   }
-  return { status: analysis.status, labels, moments: momentResolutions };
+  return {
+    status: analysis.status,
+    labels,
+    moments: momentResolutions,
+    offsets: analysis.offsets,
+  };
 }
 
 function singleDate(range: LiteralRange<DateValue>): DateValue | undefined {

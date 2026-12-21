@@ -1,12 +1,15 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
   createEntityId,
+  isValidMomentDurationOffset,
   parseEntityId,
   type MomentRelation,
+  type MomentDurationOffset,
 } from "@temporize/core";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import { momentDuration as momentDurationValidator } from "./durationSpecifications";
 import {
   mutation,
   query,
@@ -31,6 +34,7 @@ const momentConstraintValidator = v.object({
   subjectEntityId: v.string(),
   relation: relationValidator,
   referenceEntityId: v.string(),
+  offset: v.optional(momentDurationValidator),
   provenance: v.object({
     kind: v.literal("authored"),
     source: v.optional(v.string()),
@@ -142,6 +146,16 @@ async function validateReferences(
   );
 }
 
+function validateOffset(relation: MomentRelation, offset: unknown) {
+  if (offset === undefined || offset === null) return;
+  if (relation !== "before" && relation !== "after") {
+    throw new Error("A duration offset requires a before or after relationship.");
+  }
+  if (!isValidMomentDurationOffset(offset as MomentDurationOffset)) {
+    throw new Error("Duration offsets must contain non-negative safe integer components.");
+  }
+}
+
 export const list = query({
   args: {
     projectId: v.id("projects"),
@@ -173,16 +187,18 @@ export const create = mutation({
     subjectEntityId: v.string(),
     relation: relationValidator,
     referenceEntityId: v.string(),
+    offset: v.optional(v.union(momentDurationValidator, v.null())),
   },
   returns: v.id("momentConstraints"),
   handler: async (
     ctx,
-    { projectId, timelineId, subjectEntityId, relation, referenceEntityId },
+    { projectId, timelineId, subjectEntityId, relation, referenceEntityId, offset },
   ) => {
     const ownerId = await getOwnerId(ctx);
     await getOwnedTimeline(ctx, projectId, timelineId, ownerId);
     const parsedSubjectId = parseEntityId(subjectEntityId);
     const parsedReferenceId = parseEntityId(referenceEntityId);
+    validateOffset(relation, offset);
     await validateReferences(
       ctx,
       projectId,
@@ -201,6 +217,7 @@ export const create = mutation({
       subjectEntityId: parsedSubjectId,
       relation: relation satisfies MomentRelation,
       referenceEntityId: parsedReferenceId,
+      ...(offset == null ? {} : { offset }),
       provenance: { kind: "authored" },
       createdAt: now,
       updatedAt: now,
@@ -216,6 +233,7 @@ export const update = mutation({
     subjectEntityId: v.string(),
     relation: relationValidator,
     referenceEntityId: v.string(),
+    offset: v.optional(v.union(momentDurationValidator, v.null())),
   },
   returns: v.null(),
   handler: async (
@@ -227,6 +245,7 @@ export const update = mutation({
       subjectEntityId,
       relation,
       referenceEntityId,
+      offset,
     },
   ) => {
     const ownerId = await getOwnerId(ctx);
@@ -240,6 +259,7 @@ export const update = mutation({
       constraintId,
       ownerId,
     );
+    validateOffset(relation, offset === undefined ? constraint.offset : offset);
     await validateReferences(
       ctx,
       projectId,
@@ -253,6 +273,7 @@ export const update = mutation({
       subjectEntityId: parsedSubjectId,
       relation: relation satisfies MomentRelation,
       referenceEntityId: parsedReferenceId,
+      ...(offset === undefined ? {} : { offset: offset ?? undefined }),
       updatedAt: Date.now(),
     });
     return null;

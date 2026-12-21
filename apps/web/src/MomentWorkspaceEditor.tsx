@@ -8,12 +8,18 @@ import {
 } from "react";
 import { useMutation } from "convex/react";
 import type { PaginationStatus } from "convex/react";
-import type { MomentRelation } from "@temporize/core";
+import type {
+  CalendarDurationBounds,
+  CalendarDurationComponent,
+  MomentDuration,
+  MomentRelation,
+} from "@temporize/core";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
   boundEndpoints,
   initialBoundDraft,
+  type BoundDraft,
 } from "./boundDraft";
 import {
   describeMomentSpecification,
@@ -22,6 +28,7 @@ import {
   type MomentResolution,
 } from "./momentDisplay";
 import type { WorkspaceSelection } from "./workspaceModel";
+import { BoundsFields, ComponentFields, type BoundsDraft, type DurationDraft } from "./durationFields";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import {
@@ -55,7 +62,164 @@ type AssertionDraft = {
 type AssertionChange =
   | { kind: "exact"; assertionId: string; date: string }
   | { kind: "unresolved"; assertionId: string }
-  | ({ kind: "bounded"; assertionId: string } & ReturnType<typeof boundEndpoints>);
+  | ({ kind: "bounded"; assertionId: string } & ReturnType<typeof boundEndpointsWithOffsets>);
+
+type MomentDurationDraft = DurationDraft;
+
+function authoredDurationProvenance(duration: MomentDuration | undefined) {
+  return {
+    kind: "authored" as const,
+    ...(duration?.provenance.source === undefined ? {} : { source: duration.provenance.source }),
+  };
+}
+
+function checkedMomentDurationComponents(components: readonly CalendarDurationComponent[]) {
+  if (components.length === 0 || components.some((component) => !Number.isSafeInteger(component.value))) {
+    throw new RangeError("Duration must contain non-empty safe integer components.");
+  }
+  return components.map((component) => ({ ...component }));
+}
+
+function checkedMomentDurationBounds(bounds: BoundsDraft):
+  | { minimum: { expression: { components: CalendarDurationComponent[] }; inclusive: boolean }; maximum?: { expression: { components: CalendarDurationComponent[] }; inclusive: boolean } }
+  | { minimum?: { expression: { components: CalendarDurationComponent[] }; inclusive: boolean }; maximum: { expression: { components: CalendarDurationComponent[] }; inclusive: boolean } } {
+  if (bounds.minimum === undefined && bounds.maximum === undefined) {
+    throw new RangeError("Add at least one minimum or maximum duration bound.");
+  }
+  const checked = (bound: BoundsDraft["minimum"]) => bound === undefined
+    ? undefined
+    : { inclusive: bound.inclusive, expression: { components: checkedMomentDurationComponents(bound.expression.components) } };
+  const minimum = checked(bounds.minimum);
+  const maximum = checked(bounds.maximum);
+  return minimum === undefined ? { maximum: maximum! } : { minimum, ...(maximum === undefined ? {} : { maximum }) };
+}
+
+type EditableDurationSpecification =
+  | { kind: "exact"; expression: { components: CalendarDurationComponent[] }; provenance: ReturnType<typeof authoredDurationProvenance> }
+  | { kind: "bounded"; bounds: ReturnType<typeof checkedMomentDurationBounds>; provenance: ReturnType<typeof authoredDurationProvenance> }
+  | { kind: "unresolved"; provenance: ReturnType<typeof authoredDurationProvenance> };
+
+function initialMomentDurationDraft(duration: MomentDuration | undefined): MomentDurationDraft {
+  const cloneBounds = (bounds: CalendarDurationBounds | undefined): BoundsDraft => {
+    if (bounds === undefined) return {};
+    const clone = (bound: CalendarDurationBounds["minimum"]) => bound === undefined
+      ? undefined
+      : { ...bound, expression: { components: bound.expression.components.map((component) => ({ ...component })) } };
+    const minimum = clone(bounds.minimum);
+    const maximum = clone(bounds.maximum);
+    return { ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }) };
+  };
+  return {
+    kind: duration?.kind ?? "none",
+    components: duration?.kind === "exact"
+      ? duration.expression.components.map((component) => ({ ...component }))
+      : [{ unit: "days", value: 1 }],
+    bounds: cloneBounds(duration?.kind === "bounded" ? duration.bounds : undefined),
+  };
+}
+
+function durationDraftValue(
+  draft: MomentDurationDraft,
+  existing: MomentDuration | undefined,
+): EditableDurationSpecification | null | undefined {
+  if (draft.kind === "none") return existing === undefined ? undefined : null;
+  const provenance = authoredDurationProvenance(existing);
+  if (draft.kind === "exact") {
+    return { kind: "exact", expression: { components: checkedMomentDurationComponents(draft.components) }, provenance };
+  }
+  if (draft.kind === "bounded") {
+    return { kind: "bounded", bounds: checkedMomentDurationBounds(draft.bounds), provenance };
+  }
+  return { kind: "unresolved", provenance };
+}
+
+function offsetDraftIsEdited(
+  draft: MomentDurationDraft | undefined,
+  baseline: MomentDuration | undefined,
+  touched: true | undefined,
+): boolean {
+  if (touched !== true) return false;
+  return JSON.stringify(draft ?? initialMomentDurationDraft(undefined)) !==
+    JSON.stringify(initialMomentDurationDraft(baseline));
+}
+
+function boundEndpointsWithOffsets(
+  draft: BoundDraft,
+  specification: Specification,
+  baseline: Specification,
+  offsetEdits: Readonly<Partial<Record<BoundSide, true>>> | undefined,
+) {
+  const endpoints = boundEndpoints(draft);
+  const persisted = specification.kind === "bounded" ? specification.range : undefined;
+  const accepted = baseline.kind === "bounded" ? baseline.range : undefined;
+  const addOffset = (side: BoundSide) => {
+    const endpoint = endpoints[side];
+    if (endpoint?.kind !== "reference") return endpoint;
+    const current = persisted?.[side];
+    const previous = accepted?.[side];
+    const currentOffset = current?.kind === "reference" ? current.offset : undefined;
+    const previousOffset = previous?.kind === "reference" ? previous.offset : undefined;
+    const edited = offsetDraftIsEdited(
+      draft[side].offset,
+      previousOffset,
+      offsetEdits?.[side],
+    );
+    const source = edited
+      ? draft[side].offset ?? initialMomentDurationDraft(undefined)
+      : initialMomentDurationDraft(currentOffset);
+    const offset = durationDraftValue(
+      source,
+      edited ? previousOffset : currentOffset,
+    );
+    return offset == null ? endpoint : { ...endpoint, offset };
+  };
+  const minimum = addOffset("minimum");
+  const maximum = addOffset("maximum");
+  return {
+    ...(minimum === undefined ? {} : { minimum }),
+    ...(maximum === undefined ? {} : { maximum }),
+  };
+}
+
+function DurationSpecificationFields({
+  title,
+  draft,
+  disabled,
+  onChange,
+  note,
+}: {
+  title: string;
+  draft: MomentDurationDraft;
+  disabled: boolean;
+  onChange: (draft: MomentDurationDraft) => void;
+  note?: string;
+}) {
+  return (
+    <fieldset className="duration-bounds" disabled={disabled}>
+      <legend>{title}</legend>
+      {note ? <p className="muted">{note}</p> : null}
+      <label className="field">
+        <span>Duration specification</span>
+        <NativeSelect
+          className="w-full"
+          value={draft.kind}
+          onChange={(event) => onChange({ ...draft, kind: event.target.value as MomentDurationDraft["kind"] })}
+        >
+          <NativeSelectOption value="none">No duration</NativeSelectOption>
+          <NativeSelectOption value="exact">Exact duration</NativeSelectOption>
+          <NativeSelectOption value="bounded">Bounded duration</NativeSelectOption>
+          <NativeSelectOption value="unresolved">Unresolved duration</NativeSelectOption>
+        </NativeSelect>
+      </label>
+      {draft.kind === "exact" ? (
+        <ComponentFields components={draft.components} disabled={disabled} onChange={(components) => onChange({ ...draft, components })} />
+      ) : null}
+      {draft.kind === "bounded" ? (
+        <BoundsFields bounds={draft.bounds} disabled={disabled} suffix={title === "Moment duration" ? " for Moment" : " for offset"} requireEntry onChange={(bounds) => onChange({ ...draft, bounds })} />
+      ) : null}
+    </fieldset>
+  );
+}
 
 function initialAssertionDraft(specification: Specification): AssertionDraft {
   return {
@@ -64,6 +228,39 @@ function initialAssertionDraft(specification: Specification): AssertionDraft {
     bounds: initialBoundDraft(specification),
   };
 }
+
+function assertionDraftWithPersistedOffsets(
+  draft: AssertionDraft,
+  specification: Specification,
+  baseline: Specification,
+  offsetEdits: Readonly<Partial<Record<BoundSide, true>>> | undefined,
+): AssertionDraft {
+  const persisted = initialBoundDraft(specification);
+  const accepted = baseline.kind === "bounded" ? baseline.range : undefined;
+  const refresh = (side: BoundSide) => {
+    const previous = accepted?.[side];
+    const previousOffset = previous?.kind === "reference" ? previous.offset : undefined;
+    const edited = offsetDraftIsEdited(
+      draft.bounds[side].offset,
+      previousOffset,
+      offsetEdits?.[side],
+    );
+    return {
+      ...draft.bounds[side],
+      offset: edited
+        ? draft.bounds[side].offset ?? initialMomentDurationDraft(undefined)
+        : persisted[side].offset ?? initialMomentDurationDraft(undefined),
+    };
+  };
+  return {
+    ...draft,
+    bounds: {
+      minimum: refresh("minimum"),
+      maximum: refresh("maximum"),
+    },
+  };
+}
+
 type MomentSelection = Extract<WorkspaceSelection, { kind: "moment" }>;
 type OrderSelection = Extract<WorkspaceSelection, { kind: "order" }>;
 type BoundSelection = Extract<WorkspaceSelection, { kind: "bound" }>;
@@ -273,16 +470,27 @@ function MomentEditor({
   const [name, setName] = useState(moment.name);
   const [nameDirty, setNameDirty] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, AssertionDraft>>({});
+  const assertionBaselines = useRef<Record<string, Specification>>({});
+  const offsetEdits = useRef<Record<string, Partial<Record<BoundSide, true>>>>({});
+  const [durationDraft, setDurationDraft] = useState<MomentDurationDraft>(() => initialMomentDurationDraft(moment.duration));
+  const [durationEdited, setDurationEdited] = useState(false);
+  const durationBaseline = useRef(initialMomentDurationDraft(moment.duration));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const authored = specifications(moment);
-  const dirty = nameDirty || Object.keys(drafts).length > 0;
+  const dirty = nameDirty || Object.keys(drafts).length > 0 || durationEdited;
   useDirtyNotification(dirty, onDirtyChange);
   usePendingNotification(pending, onPendingChange);
 
   useEffect(() => {
     if (!nameDirty) setName(moment.name);
   }, [moment.name, nameDirty]);
+  useEffect(() => {
+    const persisted = initialMomentDurationDraft(moment.duration);
+    if (JSON.stringify(persisted) === JSON.stringify(durationBaseline.current)) return;
+    durationBaseline.current = persisted;
+    if (!durationEdited) setDurationDraft(persisted);
+  }, [moment.duration, durationEdited]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -304,17 +512,38 @@ function MomentEditor({
         if (authored.length === 1 && draft.kind === "unresolved") {
           return [{ kind: "unresolved" as const, assertionId: specification.id }];
         }
-        return [{ kind: "bounded" as const, assertionId: specification.id, ...boundEndpoints(draft.bounds) }];
+        return [{
+          kind: "bounded" as const,
+          assertionId: specification.id,
+          ...boundEndpointsWithOffsets(
+            draft.bounds,
+            specification,
+            assertionBaselines.current[specification.id] ?? specification,
+            offsetEdits.current[specification.id],
+          ),
+        }];
       });
+      const duration = durationEdited
+        ? durationDraftValue(durationDraft, moment.duration)
+        : undefined;
       await saveMoment({
         projectId: project._id,
         timelineId: timeline._id,
         momentId: moment._id,
         name,
         changes,
+        ...(duration === undefined ? {} : { duration }),
       });
       setNameDirty(false);
       setDrafts({});
+      assertionBaselines.current = {};
+      offsetEdits.current = {};
+      if (duration !== undefined) {
+        const nextDuration = duration === null ? undefined : duration;
+        durationBaseline.current = initialMomentDurationDraft(nextDuration);
+        setDurationDraft(durationBaseline.current);
+      }
+      setDurationEdited(false);
       saved = true;
     } catch (cause) {
       setError(mutationMessage(cause, "We couldn't update the Moment. Please try again."));
@@ -387,20 +616,49 @@ function MomentEditor({
               momentStatus={momentStatus}
               momentResolutions={momentResolutions}
               focusSide={selectedAssertionId === specification.id ? selectedSide : null}
-              draft={drafts[specification.id] ?? initialAssertionDraft(specification)}
+              draft={assertionDraftWithPersistedOffsets(
+                drafts[specification.id] ?? initialAssertionDraft(specification),
+                specification,
+                assertionBaselines.current[specification.id] ?? specification,
+                offsetEdits.current[specification.id],
+              )}
               onChange={(draft) => setDrafts((current) => {
+                if (current[specification.id] === undefined) {
+                  assertionBaselines.current[specification.id] = specification;
+                }
                 const next = { ...current };
                 if (JSON.stringify(draft) === JSON.stringify(initialAssertionDraft(specification))) {
                   delete next[specification.id];
+                  delete assertionBaselines.current[specification.id];
+                  delete offsetEdits.current[specification.id];
                 } else {
                   next[specification.id] = draft;
                 }
                 return next;
               })}
+              onOffsetEdit={(side) => {
+                if (drafts[specification.id] === undefined) {
+                  assertionBaselines.current[specification.id] = specification;
+                }
+                offsetEdits.current[specification.id] = {
+                  ...offsetEdits.current[specification.id],
+                  [side]: true,
+                };
+              }}
               disabled={pending}
             />
           ))
         )}
+        <DurationSpecificationFields
+          title="Moment duration"
+          note="The date above is the Moment’s position. This duration describes how long it lasts."
+          draft={durationDraft}
+          disabled={pending}
+          onChange={(next) => {
+            setDurationDraft(next);
+            setDurationEdited(JSON.stringify(next) !== JSON.stringify(durationBaseline.current));
+          }}
+        />
         {error ? <p className="error-message" role="alert">{error}</p> : null}
         <div className="workspace-editor-actions">
           <Button type="submit" disabled={pending || !dirty}>
@@ -432,6 +690,7 @@ function AssertionEditor({
   focusSide,
   draft,
   onChange,
+  onOffsetEdit,
   disabled,
 }: {
   specification: Specification;
@@ -443,6 +702,7 @@ function AssertionEditor({
   focusSide: BoundSide | null;
   draft: AssertionDraft;
   onChange: (draft: AssertionDraft) => void;
+  onOffsetEdit: (side: BoundSide) => void;
   disabled: boolean;
 }) {
   const minimumRef = useRef<HTMLSelectElement>(null);
@@ -527,10 +787,19 @@ function AssertionEditor({
                       (candidate) => candidate.value === event.target.value,
                     );
                     if (selected === undefined) return;
+                    const offset = selected.kind === "reference" && item.kind === "reference"
+                      ? item.offset ?? initialMomentDurationDraft(undefined)
+                      : initialMomentDurationDraft(undefined);
+                    if (JSON.stringify(offset) !== JSON.stringify(
+                      item.offset ?? initialMomentDurationDraft(undefined),
+                    )) {
+                      onOffsetEdit(side);
+                    }
                     update({
                       kind: selected.kind,
                       value: selected.kind === item.kind ? item.value : "",
                       inclusive: selected.inclusive,
+                      offset,
                     });
                   }}
                 >
@@ -552,35 +821,49 @@ function AssertionEditor({
                   />
                 </label>
               ) : item.kind === "reference" ? (
-                <label className="field">
-                  <span>{label} Moment</span>
-                  <NativeSelect
-                    className="w-full"
-                    required
-                    value={item.value}
-                    onChange={(event) => update({ value: event.target.value })}
-                  >
-                    <NativeSelectOption value="">Choose a Moment</NativeSelectOption>
-                    {item.value && !momentByEntityId.has(item.value) ? (
-                      <NativeSelectOption value={item.value}>
-                        Moment not loaded or unavailable
-                      </NativeSelectOption>
-                    ) : null}
-                    {moments.map((choiceMoment) => (
-                      <NativeSelectOption
-                        key={choiceMoment.entityId}
-                        value={choiceMoment.entityId}
-                      >
-                        {entityDisplayName(choiceMoment, moments)} (
-                        {momentResolutionLabel(
-                          choiceMoment,
-                          momentResolutions?.get(choiceMoment.entityId),
-                        )}
-                        )
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </label>
+                <>
+                  <label className="field">
+                    <span>{label} Moment</span>
+                    <NativeSelect
+                      className="w-full"
+                      required
+                      value={item.value}
+                      onChange={(event) => update({ value: event.target.value })}
+                    >
+                      <NativeSelectOption value="">Choose a Moment</NativeSelectOption>
+                      {item.value && !momentByEntityId.has(item.value) ? (
+                        <NativeSelectOption value={item.value}>
+                          Moment not loaded or unavailable
+                        </NativeSelectOption>
+                      ) : null}
+                      {moments.map((choiceMoment) => (
+                        <NativeSelectOption
+                          key={choiceMoment.entityId}
+                          value={choiceMoment.entityId}
+                        >
+                          {entityDisplayName(choiceMoment, moments)} (
+                          {momentResolutionLabel(
+                            choiceMoment,
+                            momentResolutions?.get(choiceMoment.entityId),
+                          )}
+                          )
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  <DurationSpecificationFields
+                    title="Duration offset"
+                    note={side === "minimum"
+                      ? "Shifts this minimum threshold forward from the selected Moment. The Moment may occur any time on or after it."
+                      : "Shifts this maximum threshold backward from the selected Moment. The Moment may occur any time on or before it."}
+                    draft={item.offset ?? initialMomentDurationDraft(undefined)}
+                    disabled={disabled}
+                    onChange={(offset) => {
+                      onOffsetEdit(side);
+                      update({ offset });
+                    }}
+                  />
+                </>
               ) : null}
             </fieldset>
           );
@@ -658,6 +941,7 @@ function OrderEditor({
         subjectEntityId: subject,
         relation,
         referenceEntityId: reference,
+        ...(relation === "before" || relation === "after" ? {} : { offset: null }),
       });
       setDirty(false);
       saved = true;
@@ -1042,7 +1326,9 @@ export function MomentOrderCreateForm({
                   const selected = relations.find(
                     (value) => value === event.target.value,
                   );
-                  if (selected !== undefined) setRelation(selected);
+                  if (selected !== undefined) {
+                    setRelation(selected);
+                  }
                 }}
               >
                 {relations.map((value) => (

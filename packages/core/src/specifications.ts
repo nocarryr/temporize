@@ -1,4 +1,5 @@
 import type { EntityId, EntityReference } from "./identity.js";
+import type { MomentDurationOffset } from "./calendarDurations.js";
 
 export interface AuthoredProvenance {
   readonly kind: "authored";
@@ -21,6 +22,8 @@ export type BoundEndpoint<Value, Kind extends string> =
       readonly kind: "reference";
       readonly reference: EntityReference<Kind>;
       readonly inclusive: boolean;
+      /** Shifts a Moment reference bound's threshold; it does not require an exact separation. */
+      readonly offset?: Kind extends "moment" ? MomentDurationOffset : never;
     };
 
 export type TemporalRange<Value, Kind extends string> =

@@ -13,6 +13,8 @@ import {
   type EntityReference,
   type MomentConstraint,
   type MomentEntity,
+  type MomentDuration,
+  isValidMomentDurationOffset,
   type MomentRelation,
   type TemporalSpecification,
 } from "@temporize/core";
@@ -44,7 +46,7 @@ const CALENDAR_DURATION_UNITS = new Set<CalendarDurationUnit>([
 ]);
 
 type JsonObject = Record<string, unknown>;
-type ModernVersion = 2 | 3 | 4 | 5;
+type ModernVersion = 2 | 3 | 4 | 5 | 6;
 type ArchiveDuration =
   | DefinedCalendarDuration
   | BoundedCalendarDuration
@@ -117,10 +119,11 @@ function parseArchive(value: unknown): PortableProjectArchive {
     object.version !== 3 &&
     object.version !== 4 &&
     object.version !== 5
+    && object.version !== 6
   ) {
     fail(
       "$.version",
-      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3, 4 or 5`,
+      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3, 4, 5 or 6`,
     );
   }
 
@@ -130,6 +133,9 @@ function parseArchive(value: unknown): PortableProjectArchive {
   }
   if (object.version === 5) {
     return parseModernArchive(object, 5, parseDurationV5);
+  }
+  if (object.version === 6) {
+    return parseModernArchive(object, 6, parseDurationV5);
   }
   return parseModernArchive(object, object.version, parseDuration);
 }
@@ -297,6 +303,7 @@ function parseModernTimeline<
       `${path}.constraints[${index}]`,
       domainIds,
       momentIds,
+      version >= 6,
     ),
   );
   const durationConstraints = expectArray(
@@ -329,7 +336,7 @@ function parseMoment(
   version: 1 | ModernVersion = 1,
 ): MomentEntity<string> {
   const object = expectObject(value, path);
-  expectKeys(object, path, ["id", "kind", "name", "specifications"]);
+  expectKeys(object, path, ["id", "kind", "name", "specifications"], version >= 6 ? ["duration"] : []);
 
   if (object.kind !== "moment") {
     fail(`${path}.kind`, 'expected "moment"');
@@ -357,6 +364,7 @@ function parseMoment(
             `${path}.specifications[${index}]`,
             domainIds,
             momentIds,
+            version >= 6,
           )
         : parseExactSpecification(
             specification,
@@ -364,7 +372,52 @@ function parseMoment(
             domainIds,
           ),
     ),
+    ...(version >= 6 && object.duration !== undefined
+      ? { duration: parseMomentDuration(object.duration, `${path}.duration`) }
+      : {}),
   };
+}
+
+function parseMomentDuration(value: unknown, path: string): MomentDuration {
+  const object = expectObject(value, path);
+  if (object.kind === "unresolved") {
+    expectKeys(object, path, ["kind", "provenance"]);
+    return { kind: "unresolved", provenance: parseProvenance(object.provenance, `${path}.provenance`) };
+  }
+  if (object.kind === "exact") {
+    expectKeys(object, path, ["kind", "expression", "provenance"]);
+    return {
+      kind: "exact",
+      expression: parseDurationExpression(object.expression, `${path}.expression`),
+      provenance: parseProvenance(object.provenance, `${path}.provenance`),
+    };
+  }
+  if (object.kind === "bounded") {
+    expectKeys(object, path, ["kind", "bounds", "provenance"]);
+    const boundsObject = expectObject(object.bounds, `${path}.bounds`);
+    expectKeys(boundsObject, `${path}.bounds`, [], ["minimum", "maximum"]);
+    const minimum = Object.hasOwn(boundsObject, "minimum")
+      ? parseDurationBound(boundsObject.minimum, `${path}.bounds.minimum`)
+      : undefined;
+    const maximum = Object.hasOwn(boundsObject, "maximum")
+      ? parseDurationBound(boundsObject.maximum, `${path}.bounds.maximum`)
+      : undefined;
+    if (minimum === undefined && maximum === undefined) fail(`${path}.bounds`, "must contain at least one bound");
+    return {
+      kind: "bounded",
+      bounds: minimum === undefined ? { maximum: maximum! } : { minimum, ...(maximum === undefined ? {} : { maximum }) },
+      provenance: parseProvenance(object.provenance, `${path}.provenance`),
+    };
+  }
+  fail(`${path}.kind`, 'expected "exact", "bounded", or "unresolved"');
+}
+
+function parseMomentOffset(value: unknown, path: string): MomentDuration {
+  const offset = parseMomentDuration(value, path);
+  if (!isValidMomentDurationOffset(offset)) {
+    fail(path, "offset components must be non-negative safe integers and non-empty");
+  }
+  return offset;
 }
 
 function parseExactSpecification(
@@ -408,6 +461,7 @@ function parseSpecificationV3(
   path: string,
   domainIds: Set<string>,
   momentIds: ReadonlySet<string>,
+  allowBoundOffsets = false,
 ): TemporalSpecification<string, "moment"> {
   const object = expectObject(value, path);
   if (object.kind === "exact") {
@@ -428,10 +482,10 @@ function parseSpecificationV3(
     const range = expectObject(object.range, rangePath);
     expectKeys(range, rangePath, [], ["minimum", "maximum"]);
     const minimum = Object.hasOwn(range, "minimum")
-      ? parseBound(range.minimum, `${rangePath}.minimum`, momentIds)
+      ? parseBound(range.minimum, `${rangePath}.minimum`, momentIds, allowBoundOffsets)
       : undefined;
     const maximum = Object.hasOwn(range, "maximum")
-      ? parseBound(range.maximum, `${rangePath}.maximum`, momentIds)
+      ? parseBound(range.maximum, `${rangePath}.maximum`, momentIds, allowBoundOffsets)
       : undefined;
     if (minimum === undefined && maximum === undefined) {
       fail(rangePath, "must contain at least one bound");
@@ -454,6 +508,7 @@ function parseBound(
   value: unknown,
   path: string,
   momentIds: ReadonlySet<string>,
+  allowOffset: boolean,
 ): BoundEndpoint<string, "moment"> {
   const object = expectObject(value, path);
   if (object.kind === "value") {
@@ -465,11 +520,14 @@ function parseBound(
     };
   }
   if (object.kind === "reference") {
-    expectKeys(object, path, ["kind", "reference", "inclusive"]);
+    expectKeys(object, path, ["kind", "reference", "inclusive"], allowOffset ? ["offset"] : []);
     return {
       kind: "reference",
       reference: parseReference(object.reference, `${path}.reference`, momentIds),
       inclusive: expectBoolean(object.inclusive, `${path}.inclusive`),
+      ...(allowOffset && object.offset !== undefined
+        ? { offset: parseMomentOffset(object.offset, `${path}.offset`) }
+        : {}),
     };
   }
   fail(`${path}.kind`, 'expected "value" or "reference"');
@@ -480,6 +538,7 @@ function parseConstraint(
   path: string,
   domainIds: Set<string>,
   momentIds: ReadonlySet<string>,
+  allowOffset = false,
 ): MomentConstraint {
   const object = expectObject(value, path);
   expectKeys(object, path, [
@@ -488,13 +547,16 @@ function parseConstraint(
     "relation",
     "reference",
     "provenance",
-  ]);
+  ], allowOffset ? ["offset"] : []);
 
   if (
     typeof object.relation !== "string" ||
     !MOMENT_RELATIONS.has(object.relation as MomentRelation)
   ) {
     fail(`${path}.relation`, "must be a supported Moment relation");
+  }
+  if (object.offset !== undefined && object.relation !== "before" && object.relation !== "after") {
+    fail(`${path}.offset`, "requires a before or after relationship");
   }
 
   const subject = parseReference(
@@ -513,6 +575,9 @@ function parseConstraint(
     subject,
     relation: object.relation as MomentRelation,
     reference,
+    ...(allowOffset && object.offset !== undefined
+      ? { offset: parseMomentOffset(object.offset, `${path}.offset`) }
+      : {}),
     provenance: parseProvenance(object.provenance, `${path}.provenance`),
   };
 }

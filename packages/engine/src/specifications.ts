@@ -2,6 +2,7 @@ import type {
   BoundEndpoint,
   EntityId,
   EntityReference,
+  MomentDurationOffset,
   TemporalSpecification,
 } from "@temporize/core";
 import { intersectRanges } from "./ranges.js";
@@ -35,6 +36,7 @@ export interface RelativeMomentBound {
   readonly direction: "minimum" | "maximum";
   readonly reference: EntityReference<"moment">;
   readonly inclusive: boolean;
+  readonly offset?: MomentDurationOffset;
 }
 
 export function analyzeMomentSpecifications<Value>(
@@ -133,6 +135,7 @@ function collectEndpoint<Value>(
     direction,
     reference: endpoint.reference,
     inclusive: endpoint.inclusive,
+    ...(endpoint.offset === undefined ? {} : { offset: endpoint.offset }),
   });
   return undefined;
 }
