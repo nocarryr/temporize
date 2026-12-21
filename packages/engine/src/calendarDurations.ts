@@ -16,10 +16,37 @@ function durationReferenceInputs(constraint: CalendarDurationConstraint) {
   return constraint.durationSpecification === undefined ? [constraint.duration] : [];
 }
 
+function dayWeekValidOrdinalInterval(
+  expression: CalendarDurationExpression,
+  finalOrdinal: number,
+): { readonly minimum: number; readonly maximum: number } | undefined {
+  let minimumOffset = 0n;
+  let maximumOffset = 0n;
+  let offset = 0n;
+  for (const component of expression.components) {
+    if (!Number.isSafeInteger(component.value)) {
+      throw new RangeError("Calendar duration values must be safe integers.");
+    }
+    offset += BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n);
+    if (offset < minimumOffset) minimumOffset = offset;
+    if (offset > maximumOffset) maximumOffset = offset;
+  }
+  const final = BigInt(finalOrdinal);
+  const minimum = -minimumOffset;
+  const maximum = final - maximumOffset;
+  return minimum > maximum
+    ? undefined
+    : { minimum: Number(minimum), maximum: Number(maximum) };
+}
+
 function validOrdinalInterval(
   expression: CalendarDurationExpression,
   finalOrdinal: number,
 ): { readonly minimum: number; readonly maximum: number } | undefined {
+  if (expression.components.every((component) =>
+    component.unit === "days" || component.unit === "weeks")) {
+    return dayWeekValidOrdinalInterval(expression, finalOrdinal);
+  }
   let minimum = 0;
   let maximum = finalOrdinal;
   const prefix: CalendarDurationExpression["components"][number][] = [];
