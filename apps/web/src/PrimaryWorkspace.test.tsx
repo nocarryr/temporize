@@ -672,6 +672,222 @@ describe("primary workspace", () => {
     }));
   });
 
+  it("treats a reverted reference offset as untouched", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const offset = (value: number) => ({
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value }] },
+      provenance: { kind: "authored" as const },
+    });
+    const boundSpecification = {
+      id: "a-assertion",
+      kind: "bounded" as const,
+      provenance: { kind: "authored" as const },
+      range: {
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+        maximum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+      },
+    };
+    const bounded = {
+      ...alpha,
+      specifications: [boundSpecification],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    const minimum = within(specification).getByRole("group", { name: "Minimum" });
+    const maximum = within(specification).getByRole("group", { name: "Maximum" });
+    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "1" } });
+    fireEvent.change(within(maximum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+
+    setData([{
+      ...bounded,
+      specifications: [{
+        ...boundSpecification,
+        range: {
+          ...boundSpecification.range,
+          minimum: {
+            ...boundSpecification.range.minimum,
+            offset: offset(3),
+          },
+        },
+      }],
+    }, beta]);
+    view.rerender(workspace());
+    expect(within(minimum).getByLabelText("Component 1 value")).toHaveProperty("value", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(3),
+        },
+        maximum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(2),
+        },
+      }],
+    }));
+  });
+
+  it.each(["minimum", "maximum"] as const)(
+    "preserves a %s offset reset through an endpoint condition change",
+    async (side) => {
+      const save = vi.fn().mockResolvedValue(null);
+      mocks.mutations["moments:saveEditor"] = save;
+      const offset = {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 1 }] },
+        provenance: { kind: "authored" as const },
+      };
+      const reference = {
+        kind: "reference" as const,
+        reference: { kind: "moment" as const, id: beta.entityId },
+        inclusive: true,
+        offset,
+      };
+      const boundSpecification = {
+        id: "a-assertion",
+        kind: "bounded" as const,
+        provenance: { kind: "authored" as const },
+        range: { minimum: reference, maximum: reference },
+      };
+      setData([{
+        ...alpha,
+        specifications: [boundSpecification],
+      }, beta]);
+      render(workspace());
+      fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      const specification = screen.getByRole("group", { name: "Authored specification" });
+      const label = side === "minimum" ? "Minimum" : "Maximum";
+      const endpoint = within(specification).getByRole("group", { name: label });
+      fireEvent.change(within(endpoint).getByLabelText(`${label} condition`), {
+        target: { value: "none" },
+      });
+      fireEvent.change(within(endpoint).getByLabelText(`${label} condition`), {
+        target: { value: "moment-inclusive" },
+      });
+      fireEvent.change(within(endpoint).getByLabelText(`${label} Moment`), {
+        target: { value: beta.entityId },
+      });
+      expect(within(endpoint).getByLabelText("Duration specification")).toHaveProperty("value", "none");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      const withoutOffset = {
+        kind: "reference" as const,
+        reference: { kind: "moment" as const, id: beta.entityId },
+        inclusive: true,
+      };
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        projectId: project._id,
+        timelineId: timeline._id,
+        momentId: alpha._id,
+        name: "Alpha",
+        changes: [{
+          kind: "bounded",
+          assertionId: "a-assertion",
+          minimum: side === "minimum" ? withoutOffset : reference,
+          maximum: side === "maximum" ? withoutOffset : reference,
+        }],
+      }));
+    },
+  );
+
+  it("refreshes an offset after changing only reference inclusivity", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const offset = (value: number) => ({
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value }] },
+      provenance: { kind: "authored" as const },
+    });
+    const boundSpecification = {
+      id: "a-assertion",
+      kind: "bounded" as const,
+      provenance: { kind: "authored" as const },
+      range: {
+        minimum: {
+          kind: "reference" as const,
+          reference: { kind: "moment" as const, id: beta.entityId },
+          inclusive: true,
+          offset: offset(1),
+        },
+      },
+    };
+    const bounded = {
+      ...alpha,
+      specifications: [boundSpecification],
+    } as Doc<"moments">;
+    setData([bounded, beta]);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const specification = screen.getByRole("group", { name: "Authored specification" });
+    fireEvent.change(within(specification).getByLabelText("Minimum condition"), {
+      target: { value: "moment-exclusive" },
+    });
+
+    setData([{
+      ...bounded,
+      specifications: [{
+        ...boundSpecification,
+        range: {
+          minimum: {
+            ...boundSpecification.range.minimum,
+            offset: offset(3),
+          },
+        },
+      }],
+    }, beta]);
+    view.rerender(workspace());
+    const minimum = within(specification).getByRole("group", { name: "Minimum" });
+    expect(within(minimum).getByLabelText("Component 1 value")).toHaveProperty("value", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: false,
+          offset: offset(3),
+        },
+      }],
+    }));
+  });
+
   it("blocks selection changes while creation is in flight", async () => {
     let resolveCreate: (id: string) => void = () => { throw new Error("Missing resolver"); };
     mocks.mutations["moments:create"] = vi.fn().mockReturnValue(new Promise<string>((resolve) => {

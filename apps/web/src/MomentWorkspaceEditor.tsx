@@ -133,6 +133,16 @@ function durationDraftValue(
   return { kind: "unresolved", provenance };
 }
 
+function offsetDraftIsEdited(
+  draft: MomentDurationDraft | undefined,
+  baseline: MomentDuration | undefined,
+  touched: true | undefined,
+): boolean {
+  if (touched !== true) return false;
+  return JSON.stringify(draft ?? initialMomentDurationDraft(undefined)) !==
+    JSON.stringify(initialMomentDurationDraft(baseline));
+}
+
 function boundEndpointsWithOffsets(
   draft: BoundDraft,
   specification: Specification,
@@ -149,7 +159,11 @@ function boundEndpointsWithOffsets(
     const previous = accepted?.[side];
     const currentOffset = current?.kind === "reference" ? current.offset : undefined;
     const previousOffset = previous?.kind === "reference" ? previous.offset : undefined;
-    const edited = offsetEdits?.[side] === true;
+    const edited = offsetDraftIsEdited(
+      draft[side].offset,
+      previousOffset,
+      offsetEdits?.[side],
+    );
     const source = edited
       ? draft[side].offset ?? initialMomentDurationDraft(undefined)
       : initialMomentDurationDraft(currentOffset);
@@ -214,6 +228,39 @@ function initialAssertionDraft(specification: Specification): AssertionDraft {
     bounds: initialBoundDraft(specification),
   };
 }
+
+function assertionDraftWithPersistedOffsets(
+  draft: AssertionDraft,
+  specification: Specification,
+  baseline: Specification,
+  offsetEdits: Readonly<Partial<Record<BoundSide, true>>> | undefined,
+): AssertionDraft {
+  const persisted = initialBoundDraft(specification);
+  const accepted = baseline.kind === "bounded" ? baseline.range : undefined;
+  const refresh = (side: BoundSide) => {
+    const previous = accepted?.[side];
+    const previousOffset = previous?.kind === "reference" ? previous.offset : undefined;
+    const edited = offsetDraftIsEdited(
+      draft.bounds[side].offset,
+      previousOffset,
+      offsetEdits?.[side],
+    );
+    return {
+      ...draft.bounds[side],
+      offset: edited
+        ? draft.bounds[side].offset ?? initialMomentDurationDraft(undefined)
+        : persisted[side].offset ?? initialMomentDurationDraft(undefined),
+    };
+  };
+  return {
+    ...draft,
+    bounds: {
+      minimum: refresh("minimum"),
+      maximum: refresh("maximum"),
+    },
+  };
+}
+
 type MomentSelection = Extract<WorkspaceSelection, { kind: "moment" }>;
 type OrderSelection = Extract<WorkspaceSelection, { kind: "order" }>;
 type BoundSelection = Extract<WorkspaceSelection, { kind: "bound" }>;
@@ -569,7 +616,12 @@ function MomentEditor({
               momentStatus={momentStatus}
               momentResolutions={momentResolutions}
               focusSide={selectedAssertionId === specification.id ? selectedSide : null}
-              draft={drafts[specification.id] ?? initialAssertionDraft(specification)}
+              draft={assertionDraftWithPersistedOffsets(
+                drafts[specification.id] ?? initialAssertionDraft(specification),
+                specification,
+                assertionBaselines.current[specification.id] ?? specification,
+                offsetEdits.current[specification.id],
+              )}
               onChange={(draft) => setDrafts((current) => {
                 if (current[specification.id] === undefined) {
                   assertionBaselines.current[specification.id] = specification;
@@ -735,13 +787,19 @@ function AssertionEditor({
                       (candidate) => candidate.value === event.target.value,
                     );
                     if (selected === undefined) return;
+                    const offset = selected.kind === "reference" && item.kind === "reference"
+                      ? item.offset ?? initialMomentDurationDraft(undefined)
+                      : initialMomentDurationDraft(undefined);
+                    if (JSON.stringify(offset) !== JSON.stringify(
+                      item.offset ?? initialMomentDurationDraft(undefined),
+                    )) {
+                      onOffsetEdit(side);
+                    }
                     update({
                       kind: selected.kind,
                       value: selected.kind === item.kind ? item.value : "",
                       inclusive: selected.inclusive,
-                      offset: selected.kind === "reference" && item.kind === "reference"
-                        ? item.offset ?? initialMomentDurationDraft(undefined)
-                        : initialMomentDurationDraft(undefined),
+                      offset,
                     });
                   }}
                 >
