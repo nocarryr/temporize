@@ -133,16 +133,29 @@ function durationDraftValue(
   return { kind: "unresolved", provenance };
 }
 
-function boundEndpointsWithOffsets(draft: BoundDraft, specification: Specification) {
+function boundEndpointsWithOffsets(
+  draft: BoundDraft,
+  specification: Specification,
+  baseline: Specification,
+  offsetEdits: Readonly<Partial<Record<BoundSide, true>>> | undefined,
+) {
   const endpoints = boundEndpoints(draft);
-  const existing = specification.kind === "bounded" ? specification.range : undefined;
+  const persisted = specification.kind === "bounded" ? specification.range : undefined;
+  const accepted = baseline.kind === "bounded" ? baseline.range : undefined;
   const addOffset = (side: BoundSide) => {
     const endpoint = endpoints[side];
     if (endpoint?.kind !== "reference") return endpoint;
-    const previous = existing?.[side];
+    const current = persisted?.[side];
+    const previous = accepted?.[side];
+    const currentOffset = current?.kind === "reference" ? current.offset : undefined;
+    const previousOffset = previous?.kind === "reference" ? previous.offset : undefined;
+    const edited = offsetEdits?.[side] === true;
+    const source = edited
+      ? draft[side].offset ?? initialMomentDurationDraft(undefined)
+      : initialMomentDurationDraft(currentOffset);
     const offset = durationDraftValue(
-      draft[side].offset ?? initialMomentDurationDraft(undefined),
-      previous?.kind === "reference" ? previous.offset : undefined,
+      source,
+      edited ? previousOffset : currentOffset,
     );
     return offset == null ? endpoint : { ...endpoint, offset };
   };
@@ -410,6 +423,8 @@ function MomentEditor({
   const [name, setName] = useState(moment.name);
   const [nameDirty, setNameDirty] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, AssertionDraft>>({});
+  const assertionBaselines = useRef<Record<string, Specification>>({});
+  const offsetEdits = useRef<Record<string, Partial<Record<BoundSide, true>>>>({});
   const [durationDraft, setDurationDraft] = useState<MomentDurationDraft>(() => initialMomentDurationDraft(moment.duration));
   const [durationEdited, setDurationEdited] = useState(false);
   const durationBaseline = useRef(initialMomentDurationDraft(moment.duration));
@@ -450,7 +465,16 @@ function MomentEditor({
         if (authored.length === 1 && draft.kind === "unresolved") {
           return [{ kind: "unresolved" as const, assertionId: specification.id }];
         }
-        return [{ kind: "bounded" as const, assertionId: specification.id, ...boundEndpointsWithOffsets(draft.bounds, specification) }];
+        return [{
+          kind: "bounded" as const,
+          assertionId: specification.id,
+          ...boundEndpointsWithOffsets(
+            draft.bounds,
+            specification,
+            assertionBaselines.current[specification.id] ?? specification,
+            offsetEdits.current[specification.id],
+          ),
+        }];
       });
       const duration = durationEdited
         ? durationDraftValue(durationDraft, moment.duration)
@@ -465,6 +489,8 @@ function MomentEditor({
       });
       setNameDirty(false);
       setDrafts({});
+      assertionBaselines.current = {};
+      offsetEdits.current = {};
       if (duration !== undefined) {
         const nextDuration = duration === null ? undefined : duration;
         durationBaseline.current = initialMomentDurationDraft(nextDuration);
@@ -545,14 +571,28 @@ function MomentEditor({
               focusSide={selectedAssertionId === specification.id ? selectedSide : null}
               draft={drafts[specification.id] ?? initialAssertionDraft(specification)}
               onChange={(draft) => setDrafts((current) => {
+                if (current[specification.id] === undefined) {
+                  assertionBaselines.current[specification.id] = specification;
+                }
                 const next = { ...current };
                 if (JSON.stringify(draft) === JSON.stringify(initialAssertionDraft(specification))) {
                   delete next[specification.id];
+                  delete assertionBaselines.current[specification.id];
+                  delete offsetEdits.current[specification.id];
                 } else {
                   next[specification.id] = draft;
                 }
                 return next;
               })}
+              onOffsetEdit={(side) => {
+                if (drafts[specification.id] === undefined) {
+                  assertionBaselines.current[specification.id] = specification;
+                }
+                offsetEdits.current[specification.id] = {
+                  ...offsetEdits.current[specification.id],
+                  [side]: true,
+                };
+              }}
               disabled={pending}
             />
           ))
@@ -598,6 +638,7 @@ function AssertionEditor({
   focusSide,
   draft,
   onChange,
+  onOffsetEdit,
   disabled,
 }: {
   specification: Specification;
@@ -609,6 +650,7 @@ function AssertionEditor({
   focusSide: BoundSide | null;
   draft: AssertionDraft;
   onChange: (draft: AssertionDraft) => void;
+  onOffsetEdit: (side: BoundSide) => void;
   disabled: boolean;
 }) {
   const minimumRef = useRef<HTMLSelectElement>(null);
@@ -758,7 +800,10 @@ function AssertionEditor({
                       : "Shifts this maximum threshold backward from the selected Moment. The Moment may occur any time on or before it."}
                     draft={item.offset ?? initialMomentDurationDraft(undefined)}
                     disabled={disabled}
-                    onChange={(offset) => update({ offset })}
+                    onChange={(offset) => {
+                      onOffsetEdit(side);
+                      update({ offset });
+                    }}
                   />
                 </>
               ) : null}
