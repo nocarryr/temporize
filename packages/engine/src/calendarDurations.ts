@@ -16,6 +16,36 @@ function durationReferenceInputs(constraint: CalendarDurationConstraint) {
   return constraint.durationSpecification === undefined ? [constraint.duration] : [];
 }
 
+function dayWeekValidOrdinalInterval(
+  expression: CalendarDurationExpression,
+  finalOrdinal: number,
+):
+  | { readonly kind: "unsupported" }
+  | { readonly kind: "empty" }
+  | { readonly kind: "valid"; readonly minimum: number; readonly maximum: number } {
+  if (expression.components.some((component) =>
+    component.unit !== "days" && component.unit !== "weeks")) {
+    return { kind: "unsupported" };
+  }
+  let minimumOffset = 0n;
+  let maximumOffset = 0n;
+  let offset = 0n;
+  for (const component of expression.components) {
+    if (!Number.isSafeInteger(component.value)) {
+      throw new RangeError("Calendar duration values must be safe integers.");
+    }
+    offset += BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n);
+    if (offset < minimumOffset) minimumOffset = offset;
+    if (offset > maximumOffset) maximumOffset = offset;
+  }
+  const final = BigInt(finalOrdinal);
+  const minimum = -minimumOffset;
+  const maximum = final - maximumOffset;
+  return minimum > maximum
+    ? { kind: "empty" }
+    : { kind: "valid", minimum: Number(minimum), maximum: Number(maximum) };
+}
+
 export interface CalendarDurationEvaluationStep {
   readonly expressionIndex: number;
   readonly componentIndex: number;
@@ -162,26 +192,35 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
         return undefined;
       }
     };
-    if (compareAt(minOrdinal) === undefined) {
-      if (compareAt(maxOrdinal) === undefined) return { kind: "unresolved", reason: "date-limit" };
-      let lo = minOrdinal - 1;
-      let hi = maxOrdinal;
-      while (lo + 1 < hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (compareAt(mid) === undefined) lo = mid;
-        else hi = mid;
+    // Intermediate day/week steps can overflow at the global endpoints while
+    // remaining evaluable throughout an interior interval.
+    const validDomain = dayWeekValidOrdinalInterval(bound.expression, maxOrdinal);
+    if (validDomain.kind === "empty") return { kind: "unresolved", reason: "date-limit" };
+    if (validDomain.kind === "valid") {
+      minOrdinal = validDomain.minimum;
+      maxOrdinal = validDomain.maximum;
+    } else {
+      if (compareAt(minOrdinal) === undefined) {
+        if (compareAt(maxOrdinal) === undefined) return { kind: "unresolved", reason: "date-limit" };
+        let lo = minOrdinal - 1;
+        let hi = maxOrdinal;
+        while (lo + 1 < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (compareAt(mid) === undefined) lo = mid;
+          else hi = mid;
+        }
+        minOrdinal = hi;
       }
-      minOrdinal = hi;
-    }
-    if (compareAt(maxOrdinal) === undefined) {
-      let lo = minOrdinal;
-      let hi = maxOrdinal + 1;
-      while (lo + 1 < hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (compareAt(mid) === undefined) hi = mid;
-        else lo = mid;
+      if (compareAt(maxOrdinal) === undefined) {
+        let lo = minOrdinal;
+        let hi = maxOrdinal + 1;
+        while (lo + 1 < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (compareAt(mid) === undefined) hi = mid;
+          else lo = mid;
+        }
+        maxOrdinal = lo;
       }
-      maxOrdinal = lo;
     }
     let first: number;
     let last: number;
