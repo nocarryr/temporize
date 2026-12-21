@@ -86,6 +86,7 @@ interface MomentState {
   readonly asserted: DateValue | undefined;
   readonly assertionIds: readonly EntityId[];
   readonly relative: boolean;
+  readonly hasUnmatchedOffsetBound: boolean;
   readonly incompatible: boolean;
 }
 
@@ -149,20 +150,19 @@ export function resolveCalendarDurationsWithOrderAnchors(
       analysis.kind === "unresolved" ? analysis.knownRange : undefined;
     const incompatible = analysis.kind === "contradiction" || !rangeHasDate(range);
     const asserted = range === undefined ? undefined : singleDateInRange(range);
-    const relative = analysis.kind === "unresolved" && analysis.reason === "relative-reference" &&
-      analysis.relativeBounds.some((bound) => {
-        if (bound.offset !== undefined) {
-          const hasMatchingEdge = edges.some((edge) => {
-            if (edge.id !== bound.assertionId || edge.start.id !== bound.reference.id ||
-                edge.end.id !== moment.id || edge.durationSpecification?.kind !== "bounded") return false;
-            return bound.direction === "minimum"
-              ? edge.durationSpecification.bounds.minimum !== undefined
-              : edge.durationSpecification.bounds.maximum !== undefined;
-          });
-          return !hasMatchingEdge;
-        }
-        return true;
-      });
+    const relativeBounds = analysis.kind === "unresolved" && analysis.reason === "relative-reference"
+      ? analysis.relativeBounds
+      : [];
+    const hasUnmatchedOffsetBound = relativeBounds.some((bound) =>
+      bound.offset !== undefined && !edges.some((edge) => {
+        if (edge.id !== bound.assertionId || edge.start.id !== bound.reference.id ||
+            edge.end.id !== moment.id || edge.durationSpecification?.kind !== "bounded") return false;
+        return bound.direction === "minimum"
+          ? edge.durationSpecification.bounds.minimum !== undefined
+          : edge.durationSpecification.bounds.maximum !== undefined;
+      }));
+    const relative = relativeBounds.some((bound) => bound.offset === undefined) ||
+      hasUnmatchedOffsetBound;
     const assertionIds = moment.specifications.flatMap((specification) => {
       if (specification.kind === "exact") return [specification.id];
       if (specification.kind !== "bounded") return [];
@@ -171,7 +171,9 @@ export function resolveCalendarDurationsWithOrderAnchors(
         ? [specification.id]
         : [];
     });
-    states.set(moment.id, { range, asserted, assertionIds, relative, incompatible });
+    states.set(moment.id, {
+      range, asserted, assertionIds, relative, hasUnmatchedOffsetBound, incompatible,
+    });
     incoming.set(moment.id, []);
     outgoing.set(moment.id, []);
     if (incompatible) contradictions.push({ reason: "incompatible-specifications", momentId: moment.id });
@@ -643,7 +645,8 @@ export function resolveCalendarDurationsWithOrderAnchors(
     const hasOffsetProjection = feasibleRange !== undefined &&
       (incoming.get(id) ?? []).some((edge) => edge.durationSpecification !== undefined);
     if (!invalid && (!incomplete || inverseSeeds.has(id)) &&
-        (!state.relative || orderAnchor !== undefined || hasOffsetProjection)) {
+        (!state.relative ||
+          (!state.hasUnmatchedOffsetBound && (orderAnchor !== undefined || hasOffsetProjection)))) {
       for (const provenance of inheritedOrderProvenance) {
         if (!provenances.includes(provenance)) provenances.push(provenance);
       }

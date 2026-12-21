@@ -82,16 +82,62 @@ describe("resolveCalendarDurations", () => {
     expect(resultFor(unresolved, "floating").duration).toMatchObject({ kind: "unresolved", reason: "missing-anchor" });
   });
 
-  it("keeps offset-bearing reference bounds unresolved without their generated edge", () => {
+  it("requires a generated edge matching an offset bound's assertion, reference, and direction", () => {
     const anchor = moment("unprovided-offset-anchor", [{ ...exact("2020-01-01"), id: id("anchor-exact") }]);
+    const otherAnchor = moment("other-offset-anchor", [{ ...exact("2020-01-01"), id: id("other-anchor-exact") }]);
     const subject = moment("unprovided-offset-subject", [{
       kind: "bounded", id: id("unprovided-offset-bound"), provenance: authored,
       range: { minimum: { kind: "reference", reference: ref("unprovided-offset-anchor"), inclusive: true,
         offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: authored } } },
     }]);
-    const result = resolve([anchor, subject], [], []);
-    expect(result.status).toBe("unresolved");
-    expect(result.unresolved).toContainEqual({ reason: "relative-bound", momentId: subject.id });
+    const generatedEdge = (
+      overrides: Partial<CalendarDurationConstraint> = {},
+    ): CalendarDurationConstraint => ({
+      id: id("unprovided-offset-bound"),
+      start: ref("unprovided-offset-anchor"),
+      end: ref("unprovided-offset-subject"),
+      duration: { kind: "duration", id: id("unprovided-offset-duration") },
+      durationSpecification: {
+        kind: "bounded",
+        bounds: {
+          minimum: {
+            expression: { components: [{ unit: "days", value: 3 }] },
+            inclusive: true,
+          },
+        },
+        provenance: authored,
+      },
+      provenance: authored,
+      ...overrides,
+    });
+    const mismatches: readonly (readonly CalendarDurationConstraint[])[] = [
+      [],
+      [generatedEdge({ id: id("other-offset-bound") })],
+      [generatedEdge({ start: ref("other-offset-anchor") })],
+      [generatedEdge({
+        durationSpecification: {
+          kind: "bounded",
+          bounds: {
+            maximum: {
+              expression: { components: [{ unit: "days", value: 3 }] },
+              inclusive: true,
+            },
+          },
+          provenance: authored,
+        },
+      })],
+    ];
+    for (const constraints of mismatches) {
+      const result = resolve([anchor, otherAnchor, subject], [], constraints);
+      expect(result.status).toBe("unresolved");
+      expect(result.unresolved).toContainEqual({ reason: "relative-bound", momentId: subject.id });
+      expect(resultFor(result, "unprovided-offset-subject").bounded).toBeUndefined();
+    }
+
+    const matched = resolve([anchor, otherAnchor, subject], [], [generatedEdge()]);
+    expect(matched.unresolved).not.toContainEqual({ reason: "relative-bound", momentId: subject.id });
+    expect(resultFor(matched, "unprovided-offset-subject").bounded?.range.lower?.value.toString())
+      .toBe("2020-01-04");
   });
 
   it("projects exact calendar durations from bounded Moment positions with Temporal month semantics", () => {
