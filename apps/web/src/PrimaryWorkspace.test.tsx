@@ -566,16 +566,32 @@ describe("primary workspace", () => {
           },
         },
       }],
-    } as Doc<"moments">, beta]);
+    }, beta]);
     view.rerender(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      changes: [expect.objectContaining({
-        minimum: expect.objectContaining({ offset: offset(2) }),
-        maximum: expect.objectContaining({ offset: offset(3) }),
-      })],
-    })));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
+        minimum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(2),
+        },
+        maximum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(3),
+        },
+      }],
+    }));
   });
 
   it("preserves explicit offset removal while refreshing the opposite bound", async () => {
@@ -629,20 +645,31 @@ describe("primary workspace", () => {
           },
         },
       }],
-    } as Doc<"moments">, beta]);
+    }, beta]);
     view.rerender(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      changes: [expect.objectContaining({
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: alpha._id,
+      name: "Alpha",
+      changes: [{
+        kind: "bounded",
+        assertionId: "a-assertion",
         minimum: {
           kind: "reference",
           reference: { kind: "moment", id: beta.entityId },
           inclusive: true,
         },
-        maximum: expect.objectContaining({ offset: offset(3) }),
-      })],
-    })));
+        maximum: {
+          kind: "reference",
+          reference: { kind: "moment", id: beta.entityId },
+          inclusive: true,
+          offset: offset(3),
+        },
+      }],
+    }));
   });
 
   it("blocks selection changes while creation is in flight", async () => {
