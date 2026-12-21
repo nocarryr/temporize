@@ -124,6 +124,14 @@ describe("evaluateCalendarDurationExpressions", () => {
       expect(result.kind).toBe("derived");
       if (result.kind !== "derived") throw new Error(`Expected a derived ${test.side}.`);
       expect(result.expectedStart[test.endpoint]?.value.toString()).toBe(test.expected);
+      expect(result.expectedStart.lower?.value.toString()).toBe(
+        test.side === "minimum" ? "-271821-04-20" : test.expected,
+      );
+      expect(result.expectedStart.lower?.inclusive).toBe(true);
+      expect(result.expectedStart.upper?.value.toString()).toBe(
+        test.side === "minimum" ? test.expected : "+275760-09-12",
+      );
+      expect(result.expectedStart.upper?.inclusive).toBe(true);
     }
 
     const noValidDate = evaluateInverseBoundedCalendarDurationConstraint(constraint, {

@@ -285,9 +285,10 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
     }
     return {
       kind: "derived",
-      expectedStart: minimum !== undefined
-        ? { upper: { value: dateAtOrdinal(last), inclusive: true } }
-        : { lower: { value: dateAtOrdinal(first), inclusive: true } },
+      expectedStart: {
+        lower: { value: dateAtOrdinal(first), inclusive: true },
+        upper: { value: dateAtOrdinal(last), inclusive: true },
+      },
       provenance: thresholdProvenance,
     };
   }
