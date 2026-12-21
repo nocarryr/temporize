@@ -160,6 +160,100 @@ describe("evaluateCalendarDurationExpressions", () => {
     expect(noSatisfiedInequality.kind).toBe("contradiction");
   });
 
+  it("refines mixed-component evaluable domains before one-sided thresholds", () => {
+    const provenance = { kind: "authored" } as const;
+    const constraint: CalendarDurationConstraint = {
+      id: parseEntityId("mixed-domain-edge"), start: { kind: "moment", id: parseEntityId("start") },
+      end: { kind: "moment", id: parseEntityId("end") },
+      duration: { kind: "duration", id: parseEntityId("mixed-domain-duration") }, provenance,
+    };
+    const inverse = (
+      expression: CalendarDurationExpression,
+      side: "minimum" | "maximum",
+      inclusive: boolean,
+      end: Temporal.PlainDate,
+    ) => evaluateInverseBoundedCalendarDurationConstraint(constraint, {
+      id: constraint.duration.id,
+      kind: "duration",
+      name: "Mixed domain",
+      provenance,
+      bounds: side === "minimum"
+        ? { minimum: { expression, inclusive } }
+        : { maximum: { expression, inclusive } },
+    }, end);
+    const expectEndpoint = (
+      expression: CalendarDurationExpression,
+      side: "minimum" | "maximum",
+      inclusive: boolean,
+      endpoint: "lower" | "upper",
+      expected: string,
+      end = Temporal.PlainDate.from("2020-03-01"),
+    ) => {
+      const result = inverse(expression, side, inclusive, end);
+      expect(result.kind).toBe("derived");
+      if (result.kind !== "derived") throw new Error(`Expected a derived ${side}.`);
+      expect(result.expectedStart[endpoint]?.value.toString()).toBe(expected);
+    };
+    const boundaries = [
+      { side: "minimum", inclusive: true, endpoint: "upper", expected: "2020-02-03" },
+      { side: "minimum", inclusive: false, endpoint: "upper", expected: "2020-02-02" },
+      { side: "maximum", inclusive: true, endpoint: "lower", expected: "2020-02-03" },
+      { side: "maximum", inclusive: false, endpoint: "lower", expected: "2020-02-04" },
+    ] as const;
+    const expressions: CalendarDurationExpression[] = [
+      { components: [{ unit: "days", value: -2 }, { unit: "months", value: 1 }] },
+      { components: [{ unit: "months", value: 1 }, { unit: "days", value: -2 }] },
+    ];
+    for (const expression of expressions) {
+      for (const boundary of boundaries) {
+        expectEndpoint(
+          expression,
+          boundary.side,
+          boundary.inclusive,
+          boundary.endpoint,
+          boundary.expected,
+        );
+      }
+    }
+
+    const skewed: CalendarDurationExpression = {
+      components: [{ unit: "days", value: -120_000_000 }, { unit: "months", value: 2_000_000 }],
+    };
+    expectEndpoint(skewed, "minimum", true, "upper", "+163902-05-05");
+    expectEndpoint(skewed, "maximum", true, "lower", "+163902-05-05");
+
+    const mixedSigns: CalendarDurationExpression = {
+      components: [
+        { unit: "weeks", value: 2 },
+        { unit: "months", value: -1 },
+        { unit: "days", value: -3 },
+      ],
+    };
+    expectEndpoint(mixedSigns, "minimum", true, "upper", "2020-03-21");
+    expectEndpoint(mixedSigns, "maximum", true, "lower", "2020-03-21");
+
+    const empty: CalendarDurationExpression = {
+      components: [{ unit: "days", value: -300_000_000 }, { unit: "months", value: 1 }],
+    };
+    expect(inverse(empty, "minimum", true, Temporal.PlainDate.from("2020-03-01")))
+      .toEqual({ kind: "unresolved", reason: "date-limit" });
+    expect(inverse(empty, "maximum", true, Temporal.PlainDate.from("2020-03-01")))
+      .toEqual({ kind: "unresolved", reason: "date-limit" });
+
+    expect(inverse(
+      expressions[0]!,
+      "minimum",
+      true,
+      Temporal.PlainDate.from("-271821-04-19"),
+    ).kind).toBe("contradiction");
+    expect(inverse(
+      expressions[0]!,
+      "maximum",
+      false,
+      Temporal.PlainDate.from("+275760-09-13"),
+    ).kind).toBe("contradiction");
+  });
+
   it("cross-checks bounded inverses against forward evaluation for signed ranges", () => {
     const provenance = { kind: "authored" } as const;
     const constraint: CalendarDurationConstraint = {
