@@ -12,6 +12,7 @@ import type {
 } from "@temporize/core";
 import {
   evaluateBoundedCalendarDurationConstraint,
+  evaluateCalendarDurationBounds,
   evaluateCalendarDurationConstraint,
   evaluateCalendarDurationExpressions,
   evaluateInverseBoundedCalendarDurationConstraint,
@@ -743,7 +744,9 @@ export function resolveMomentDuration(
     if (duration.kind === "bounded" && duration.bounds.minimum !== undefined &&
         duration.bounds.maximum !== undefined) {
       const dayWeekTotal = (expression: CalendarDurationExpression) => {
-        if (expression.components.some((component) => component.unit !== "days" && component.unit !== "weeks")) {
+        if (expression.components.some((component) =>
+          !Number.isSafeInteger(component.value) ||
+          (component.unit !== "days" && component.unit !== "weeks"))) {
           return undefined;
         }
         return expression.components.reduce((total, component) =>
@@ -774,6 +777,39 @@ export function resolveMomentDuration(
       }),
     };
     if (!rangeHasDate(includedStartRange)) return { kind: "contradiction", provenance };
+    if (duration.kind === "bounded" && duration.bounds.minimum !== undefined &&
+        duration.bounds.maximum !== undefined) {
+      const evaluatesFeasibly = (start: DateValue) => {
+        const evaluation = evaluateCalendarDurationBounds(duration.bounds, start);
+        if (evaluation.kind === "unresolved") {
+          throw new RangeError("Duration anchor is unavailable.");
+        }
+        return evaluation.kind === "resolved";
+      };
+      const lowerStart = includedStartRange.lower?.value;
+      const upperStart = includedStartRange.upper?.value;
+      if (
+        (lowerStart === undefined || !evaluatesFeasibly(lowerStart)) &&
+        (upperStart === undefined || !evaluatesFeasibly(upperStart))
+      ) {
+        const first = lowerStart ?? upperStart!;
+        const direction = lowerStart === undefined ? -1 : 1;
+        const boundary = lowerStart === undefined ? earliestDate : latestDate;
+        const rangeEnd = lowerStart === undefined ? upperStart! : lowerStart;
+        const availableDays = lowerStart !== undefined && upperStart !== undefined
+          ? lowerStart.until(upperStart, { largestUnit: "day" }).days
+          : Math.abs(first.until(boundary, { largestUnit: "day" }).days);
+        // The starting date was already checked. Search at most one complete
+        // 400-year Gregorian cycle beyond it.
+        const daysToCheck = Math.min(availableDays, 146_096);
+        let feasible = false;
+        for (let offset = 1; offset <= daysToCheck && !feasible; offset += 1) {
+          const start = rangeEnd.add({ days: direction * offset });
+          feasible = evaluatesFeasibly(start);
+        }
+        if (!feasible) return { kind: "contradiction", provenance };
+      }
+    }
     const shift = (value: DateValue, expression: CalendarDurationExpression) => {
       const evaluation = evaluateCalendarDurationExpressions([expression], value);
       if (evaluation.kind !== "resolved") throw new RangeError("Duration anchor is unavailable.");
