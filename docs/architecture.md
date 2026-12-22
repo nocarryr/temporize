@@ -19,6 +19,11 @@ Temporize consists of three primary architectural layers:
 3. **Presentation Layer** — communicates temporal information to users and external consumers.
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
+
 flowchart TB
     subgraph P["Persistence Layer"]
         DB["Schema & Documents"]
