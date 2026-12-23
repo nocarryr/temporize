@@ -1,14 +1,11 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type {
-  BoundedCalendarDuration,
-  CalendarDurationConstraint,
+  CalendarDuration,
   CalendarDurationExpression,
-  DefinedCalendarDuration,
   DerivedProvenance,
   EntityId,
   MomentEntity,
   MomentDuration,
-  UnresolvedCalendarDuration,
 } from "@temporize/core";
 import {
   evaluateBoundedCalendarDurationConstraint,
@@ -18,6 +15,7 @@ import {
   evaluateInverseBoundedCalendarDurationConstraint,
   evaluateInverseCalendarDurationRangeConstraint,
 } from "./calendarDurations.js";
+import type { CalendarDurationResolutionConstraint } from "./calendarDurations.js";
 import { analyzeCalculationDependencies } from "./dependencies.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
 import { intersectRanges } from "./ranges.js";
@@ -112,16 +110,16 @@ const compareIds = (left: EntityId, right: EntityId): number =>
  */
 export function resolveCalendarDurations(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
-  constraints: readonly CalendarDurationConstraint[],
+  durations: ReadonlyMap<EntityId, CalendarDuration>,
+  constraints: readonly CalendarDurationResolutionConstraint[],
 ): CalendarResolution {
   return resolveCalendarDurationsWithOrderAnchors(moments, durations, constraints, new Map());
 }
 
 export function resolveCalendarDurationsWithOrderAnchors(
   moments: ReadonlyMap<EntityId, MomentEntity<DateValue>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
-  constraints: readonly CalendarDurationConstraint[],
+  durations: ReadonlyMap<EntityId, CalendarDuration>,
+  constraints: readonly CalendarDurationResolutionConstraint[],
   orderAnchors: ReadonlyMap<EntityId, CalendarOrderAnchor>,
 ): CalendarResolution {
   for (const [id, moment] of moments) {
@@ -138,7 +136,7 @@ export function resolveCalendarDurationsWithOrderAnchors(
   const contradictions: CalendarResolutionIssue[] = [];
   const unresolved: CalendarResolutionIssue[] = [];
   const states = new Map<EntityId, MomentState>();
-  const incoming = new Map<EntityId, CalendarDurationConstraint[]>();
+  const incoming = new Map<EntityId, CalendarDurationResolutionConstraint[]>();
   const outgoing = new Map<EntityId, EntityId[]>();
 
   for (const moment of orderedMoments) {
@@ -248,8 +246,8 @@ export function resolveCalendarDurationsWithOrderAnchors(
   }
 
   // Asserted endpoints can be checked independently even inside blocked cycles.
-  const checked = new Set<CalendarDurationConstraint>();
-  const failedChecks = new Set<CalendarDurationConstraint>();
+  const checked = new Set<CalendarDurationResolutionConstraint>();
+  const failedChecks = new Set<CalendarDurationResolutionConstraint>();
   const invalidAssertions = new Set<EntityId>();
   for (const edge of edges) {
     const start = states.get(edge.start.id);
@@ -841,9 +839,9 @@ export function resolveMomentDuration(
 }
 
 function durationForEdge(
-  edge: CalendarDurationConstraint,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
-): DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration | undefined {
+  edge: CalendarDurationResolutionConstraint,
+  durations: ReadonlyMap<EntityId, CalendarDuration>,
+): CalendarDuration | undefined {
   const specification = edge.durationSpecification;
   if (specification === undefined) return durations.get(edge.duration.id);
   const base = {

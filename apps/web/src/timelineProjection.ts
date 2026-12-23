@@ -1,14 +1,12 @@
 import {
   parseEntityId,
   type BoundEndpoint,
-  type BoundedCalendarDuration,
+  type CalendarDuration,
   type CalendarDurationConstraint,
-  type DefinedCalendarDuration,
   type EntityId,
   type MomentConstraint,
   type MomentEntity,
   type TemporalSpecification,
-  type UnresolvedCalendarDuration,
 } from "@temporize/core";
 import {
   analyzeCalendarMomentModel,
@@ -71,7 +69,7 @@ export function projectTimeline(
       ...(moment.duration === undefined ? {} : { duration: moment.duration }),
     }];
   }));
-  const durationMap = new Map<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>(
+  const durationMap = new Map<EntityId, CalendarDuration>(
     durations.map((duration) => {
       const id = parseEntityId(duration.entityId);
       const base = { id, kind: "duration" as const, name: duration.name, provenance: duration.provenance };

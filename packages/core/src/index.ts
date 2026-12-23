@@ -3,6 +3,7 @@ export type { MomentEntity } from "./entities.js";
 export type { MomentConstraint, MomentRelation } from "./constraints.js";
 export type {
   BoundedCalendarDuration,
+  CalendarDuration,
   CalendarDurationBound,
   CalendarDurationBounds,
   CalendarDurationComponent,
@@ -19,6 +20,7 @@ export { isValidMomentDurationOffset } from "./calendarDurations.js";
 export { createEntityId, parseEntityId } from "./identity.js";
 export type {
   EntityId,
+  EntityKey,
   EntityReference,
   NamedEntity,
 } from "./identity.js";
