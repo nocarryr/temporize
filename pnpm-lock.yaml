@@ -308,6 +308,9 @@ importers:
       '@temporize/engine':
         specifier: workspace:*
         version: link:packages/engine
+      '@temporize/persistence':
+        specifier: workspace:*
+        version: link:packages/persistence
       '@temporize/serialization':
         specifier: workspace:*
         version: link:packages/serialization
@@ -380,6 +383,9 @@ importers:
       '@temporize/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@temporize/persistence':
+        specifier: workspace:*
+        version: link:../../packages/persistence
       '@xyflow/react':
         specifier: 'catalog:'
         version: 13.1.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -437,6 +443,12 @@ importers:
       '@js-temporal/polyfill':
         specifier: ^0.5.1
         version: 0.5.1
+      '@temporize/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/persistence:
+    dependencies:
       '@temporize/core':
         specifier: workspace:*
         version: link:../core

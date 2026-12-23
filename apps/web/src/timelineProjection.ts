@@ -13,8 +13,8 @@ import {
   parseIsoPlainDate,
   type LiteralRange,
 } from "@temporize/engine";
+import { authoredMomentSpecifications } from "@temporize/persistence";
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { authoredMomentSpecifications } from "../../../convex/momentSpecifications";
 import { authoredExactDate } from "./momentDisplay";
 import type { MomentResolution } from "./momentDisplay";
 

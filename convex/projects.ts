@@ -1,15 +1,15 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
-  type CalendarDurationConstraint,
-  type BoundedCalendarDuration,
   type CalendarDurationBound,
   type CalendarDurationBounds,
-  type DefinedCalendarDuration,
-  type UnresolvedCalendarDuration,
-  parseEntityId,
-  type MomentConstraint,
   type MomentEntity,
 } from "@temporize/core";
+import {
+  toCalendarDuration,
+  toDurationConstraint,
+  toMomentConstraint,
+  toMomentEntity,
+} from "@temporize/persistence";
 import {
   PROJECT_ARCHIVE_LIMITS,
   parseProjectArchive,
@@ -28,10 +28,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import {
-  authoredMomentSpecifications,
-  momentSpecificationsForStorage,
-} from "./momentSpecifications";
+import { momentSpecificationsForStorage } from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
 
@@ -217,64 +214,11 @@ export const exportArchive = query({
 
       return {
         name: timeline.name,
-        moments: timelineMoments.map(
-          (moment): MomentEntity<string> => ({
-            id: parseEntityId(moment.entityId),
-            kind: "moment",
-            name: moment.name,
-            specifications: authoredMomentSpecifications(moment),
-            ...(moment.duration === undefined ? {} : { duration: moment.duration }),
-          }),
-        ),
-        constraints: timelineMomentConstraints.map(
-          (constraint): MomentConstraint => ({
-            id: parseEntityId(constraint.constraintId),
-            subject: {
-              id: parseEntityId(constraint.subjectEntityId),
-              kind: "moment",
-            },
-            relation: constraint.relation,
-            reference: {
-              id: parseEntityId(constraint.referenceEntityId),
-              kind: "moment",
-            },
-            ...(constraint.offset === undefined ? {} : { offset: constraint.offset }),
-            provenance: constraint.provenance,
-          }),
-        ),
-        durations: timelineDurations.map((duration): DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration => {
-          if (Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
-              Number(duration.unresolved === true) !== 1) {
-            throw new Error("Duration must have exactly one specification.");
-          }
-          const base = {
-            id: parseEntityId(duration.entityId),
-            kind: "duration" as const,
-            name: duration.name,
-            provenance: duration.provenance,
-          };
-          if (duration.unresolved === true) return { ...base, unresolved: true };
-          if (duration.bounds !== undefined) return { ...base, bounds: duration.bounds };
-          if (duration.components === undefined) throw new Error("Duration expression is missing.");
-          return { ...base, expression: { components: duration.components } };
-        }),
+        moments: timelineMoments.map(toMomentEntity),
+        constraints: timelineMomentConstraints.map(toMomentConstraint),
+        durations: timelineDurations.map(toCalendarDuration),
         durationConstraints: timelineDurationConstraints.map(
-          (constraint): CalendarDurationConstraint => ({
-            id: parseEntityId(constraint.constraintId),
-            start: {
-              id: parseEntityId(constraint.startEntityId),
-              kind: "moment",
-            },
-            end: {
-              id: parseEntityId(constraint.endEntityId),
-              kind: "moment",
-            },
-            duration: {
-              id: parseEntityId(constraint.durationEntityId),
-              kind: "duration",
-            },
-            provenance: constraint.provenance,
-          }),
+          toDurationConstraint,
         ),
       };
     });
