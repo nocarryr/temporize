@@ -1,11 +1,11 @@
 import {
   type BoundedCalendarDuration,
+  type CalendarDuration,
   type CalendarDurationBound,
   type CalendarDurationBounds,
   type CalendarDurationConstraint,
   type CalendarDurationUnit,
   type DefinedCalendarDuration,
-  type UnresolvedCalendarDuration,
   parseEntityId,
   type AuthoredProvenance,
   type BoundEndpoint,
@@ -47,10 +47,7 @@ const CALENDAR_DURATION_UNITS = new Set<CalendarDurationUnit>([
 
 type JsonObject = Record<string, unknown>;
 type ModernVersion = 2 | 3 | 4 | 5 | 6;
-type ArchiveDuration =
-  | DefinedCalendarDuration
-  | BoundedCalendarDuration
-  | UnresolvedCalendarDuration;
+type ArchiveDuration = CalendarDuration;
 type DurationParser<T extends ArchiveDuration> = (
   value: unknown,
   path: string,

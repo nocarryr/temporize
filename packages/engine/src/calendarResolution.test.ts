@@ -13,6 +13,7 @@ import {
   resolveCalendarDurations,
   resolveCalendarDurationsWithOrderAnchors,
 } from "./calendarResolution.js";
+import type { CalendarDurationResolutionConstraint } from "./calendarDurations.js";
 
 const id = parseEntityId;
 const date = (value: string) => Temporal.PlainDate.from(value);
@@ -52,7 +53,7 @@ const byId = <T extends { readonly id: ReturnType<typeof id> }>(items: readonly 
 const resolve = (
   moments: readonly MomentEntity<Temporal.PlainDate>[],
   durations: readonly (DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration)[],
-  constraints: readonly CalendarDurationConstraint[],
+  constraints: readonly CalendarDurationResolutionConstraint[],
 ) => resolveCalendarDurations(byId(moments), byId(durations), constraints);
 const resultFor = (result: ReturnType<typeof resolve>, name: string) =>
   result.moments.find((entry) => entry.moment.id === id(name))!;
@@ -91,8 +92,8 @@ describe("resolveCalendarDurations", () => {
         offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: authored } } },
     }]);
     const generatedEdge = (
-      overrides: Partial<CalendarDurationConstraint> = {},
-    ): CalendarDurationConstraint => ({
+      overrides: Partial<CalendarDurationResolutionConstraint> = {},
+    ): CalendarDurationResolutionConstraint => ({
       id: id("unprovided-offset-bound"),
       start: ref("unprovided-offset-anchor"),
       end: ref("unprovided-offset-subject"),
@@ -110,7 +111,7 @@ describe("resolveCalendarDurations", () => {
       provenance: authored,
       ...overrides,
     });
-    const mismatches: readonly (readonly CalendarDurationConstraint[])[] = [
+    const mismatches: readonly (readonly CalendarDurationResolutionConstraint[])[] = [
       [],
       [generatedEdge({ id: id("other-offset-bound") })],
       [generatedEdge({ start: ref("other-offset-anchor") })],

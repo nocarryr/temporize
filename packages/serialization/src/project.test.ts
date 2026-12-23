@@ -1,5 +1,6 @@
 import { parseEntityId, type BoundedCalendarDuration } from "@temporize/core";
-import { describe, expect, it } from "vitest";
+import type { CalendarDurationResolutionConstraint } from "@temporize/engine";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   parseProjectArchive,
   ProjectArchiveError,
@@ -303,6 +304,31 @@ function validProjectV6(): PortableProjectV6 {
 }
 
 describe("project archive serialization", () => {
+  it("keeps operational inline duration fields out of portable constraints", () => {
+    type PortableConstraint = PortableProjectV6["timelines"][number]["durationConstraints"][number];
+    expectTypeOf<PortableConstraint["durationSpecification"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<CalendarDurationResolutionConstraint>().not.toMatchTypeOf<PortableConstraint>();
+
+    const project = validProjectV2();
+    const withInline = {
+      ...project,
+      timelines: project.timelines.map((timeline) => ({
+        ...timeline,
+        durationConstraints: timeline.durationConstraints.map((constraint) => ({
+          ...constraint,
+          durationSpecification: { kind: "unresolved", provenance: { kind: "authored" } },
+        })),
+      })),
+    };
+    for (const version of [2, 3, 4, 5, 6]) {
+      expect(() => parseProjectArchive(JSON.stringify({ ...withInline, version })))
+        .toThrow(/unsupported field.*durationSpecification/);
+    }
+    // @ts-expect-error An inline operational edge is not a portable relationship.
+    expect(() => stringifyProjectArchive(withInline))
+      .toThrow(/unsupported field.*durationSpecification/);
+  });
+
   it("round-trips direct exact and bounded Moment duration specifications in v6", () => {
     const project = validProjectV6();
     const archive = stringifyProjectArchive(project);

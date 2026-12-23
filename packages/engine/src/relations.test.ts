@@ -9,6 +9,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   checkMomentConstraints,
+  deriveMomentReferenceConstraints,
   extractMomentReferenceConstraints,
 } from "./relations.js";
 
@@ -138,6 +139,36 @@ describe("checkMomentConstraints", () => {
         },
       ],
     });
+  });
+
+  it("retains each derived order's authored bound side and offset", () => {
+    const subject = moment("subject");
+    const reference = moment("reference");
+    const provenance = { kind: "authored" as const, source: "notes" };
+    const offset = {
+      kind: "exact" as const,
+      expression: { components: [{ unit: "days" as const, value: 3 }] },
+      provenance,
+    };
+    const minimum = { kind: "reference" as const, reference, inclusive: true, offset };
+    const maximum = { kind: "reference" as const, reference, inclusive: false };
+    const assertionId = parseEntityId("assertion");
+    const entity: MomentEntity<number> = {
+      ...subject,
+      name: "Subject",
+      specifications: [{ kind: "bounded", id: assertionId, provenance, range: { minimum, maximum } }],
+    };
+
+    expect(deriveMomentReferenceConstraints(entity)).toEqual([
+      {
+        constraint: { id: assertionId, subject, relation: "atOrAfter", reference, provenance },
+        source: { moment: subject, assertionId, side: "minimum", endpoint: minimum },
+      },
+      {
+        constraint: { id: assertionId, subject, relation: "before", reference, provenance },
+        source: { moment: subject, assertionId, side: "maximum", endpoint: maximum },
+      },
+    ]);
   });
 
   it("identifies a strict cycle", () => {

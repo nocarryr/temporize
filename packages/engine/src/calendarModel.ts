@@ -1,15 +1,14 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type {
-  BoundedCalendarDuration,
+  CalendarDuration,
   CalendarDurationExpression,
   CalendarDurationConstraint,
-  DefinedCalendarDuration,
   EntityId,
   MomentConstraint,
   MomentDurationOffset,
   MomentEntity,
-  UnresolvedCalendarDuration,
 } from "@temporize/core";
+import type { CalendarDurationResolutionConstraint } from "./calendarDurations.js";
 import {
   rangeHasDate,
   resolveCalendarDurations,
@@ -85,7 +84,7 @@ function thresholdDuration(
  */
 export function analyzeCalendarMomentModel(
   moments: ReadonlyMap<EntityId, MomentEntity<Temporal.PlainDate>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
+  durations: ReadonlyMap<EntityId, CalendarDuration>,
   calendarConstraints: readonly CalendarDurationConstraint[],
   momentConstraints: readonly MomentConstraint[],
 ): CalendarMomentModelAnalysis {
@@ -95,7 +94,7 @@ export function analyzeCalendarMomentModel(
     ...momentConstraints,
     ...[...moments.values()].flatMap(extractMomentReferenceConstraints),
   ];
-  const inlineRelationshipOffsets: CalendarDurationConstraint[] = momentConstraints.flatMap((constraint) => {
+  const inlineRelationshipOffsets: CalendarDurationResolutionConstraint[] = momentConstraints.flatMap((constraint) => {
     if (constraint.offset === undefined) return [];
     if (constraint.relation !== "before" && constraint.relation !== "after") {
       throw new Error("A duration offset requires a before or after Moment relationship.");
@@ -111,7 +110,7 @@ export function analyzeCalendarMomentModel(
       provenance: constraint.provenance,
     }];
   });
-  const inlineBoundOffsets: CalendarDurationConstraint[] = [...moments.values()].flatMap((moment) =>
+  const inlineBoundOffsets: CalendarDurationResolutionConstraint[] = [...moments.values()].flatMap((moment) =>
     moment.specifications.flatMap((specification) => {
       if (specification.kind !== "bounded") return [];
       return ([

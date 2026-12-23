@@ -13,6 +13,7 @@ export type {
   CalendarDurationConstraintEvaluation,
   CalendarDurationEvaluation,
   CalendarDurationEvaluationStep,
+  CalendarDurationResolutionConstraint,
   InverseCalendarDurationConstraintEvaluation,
   InverseBoundedCalendarDurationEvaluation,
   InverseCalendarDurationRangeConstraintEvaluation,
@@ -43,11 +44,13 @@ export type {
 } from "./ranges.js";
 export {
   checkMomentConstraints,
+  deriveMomentReferenceConstraints,
   extractMomentReferenceConstraints,
 } from "./relations.js";
 export type {
   MomentConstraintConflict,
   MomentConstraintConsistency,
+  DerivedMomentReferenceConstraint,
 } from "./relations.js";
 export { analyzeMomentSpecifications } from "./specifications.js";
 export type {

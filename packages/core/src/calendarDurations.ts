@@ -13,9 +13,11 @@ export interface CalendarDurationExpression {
 }
 
 /**
- * Duration carried by a Moment, without creating a separate Duration entity.
- * The Moment's position is the start boundary; resolution derives the end
- * boundary as data without introducing another Moment into the graph.
+ * An authored inline calendar duration without a separate Duration entity.
+ *
+ * @remarks
+ * Its role depends on context: a Moment span and a relationship offset share
+ * this shape but express different temporal meanings.
  */
 export type CalendarDurationSpecification =
   | { readonly kind: "exact"; readonly expression: CalendarDurationExpression; readonly provenance: AuthoredProvenance }
@@ -28,7 +30,16 @@ export type MomentDuration = CalendarDurationSpecification;
 /** Duration offset between two Moment positions; it does not describe either Moment's span. */
 export type MomentDurationOffset = CalendarDurationSpecification;
 
-/** Moment relationship offsets are non-negative distances from their threshold. */
+/**
+ * Checks whether a Moment offset has valid non-negative components.
+ *
+ * @remarks
+ * An unresolved offset is valid. Exact and present bounded expressions must
+ * be nonempty and contain only non-negative safe integers.
+ *
+ * @param offset - The authored offset to validate.
+ * @returns Whether the offset meets the component and expression constraints.
+ */
 export function isValidMomentDurationOffset(offset: MomentDurationOffset): boolean {
   if (offset.kind === "unresolved") return true;
   const expressions = offset.kind === "exact"
@@ -73,12 +84,26 @@ export interface UnresolvedCalendarDuration extends NamedEntity<"duration"> {
   readonly provenance: AuthoredProvenance;
 }
 
+/**
+ * An authored Duration entity with an exact expression, bounds, or an
+ * explicitly unresolved specification.
+ */
+export type CalendarDuration =
+  | DefinedCalendarDuration
+  | BoundedCalendarDuration
+  | UnresolvedCalendarDuration;
+
+/**
+ * An authored relationship between two Moments and a separate Duration entity.
+ *
+ * @remarks
+ * The Duration constrains the end relative to the start; this relationship
+ * does not contain an engine-generated inline offset.
+ */
 export interface CalendarDurationConstraint {
   readonly id: EntityId;
   readonly start: EntityReference<"moment">;
   readonly end: EntityReference<"moment">;
   readonly duration: EntityReference<"duration">;
-  /** Internal inline value used when a Moment relationship carries its own offset. */
-  readonly durationSpecification?: MomentDurationOffset;
   readonly provenance: AuthoredProvenance;
 }
