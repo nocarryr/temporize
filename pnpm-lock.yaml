@@ -446,6 +446,9 @@ importers:
       '@temporize/core':
         specifier: workspace:*
         version: link:../core
+      '@temporize/persistence':
+        specifier: workspace:*
+        version: link:../persistence
 
   packages/persistence:
     dependencies:

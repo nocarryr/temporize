@@ -77,3 +77,26 @@ export type {
   CalculationDependencyCycle,
 } from "./dependencies.js";
 export { parseIsoPlainDate } from "./dates.js";
+export { buildCanonicalTemporalModel } from "./canonicalModel.js";
+export type {
+  CanonicalDiagnostic,
+  CanonicalDuration,
+  CanonicalDurationConstraint,
+  CanonicalDurationConstraintInterpretation,
+  CanonicalDurationInterpretation,
+  CanonicalEntity,
+  CanonicalEntityKind,
+  CanonicalEntityLookup,
+  CanonicalMoment,
+  CanonicalMomentConstraint,
+  CanonicalMomentConstraintInterpretation,
+  CanonicalMomentInterpretation,
+  CanonicalMomentReferenceRelationship,
+  CanonicalTarget,
+  CanonicalTemporalModel,
+  CanonicalTemporalModelInput,
+  CanonicalWorkspaceScope,
+  DeepReadonly,
+  TemporalInterpretationOrigin,
+  TemporalInterpretationStatus,
+} from "./canonicalModel.js";
