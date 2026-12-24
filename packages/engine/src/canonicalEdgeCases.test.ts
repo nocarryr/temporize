@@ -1,4 +1,3 @@
-import { Temporal } from "@js-temporal/polyfill";
 import { parseEntityId } from "@temporize/core";
 import type {
   AuthoredWorkspaceDocuments,
@@ -174,15 +173,18 @@ describe("canonical builder edge contracts", () => {
       origin: "derived",
       range: {
         lower: {
-          value: Temporal.PlainDate.from("2020-01-02"),
           inclusive: true,
         },
         upper: {
-          value: Temporal.PlainDate.from("2020-01-05"),
           inclusive: false,
         },
       },
     });
+    if (interpretation?.status !== "bounded") {
+      throw new Error("Expected bounded interpretation.");
+    }
+    expect(interpretation.range.lower?.value.toString()).toBe("2020-01-02");
+    expect(interpretation.range.upper?.value.toString()).toBe("2020-01-05");
     expect(interpretation?.provenance.flatMap((entry) =>
       entry.kind === "derived" ? entry.inputs : [],
     )).toEqual(expect.arrayContaining([
@@ -239,19 +241,22 @@ describe("canonical builder edge contracts", () => {
       status: "exact",
       origin: "specified",
       conditional: false,
-      value: Temporal.PlainDate.from("2020-01-03"),
       range: {
         lower: {
-          value: Temporal.PlainDate.from("2020-01-03"),
           inclusive: true,
         },
         upper: {
-          value: Temporal.PlainDate.from("2020-01-03"),
           inclusive: true,
         },
       },
       provenance: [],
     });
+    if (canonicalEnd?.interpretation.status !== "exact") {
+      throw new Error("Expected exact interpretation.");
+    }
+    expect(canonicalEnd.interpretation.value.toString()).toBe("2020-01-03");
+    expect(canonicalEnd.interpretation.range.lower?.value.toString()).toBe("2020-01-03");
+    expect(canonicalEnd.interpretation.range.upper?.value.toString()).toBe("2020-01-03");
   });
 
   it("retains partial relationship records without turning missing targets into entities", () => {
@@ -345,9 +350,12 @@ describe("canonical builder edge contracts", () => {
       status: "exact",
       origin: "specified",
       conditional: false,
-      value: Temporal.PlainDate.from("2020-02-29"),
       provenance: [],
     });
+    if (canonical.interpretation.status !== "exact") {
+      throw new Error("Expected exact interpretation.");
+    }
+    expect(canonical.interpretation.value.toString()).toBe("2020-02-29");
     expect(canonical.interpretation.diagnostics).toContainEqual(
       expect.objectContaining({
         severity: "unresolved",
@@ -408,11 +416,11 @@ describe("canonical builder edge contracts", () => {
       status: "exact",
       origin: "derived",
       conditional: true,
-      value: Temporal.PlainDate.from("2020-02-29"),
     });
     if (canonicalEnd?.interpretation.status !== "exact") {
       throw new Error(`Expected exact end interpretation, got ${canonicalEnd?.interpretation.status}.`);
     }
+    expect(canonicalEnd.interpretation.value.toString()).toBe("2020-02-29");
     const provenance = canonicalEnd.interpretation.provenance;
     expect(provenance).toHaveLength(1);
     expect(provenance[0]?.kind).toBe("derived");
@@ -1115,9 +1123,12 @@ describe("canonical builder edge contracts", () => {
       status: "exact",
       origin: "specified",
       conditional: false,
-      value: Temporal.PlainDate.from("2020-01-01"),
       diagnostics: [],
     });
+    if (canonical.interpretation.status !== "exact") {
+      throw new Error("Expected exact interpretation.");
+    }
+    expect(canonical.interpretation.value.toString()).toBe("2020-01-01");
     expect(canonical.source).toEqual(start);
     expect(canonical.authored.duration).toEqual(start.duration);
     expect(canonical.authored.duration?.provenance).toEqual(
