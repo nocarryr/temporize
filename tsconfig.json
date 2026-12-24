@@ -8,6 +8,7 @@
     "convex/**/*.ts",
     "packages/core/src",
     "packages/engine/src",
+    "packages/persistence/src",
     "packages/serialization/src"
   ]
 }

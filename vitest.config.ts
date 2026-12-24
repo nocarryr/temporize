@@ -57,6 +57,14 @@ export default defineConfig({
           environment: "node",
         },
       },
+      {
+        extends: true,
+        test: {
+          name: "persistence",
+          include: ["packages/persistence/src/**/*.test.ts"],
+          environment: "node",
+        },
+      },
     ],
   },
 });

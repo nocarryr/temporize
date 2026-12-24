@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",
-    "@temporize/core": "workspace:*"
+    "@temporize/core": "workspace:*",
+    "@temporize/persistence": "workspace:*"
   }
 }
