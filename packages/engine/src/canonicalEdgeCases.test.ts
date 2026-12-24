@@ -285,6 +285,133 @@ describe("canonical builder edge contracts", () => {
     });
   });
 
+  it("does not count contradictory Moment interpretations as resolved", () => {
+    const later = moment("later", {
+      specifications: [{
+        kind: "exact",
+        id: "later-date",
+        value: "2020-02-02",
+        provenance: authored("later-entry"),
+      }],
+    });
+    const earlier = moment("earlier", {
+      specifications: [{
+        kind: "exact",
+        id: "earlier-date",
+        value: "2020-02-01",
+        provenance: authored("earlier-entry"),
+      }],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [later, earlier],
+      momentConstraints: [
+        momentConstraint("impossible", "later", "earlier"),
+        momentConstraint("missing", "later", "absent"),
+      ],
+    }));
+
+    expect(model.moments.map((entry) => entry.interpretation.status)).toEqual([
+      "contradiction",
+      "contradiction",
+    ]);
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "contradictory",
+      resolution: "unresolved",
+    });
+  });
+
+  it("distinguishes an evaluable bounded reference from an unresolved offset", () => {
+    const reference = moment("reference", {
+      specifications: [{
+        kind: "exact",
+        id: "reference-date",
+        value: "2020-01-01",
+        provenance: authored("reference-entry"),
+      }],
+    });
+    const subject = moment("subject", {
+      specifications: [{
+        kind: "bounded",
+        id: "window",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "reference" },
+            inclusive: true,
+          },
+          maximum: { kind: "value", value: "2020-01-05", inclusive: true },
+        },
+        provenance: authored("window-entry"),
+      }],
+    });
+    const bounded = buildCanonicalTemporalModel(documents({
+      moments: [subject, reference],
+    }));
+    expect(bounded.referenceRelationships[0]?.interpretation.state).toBe("bounded");
+    expect(bounded.status).toEqual({
+      completeness: "complete",
+      consistency: "consistent",
+      resolution: "partially-resolved",
+    });
+
+    const unknownOffset = moment("subject", {
+      specifications: [{
+        kind: "bounded",
+        id: "window",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "reference" },
+            inclusive: true,
+            offset: { kind: "unresolved", provenance: authored("unknown-offset") },
+          },
+          maximum: { kind: "value", value: "2020-01-05", inclusive: true },
+        },
+        provenance: authored("window-entry"),
+      }],
+    });
+    const unresolved = buildCanonicalTemporalModel(documents({
+      moments: [unknownOffset, reference],
+    }));
+    expect(unresolved.referenceRelationships[0]?.interpretation.state).toBe("unresolved");
+    expect(unresolved.status).toMatchObject({
+      completeness: "partial",
+      consistency: "undetermined",
+    });
+
+    const boundedOffset = moment("subject", {
+      specifications: [{
+        kind: "bounded",
+        id: "offset-window",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "reference" },
+            inclusive: true,
+            offset: {
+              kind: "bounded",
+              bounds: {
+                minimum: {
+                  expression: { components: [{ unit: "days", value: 1 }] },
+                  inclusive: true,
+                },
+              },
+              provenance: authored("bounded-offset"),
+            },
+          },
+        },
+        provenance: authored("window-entry"),
+      }],
+    });
+    const evaluatedOffset = buildCanonicalTemporalModel(documents({
+      moments: [boundedOffset, reference],
+    }));
+    expect(evaluatedOffset.referenceRelationships[0]?.interpretation.state)
+      .toBe("bounded");
+    expect(evaluatedOffset.status.consistency).toBe("consistent");
+  });
+
   it("surfaces a proven ordering contradiction on the affected relationship and moments", () => {
     const later = moment("later", {
       specifications: [{
@@ -315,7 +442,7 @@ describe("canonical builder edge contracts", () => {
     expect(model.status).toEqual({
       completeness: "complete",
       consistency: "contradictory",
-      resolution: "partially-resolved",
+      resolution: "unresolved",
     });
     expect(model.moments.map((entry) => entry.interpretation.status)).toEqual([
       "contradiction",
@@ -986,10 +1113,114 @@ describe("canonical builder edge contracts", () => {
     );
     expect(referenceRelationship.subject.status).toBe("resolved");
     expect(referenceRelationship.reference.status).toBe("resolved");
+    expect(referenceRelationship.interpretation.state).toBe("contradiction");
     expect(model.status).toEqual({
       completeness: "partial",
       consistency: "contradictory",
-      resolution: "partially-resolved",
+      resolution: "unresolved",
+    });
+  });
+
+  it("reports a reference offset contradiction despite an unrelated missing reference", () => {
+    const reference = moment("offset-reference", {
+      specifications: [{
+        kind: "exact",
+        id: "reference-date",
+        value: "2020-01-01",
+        provenance: authored("reference"),
+      }],
+    });
+    const subject = moment("offset-subject", {
+      specifications: [
+        {
+          kind: "exact",
+          id: "subject-date",
+          value: "2020-01-02",
+          provenance: authored("subject"),
+        },
+        {
+          kind: "bounded",
+          id: "offset-bound",
+          range: {
+            minimum: {
+              kind: "reference",
+              reference: { kind: "moment", id: "offset-reference" },
+              inclusive: true,
+              offset: {
+                kind: "exact",
+                expression: { components: [{ unit: "days", value: 3 }] },
+                provenance: authored("offset"),
+              },
+            },
+          },
+          provenance: authored("bound"),
+        },
+      ],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [subject, reference],
+      momentConstraints: [momentConstraint("missing", "offset-subject", "missing")],
+    }));
+
+    expect(model.referenceRelationships[0]?.interpretation.state).toBe("contradiction");
+    expect(model.status).toMatchObject({
+      completeness: "partial",
+      consistency: "contradictory",
+    });
+    const validSubject = structuredClone(subject);
+    const exact = validSubject.specifications?.[0];
+    if (exact?.kind !== "exact") throw new Error("Expected an exact subject date.");
+    exact.value = "2020-01-05";
+    const valid = buildCanonicalTemporalModel(documents({
+      moments: [validSubject, reference],
+    }));
+    expect(valid.referenceRelationships[0]?.interpretation.state).toBe("resolved");
+    expect(valid.status).toEqual({
+      completeness: "complete",
+      consistency: "consistent",
+      resolution: "resolved",
+    });
+  });
+
+  it("reports a reference-bound order cycle even when unrelated input is missing", () => {
+    const first = moment("cycle-first", {
+      specifications: [{
+        kind: "bounded",
+        id: "first-after-second",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "cycle-second" },
+            inclusive: false,
+          },
+        },
+        provenance: authored("first"),
+      }],
+    });
+    const second = moment("cycle-second", {
+      specifications: [{
+        kind: "bounded",
+        id: "second-after-first",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "cycle-first" },
+            inclusive: true,
+          },
+        },
+        provenance: authored("second"),
+      }],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [first, second],
+      momentConstraints: [momentConstraint("missing", "cycle-first", "absent")],
+    }));
+
+    expect(model.referenceRelationships.map((entry) => entry.interpretation.state))
+      .toEqual(["contradiction", "contradiction"]);
+    expect(model.status).toMatchObject({
+      completeness: "partial",
+      consistency: "contradictory",
     });
   });
 });

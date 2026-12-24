@@ -91,38 +91,45 @@ export type TemporalInterpretationStatus =
  * analysis may leave temporal values unresolved.
  *
  * `completeness` describes whether all relevant authored information could be
- * evaluated. The builder's four input arrays, together with the
- * reference-bound relationships they author, are the scope of this assessment;
- * completeness of pagination belongs to the caller and cannot be inferred from
- * an array. A missing referenced entity is not synthesized into a canonical
- * entity; it remains an explicitly missing target, and the affected
- * relationship cannot be completely evaluated.
+ * evaluated. Unevaluable relationships or spans, missing targets, unsupported
+ * evaluation, and ambiguous attribution make coverage partial. Standalone
+ * authored unresolved values can be fully examined without being resolved.
+ * The four input arrays and their reference-bound relationships define this
+ * assessment's scope; pagination completeness belongs to the caller.
  *
  * `consistency` is `contradictory` when a contradiction is found, `consistent`
- * only when the available complete analysis rules contradictions out, and
- * `undetermined` when that conclusion is not established. A standalone
- * unresolved value does not itself establish inconsistency: an explicitly
- * unresolved Moment is treated like an explicitly unresolved Duration when all
- * supplied facts involving it could still be evaluated without contradiction.
- * Unresolved or partially evaluated relationships can hide contradictions and
- * therefore make consistency undetermined.
+ * only when the available complete Engine analysis finds no contradiction, and
+ * `undetermined` when that conclusion is not established. This describes the
+ * existing Engine's analysis, not a proof beyond its supported algorithms.
+ * A standalone unresolved value does not itself establish inconsistency: an
+ * explicitly unresolved Moment is treated like an explicitly unresolved
+ * Duration when all supplied facts involving it could still be evaluated
+ * without contradiction.
+ * Unevaluated relationships can hide contradictions and therefore make
+ * consistency undetermined. A bounded relationship is evaluable without
+ * requiring its endpoints to have exact dates.
  *
  * `resolution` measures temporal results across Moments, Durations, authored
  * Moment and Duration relationships, and reference-bound relationships. Exact
- * values and consistently evaluated relationships count as resolved; bounded
- * values count as partial; unresolved or contradictory results count as
- * unresolved. The whole result is `resolved` only when every applicable item is
- * resolved, `unresolved` when none is resolved, and `partially-resolved`
- * otherwise. An empty input has no applicable items: its dimensions are
- * complete, consistent, and resolved, but it has no inferred workspace scope.
+ * values, consistent authored relationships, and resolved reference bounds
+ * count as resolved; bounded values and bounded reference relationships count
+ * as partial; unresolved or contradictory results count as unresolved.
+ * The whole result is `resolved`
+ * only when every applicable item is resolved, `unresolved` when none is
+ * resolved or bounded, and `partially-resolved` otherwise. An empty input has
+ * no applicable items: its dimensions are complete, consistent, and resolved,
+ * but it has no inferred workspace scope.
  *
  * Collision ambiguity is treated conservatively. When an existing Engine
  * result cannot be attributed to one authored category, completeness is partial
  * and consistency is not promoted to `consistent`.
  */
 export interface AnalysisStatus {
+  /** Coverage of relevant supplied authored information, not input pagination. */
   readonly completeness: "complete" | "partial";
+  /** Whether contradiction was established, excluded, or cannot be assessed. */
   readonly consistency: "consistent" | "contradictory" | "undetermined";
+  /** Overall degree of resolution across entities, spans, and relationships. */
   readonly resolution: "resolved" | "partially-resolved" | "unresolved";
 }
 
@@ -186,7 +193,15 @@ export type CanonicalMomentInterpretation =
       readonly diagnostics: readonly CanonicalDiagnostic[];
     };
 
-/** A reference endpoint with an explicit missing-target state. */
+/**
+ * A reference endpoint with an explicit missing-target state.
+ *
+ * A `resolved` target exists in the input; its temporal interpretation may
+ * still be unresolved or contradictory.
+ *
+ * @typeParam Kind - The referenced entity category.
+ * @typeParam Entity - The corresponding canonical entity type.
+ */
 export type CanonicalTarget<Kind extends string, Entity> =
   | {
       readonly status: "resolved";
@@ -214,6 +229,19 @@ export interface CanonicalMomentReferenceRelationship {
   readonly source: DerivedMomentReferenceConstraint["source"];
   readonly subject: CanonicalTarget<"moment", CanonicalMoment>;
   readonly reference: CanonicalTarget<"moment", CanonicalMoment>;
+  /**
+   * `resolved` and `bounded` mean the relationship was evaluated using exact
+   * or bounded endpoint information, respectively. `unresolved` includes
+   * missing endpoints, offsets that cannot be evaluated or attributed to one
+   * bound, and ambiguous Engine diagnostics; `contradiction` identifies an
+   * attributable conflict. Offset bounds require attributable Engine
+   * evaluation evidence; otherwise they remain unresolved.
+   * A bounded state reflects the existing range analysis, not a guarantee
+   * that every combination of endpoint dates satisfies the relationship.
+   */
+  readonly interpretation: {
+    readonly state: "resolved" | "bounded" | "unresolved" | "contradiction";
+  };
 }
 
 /**
@@ -265,7 +293,7 @@ export interface CanonicalDuration {
   readonly interpretation: CanonicalDurationInterpretation;
 }
 
-/** Existing Engine state for an authored Moment relationship offset. */
+/** Evaluation of an authored Moment relationship and any offset. */
 export interface CanonicalMomentConstraintInterpretation {
   readonly state: "consistent" | "unresolved" | "contradiction";
   readonly offset?: MomentOffsetResolution;
@@ -283,7 +311,7 @@ export interface CanonicalMomentConstraint {
   readonly interpretation: CanonicalMomentConstraintInterpretation;
 }
 
-/** Existing Engine state for an authored Duration relationship. */
+/** Evaluation of an authored Duration relationship. */
 export interface CanonicalDurationConstraintInterpretation {
   readonly state: "consistent" | "unresolved" | "contradiction";
   readonly diagnostics: readonly CanonicalDiagnostic[];
@@ -308,7 +336,12 @@ export type CanonicalEntity =
   | CanonicalMomentConstraint
   | CanonicalDurationConstraint;
 
-/** A structurally keyed, accurately optional lookup over canonical entities. */
+/**
+ * A structurally keyed lookup over authored canonical entities.
+ *
+ * A key is matched by kind and ID; `get` returns `undefined` when absent.
+ * Returned entities are identical to the entries in categorized collections.
+ */
 export interface CanonicalEntityLookup {
   get(key: EntityKey<"moment">): CanonicalMoment | undefined;
   get(key: EntityKey<"duration">): CanonicalDuration | undefined;
@@ -342,7 +375,11 @@ export interface CanonicalWorkspaceScope {
  *
  * Missing relationship targets remain represented. Derivation is limited to
  * the existing Engine calendar/order analysis; it does not validate or redesign
- * those algorithms. Empty inputs are valid and have no inferred scope.
+ * those algorithms. Diagnostic IDs are not universally category-qualified, so
+ * some collisions remain ambiguous, including in raw analysis and provenance.
+ * Derived elapsed Durations are not added as authored entities; consumers may
+ * use the Engine's separate duration derivation operations when appropriate.
+ * Empty inputs are valid and have no inferred scope.
  */
 export interface CanonicalTemporalModel {
   /** Present only when at least one authored document supplied workspace scope. */
@@ -465,6 +502,16 @@ export function buildCanonicalTemporalModel(
       authored.specifications.map((specification) => specification.id),
     ),
   );
+  const duplicateAssertionIds = new Set<EntityId>();
+  const seenAssertionIds = new Set<EntityId>();
+  for (const { authored } of momentSources) {
+    for (const specification of authored.specifications) {
+      if (seenAssertionIds.has(specification.id)) {
+        duplicateAssertionIds.add(specification.id);
+      }
+      seenAssertionIds.add(specification.id);
+    }
+  }
   const momentConstraintIds = new Set(
     momentConstraintSources.map(({ authored }) => authored.id),
   );
@@ -477,6 +524,7 @@ export function buildCanonicalTemporalModel(
       ...momentConstraintIds,
       ...durationConstraintIds,
     ].filter((id) =>
+      duplicateAssertionIds.has(id) ||
       Number(momentConstraintIds.has(id)) +
         Number(durationConstraintIds.has(id)) +
         Number(assertionIds.has(id)) > 1,
@@ -505,16 +553,37 @@ export function buildCanonicalTemporalModel(
   );
   const momentEntries = new Map(moments.map((entry) => [entry.id, entry]));
 
-  const referenceRelationships = moments.flatMap((moment) =>
-    deriveMomentReferenceConstraints(moment.authored).map((derived) => ({
+  const referenceBounds = moments.flatMap((moment) =>
+    deriveMomentReferenceConstraints(moment.authored),
+  );
+  const referenceBoundCounts = new Map<EntityId, number>();
+  for (const bound of referenceBounds) {
+    referenceBoundCounts.set(
+      bound.source.assertionId,
+      (referenceBoundCounts.get(bound.source.assertionId) ?? 0) + 1,
+    );
+  }
+  const referenceRelationships = referenceBounds.map((derived) => {
+    const relationship = {
       kind: "momentReferenceBound" as const,
       authoredAssertionId: derived.source.assertionId,
       relationship: derived.constraint,
       source: derived.source,
       subject: target(momentEntries, derived.constraint.subject),
       reference: target(momentEntries, derived.constraint.reference),
-    })),
-  );
+    };
+    return {
+      ...relationship,
+      interpretation: {
+        state: interpretReferenceRelationship(
+          relationship,
+          analysis,
+          ambiguousAnalysisIds,
+          referenceBoundCounts.get(derived.source.assertionId) === 1,
+        ),
+      },
+    };
+  });
   for (const relationship of referenceRelationships) {
     momentEntries
       .get(relationship.source.moment.id)!
@@ -670,26 +739,28 @@ function canonicalAnalysisStatus(
     ),
     ...referenceRelationships.map(
       (relationship): ResolutionContribution =>
-        referenceRelationshipResolution(
-          relationship,
-          analysis,
-          ambiguousAnalysisIds,
-        ),
+        relationship.interpretation.state === "bounded"
+          ? "partial"
+          : relationship.interpretation.state === "resolved"
+            ? "resolved"
+            : "unresolved",
     ),
   ];
   const incomplete =
     momentConstraints.some(hasMissingTarget) ||
     durationConstraints.some(hasMissingTarget) ||
+    momentConstraints.some((item) => item.interpretation.state === "unresolved") ||
+    durationConstraints.some((item) => item.interpretation.state === "unresolved") ||
     referenceRelationships.some(
       (relationship) =>
         relationship.subject.status === "missing" ||
-        relationship.reference.status === "missing",
+        relationship.reference.status === "missing" ||
+        relationship.interpretation.state === "unresolved",
     ) ||
     moments.some(
       (moment) =>
         hasIncompleteDiagnostic(moment.interpretation.diagnostics) ||
-        moment.span?.kind === "unresolved" &&
-          moment.span.reason === "unsupported-evaluation",
+        moment.span?.kind === "unresolved",
     ) ||
     momentConstraints.some((constraint) =>
       hasIncompleteDiagnostic(constraint.interpretation.diagnostics),
@@ -713,13 +784,24 @@ function canonicalAnalysisStatus(
             (diagnostic) => diagnostic.severity === "contradiction",
           )),
     ) ||
-    referenceRelationships.some((relationship) =>
-      referenceRelationshipContradiction(
-        relationship,
-        analysis,
-        ambiguousAnalysisIds,
-      ),
-    );
+    referenceRelationships.some(
+      (relationship) => relationship.interpretation.state === "contradiction",
+    ) ||
+    (analysis.orderConsistency.kind === "contradiction" &&
+      analysis.orderConsistency.conflicts.some(
+        (conflict) =>
+          conflict.constraintIds.every((id) => !ambiguousAnalysisIds.has(id)),
+      )) ||
+    (analysis.orderRangePropagation.kind === "contradiction" &&
+      analysis.orderRangePropagation.conflicts.some(
+        (conflict) =>
+          conflict.constraintIds.every((id) => !ambiguousAnalysisIds.has(id)) &&
+          conflict.assertionIds.every((id) => !ambiguousAnalysisIds.has(id)),
+      )) ||
+    (analysis.exactOrderChecks.kind === "contradiction" &&
+      analysis.exactOrderChecks.conflicts.some(
+        (conflict) => !ambiguousAnalysisIds.has(conflict.constraintId),
+      ));
   const contradictory =
     canonicalContradiction ||
     !incomplete && legacyStatus === "contradiction";
@@ -733,12 +815,7 @@ function canonicalAnalysisStatus(
       (constraint) => constraint.interpretation.state === "unresolved",
     ) ||
     referenceRelationships.some(
-      (relationship) =>
-        referenceRelationshipResolution(
-          relationship,
-          analysis,
-          ambiguousAnalysisIds,
-        ) === "unresolved",
+      (relationship) => relationship.interpretation.state === "unresolved",
     );
   const resolvedCount = contributions.filter(
     (contribution) => contribution === "resolved",
@@ -786,17 +863,7 @@ function hasMissingTarget(
 function momentResolution(moment: CanonicalMoment): ResolutionContribution {
   if (moment.interpretation.status === "exact") return "resolved";
   if (moment.interpretation.status === "bounded") return "partial";
-  if (moment.interpretation.status === "unresolved") return "unresolved";
-
-  const authored = analyzeMomentSpecifications(
-    moment.authored.specifications,
-    (left, right) => Temporal.PlainDate.compare(left, right),
-  );
-  if (authored.kind === "contradiction") return "unresolved";
-  const range =
-    authored.kind === "feasible" ? authored.range : authored.knownRange;
-  if (range === undefined) return "unresolved";
-  return singleDate(range) === undefined ? "partial" : "resolved";
+  return "unresolved";
 }
 
 function momentHasAuthoredContradiction(moment: CanonicalMoment): boolean {
@@ -806,26 +873,26 @@ function momentHasAuthoredContradiction(moment: CanonicalMoment): boolean {
   ).kind === "contradiction";
 }
 
-function referenceRelationshipResolution(
-  relationship: CanonicalMomentReferenceRelationship,
+function interpretReferenceRelationship(
+  relationship: Omit<CanonicalMomentReferenceRelationship, "interpretation">,
   analysis: CanonicalRawAnalysis,
   ambiguousAnalysisIds: ReadonlySet<EntityId>,
-): ResolutionContribution {
+  uniqueBound: boolean,
+): CanonicalMomentReferenceRelationship["interpretation"]["state"] {
   if (
     relationship.subject.status === "missing" ||
     relationship.reference.status === "missing"
   ) {
     return "unresolved";
   }
-  if (
-    referenceRelationshipContradiction(
-      relationship,
-      analysis,
-      ambiguousAnalysisIds,
-    )
-  ) {
-    return "unresolved";
+  if (referenceRelationshipContradiction(relationship, analysis, ambiguousAnalysisIds, uniqueBound)) {
+    return "contradiction";
   }
+  if (ambiguousAnalysisIds.has(relationship.authoredAssertionId)) return "unresolved";
+  if (!uniqueBound && relationship.source.endpoint.offset !== undefined) return "unresolved";
+  if (analysis.calendar.unresolved.some(
+    (issue) => issue.constraintId === relationship.authoredAssertionId,
+  )) return "unresolved";
   if (
     relationship.subject.entity.interpretation.diagnostics.some(
       (diagnostic) =>
@@ -845,20 +912,45 @@ function referenceRelationshipResolution(
   if (states.every((state) => state === "resolved")) {
     return "resolved";
   }
-  if (states.some((state) => state !== "unresolved")) {
-    return "partial";
+  const evaluatedOffset = relationship.source.endpoint.offset !== undefined &&
+    analysis.calendar.moments.some(
+      (moment) =>
+        moment.moment.id === relationship.relationship.subject.id &&
+        moment.bounded?.provenance.some((provenance) =>
+          provenance.inputs.some((input) =>
+            input.kind === "constraint" &&
+            input.id === relationship.authoredAssertionId)),
+    );
+  if (states.every((state) => state !== "unresolved") &&
+      (relationship.source.endpoint.offset === undefined || evaluatedOffset)) {
+    return "bounded";
   }
   return "unresolved";
 }
 
 function referenceRelationshipContradiction(
-  relationship: CanonicalMomentReferenceRelationship,
+  relationship: Omit<CanonicalMomentReferenceRelationship, "interpretation">,
   analysis: CanonicalRawAnalysis,
   ambiguousAnalysisIds: ReadonlySet<EntityId>,
+  uniqueBound: boolean,
 ): boolean {
   if (ambiguousAnalysisIds.has(relationship.authoredAssertionId)) return false;
   const id = relationship.authoredAssertionId;
   return (
+    (uniqueBound && analysis.orderConsistency.kind === "contradiction" &&
+      analysis.orderConsistency.conflicts.some(
+        (conflict) =>
+          conflict.constraintIds.includes(id) &&
+          !conflict.constraintIds.some((item) => ambiguousAnalysisIds.has(item)) &&
+          conflict.moments.some((moment) => moment.id === relationship.relationship.subject.id) &&
+          conflict.moments.some((moment) => moment.id === relationship.relationship.reference.id),
+      )) ||
+    (uniqueBound && relationship.source.endpoint.offset !== undefined &&
+      analysis.calendar.contradictions.some((issue) =>
+        issue.constraintId === id &&
+        (issue.momentId === undefined ||
+          issue.momentId === relationship.relationship.subject.id ||
+          issue.momentId === relationship.relationship.reference.id))) ||
     (analysis.exactOrderChecks.kind === "contradiction" &&
       analysis.exactOrderChecks.conflicts.some(
         (conflict) =>
@@ -867,10 +959,12 @@ function referenceRelationshipContradiction(
           conflict.reference.id === relationship.relationship.reference.id &&
           conflict.relation === relationship.relationship.relation,
       )) ||
-    (analysis.orderRangePropagation.kind === "contradiction" &&
+    (uniqueBound && analysis.orderRangePropagation.kind === "contradiction" &&
       analysis.orderRangePropagation.conflicts.some(
         (conflict) =>
           conflict.constraintIds.includes(id) &&
+          !conflict.constraintIds.some((item) => ambiguousAnalysisIds.has(item)) &&
+          !conflict.assertionIds.some((item) => ambiguousAnalysisIds.has(item)) &&
           conflict.moment.id === relationship.relationship.subject.id,
       ))
   );

@@ -506,4 +506,87 @@ describe("buildCanonicalTemporalModel", () => {
       resolution: "unresolved",
     });
   });
+
+  it("preserves bounded durations, offsets, references, and authored provenance", () => {
+    const offset = {
+      kind: "bounded",
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: false,
+        },
+      },
+      provenance: { kind: "authored", source: "offset source" },
+    } satisfies NonNullable<MomentConstraintDocument["offset"]>;
+    const subject = moment("subject", {
+      specifications: [{
+        kind: "bounded",
+        id: "reference-bound",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "reference" },
+            inclusive: true,
+            offset,
+          },
+        },
+        provenance: { kind: "authored", source: "bound source" },
+      }],
+    });
+    const boundedDuration: DurationDocument = {
+      _id: fakeId<"durations">("bounded-duration-document"),
+      _creationTime: 1,
+      ...ownership,
+      entityId: "bounded-duration",
+      name: "bounded-duration",
+      provenance: authored,
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 2 }] },
+          inclusive: false,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 5 }] },
+          inclusive: true,
+        },
+      },
+    };
+    const order = momentConstraint("order", "subject", "reference", {
+      relation: "after",
+      offset,
+    });
+    const span = durationConstraint("span", "subject", "reference", "bounded-duration");
+    const model = buildCanonicalTemporalModel({
+      moments: [subject, moment("reference")],
+      durations: [boundedDuration],
+      momentConstraints: [order],
+      durationConstraints: [span],
+    });
+
+    expect(model.moments[0]?.authored.specifications[0]).toMatchObject({
+      kind: "bounded",
+      range: { minimum: { kind: "reference", inclusive: true, offset } },
+      provenance: { kind: "authored", source: "bound source" },
+    });
+    expect(model.referenceRelationships[0]?.source.endpoint).toMatchObject({
+      kind: "reference",
+      inclusive: true,
+      offset,
+    });
+    expect(model.referenceRelationships[0]?.interpretation.state).toBe("unresolved");
+    expect(model.durations[0]?.interpretation).toMatchObject({
+      status: "bounded",
+      origin: "specified",
+      bounds: boundedDuration.bounds,
+    });
+    expect(model.durations[0]?.authored.provenance).toEqual(authored);
+    expect(model.momentConstraints[0]?.authored).toMatchObject({
+      offset,
+      provenance: authored,
+    });
+    expect(model.durationConstraints[0]?.authored).toMatchObject({
+      provenance: authored,
+      duration: { kind: "duration", id: parseEntityId("bounded-duration") },
+    });
+  });
 });

@@ -276,4 +276,78 @@ describe("canonical analysis status dimensions", () => {
       resolution: "partially-resolved",
     });
   });
+
+  it("does not attribute diagnostics between separate assertions sharing an ID", () => {
+    const makeSubject = (entityId: string, value: string): MomentDocument => ({
+      ...exactMoment(entityId, value),
+      specifications: [
+        {
+          kind: "exact",
+          id: `${entityId}-date`,
+          value,
+          provenance: authored,
+        },
+        {
+          kind: "bounded",
+          id: "shared-assertion",
+          range: {
+            minimum: {
+              kind: "reference",
+              reference: { kind: "moment", id: "reference" },
+              inclusive: true,
+            },
+          },
+          provenance: authored,
+        },
+      ],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [
+        exactMoment("reference", "2020-01-02"),
+        makeSubject("first", "2020-01-01"),
+        makeSubject("second", "2020-01-03"),
+      ],
+    }));
+
+    expect(model.referenceRelationships.map((entry) => entry.interpretation.state))
+      .toEqual(["unresolved", "unresolved"]);
+    expectStatus(model, {
+      completeness: "partial",
+      consistency: "undetermined",
+      resolution: "partially-resolved",
+    });
+  });
+
+  it("reports a proven two-sided bound cycle despite unrelated incomplete analysis", () => {
+    const subject: MomentDocument = {
+      ...unresolvedMoment("subject"),
+      specifications: [{
+        kind: "bounded",
+        id: "two-sided-bound",
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "reference" },
+            inclusive: false,
+          },
+          maximum: {
+            kind: "reference",
+            reference: { kind: "moment", id: "reference" },
+            inclusive: true,
+          },
+        },
+        provenance: authored,
+      }],
+    };
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [subject, unresolvedMoment("reference")],
+      momentConstraints: [momentConstraint("missing", "subject", "absent")],
+    }));
+
+    expect(model.analysis.orderConsistency.kind).toBe("contradiction");
+    expect(model.status).toMatchObject({
+      completeness: "partial",
+      consistency: "contradictory",
+    });
+  });
 });
