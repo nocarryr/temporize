@@ -4,7 +4,6 @@ import {
   type CalendarDuration,
   type CalendarDurationConstraint,
   type CalendarDurationExpression,
-  type CalculationDependency,
   type DerivedProvenance,
   type EntityId,
   type EntityKey,
@@ -223,8 +222,6 @@ export interface CanonicalMomentConstraint {
   readonly subject: CanonicalTarget<"moment", CanonicalMoment>;
   readonly reference: CanonicalTarget<"moment", CanonicalMoment>;
   readonly interpretation: CanonicalMomentConstraintInterpretation;
-  /** Authored ordering is not represented as a calculation dependency. */
-  readonly dependencies: readonly [];
 }
 
 /** Existing Engine state for an authored Duration relationship. */
@@ -233,7 +230,7 @@ export interface CanonicalDurationConstraintInterpretation {
   readonly diagnostics: readonly CanonicalDiagnostic[];
 }
 
-/** A canonical authored Duration relationship, including its calculation inputs. */
+/** A canonical authored Duration relationship and its resolved endpoints. */
 export interface CanonicalDurationConstraint {
   readonly id: EntityId;
   readonly kind: "durationConstraint";
@@ -243,15 +240,6 @@ export interface CanonicalDurationConstraint {
   readonly end: CanonicalTarget<"moment", CanonicalMoment>;
   readonly duration: CanonicalTarget<"duration", CanonicalDuration>;
   readonly interpretation: CanonicalDurationConstraintInterpretation;
-  /**
-   * Forward calculation edges from the start and Duration to the end.
-   *
-   * @remarks
-   * This records the authored relationship's forward interpretation only. It
-   * does not imply that every endpoint is currently resolvable; the Engine may
-   * also evaluate the relationship in reverse.
-   */
-  readonly dependencies: readonly CalculationDependency[];
 }
 
 /** The union of authored entities represented by the canonical model. */
@@ -306,8 +294,6 @@ export interface CanonicalTemporalModel {
   readonly durationConstraints: readonly CanonicalDurationConstraint[];
   /** Reference-bound relationships, including both sides of an assertion. */
   readonly referenceRelationships: readonly CanonicalMomentReferenceRelationship[];
-  /** Forward dependencies exposed by authored Duration relationships. */
-  readonly dependencies: readonly CalculationDependency[];
   readonly lookup: CanonicalEntityLookup;
   /** Unmodified applicable existing Engine analysis for advanced consumers. */
   readonly analysis: CalendarMomentModelAnalysis;
@@ -494,7 +480,6 @@ export function buildCanonicalTemporalModel(
         assertionIds.has(authored.id),
         ambiguousConstraintIds.has(authored.id),
       ),
-      dependencies: [],
     }));
   const durationConstraints: CanonicalDurationConstraint[] =
     durationConstraintSources.map(({ snapshot, authored }) => {
@@ -528,10 +513,6 @@ export function buildCanonicalTemporalModel(
               : "consistent",
           diagnostics,
         },
-        dependencies: [
-          { result: authored.end, input: authored.start },
-          { result: authored.end, input: authored.duration },
-        ],
       };
     });
 
@@ -549,9 +530,6 @@ export function buildCanonicalTemporalModel(
     momentConstraints,
     durationConstraints,
     referenceRelationships,
-    dependencies: durationConstraints.flatMap(
-      (constraint) => constraint.dependencies,
-    ),
     lookup,
     analysis,
   };

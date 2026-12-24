@@ -232,13 +232,9 @@ describe("buildCanonicalTemporalModel", () => {
     expect(model.durations[0]?.source).toEqual(month);
     expect(model.momentConstraints[0]?.source).toEqual(order);
     expect(model.durationConstraints[0]?.source).toEqual(calendar);
-    expect(model.durationConstraints[0]?.dependencies).toEqual([
-      { result: { kind: "moment", id: parseEntityId("end") }, input: startKey },
-      {
-        result: { kind: "moment", id: parseEntityId("end") },
-        input: durationKey,
-      },
-    ]);
+    expect(model).not.toHaveProperty("dependencies");
+    expect(model.momentConstraints[0]).not.toHaveProperty("dependencies");
+    expect(model.durationConstraints[0]).not.toHaveProperty("dependencies");
   });
 
   it("retains unresolved entities, missing endpoints, and both reference-bound sides", () => {
@@ -364,20 +360,16 @@ describe("buildCanonicalTemporalModel", () => {
       value: Temporal.PlainDate.from("2020-01-02"),
     });
     expect(model.durationConstraints[0]?.interpretation.state).toBe("consistent");
-    const sharedDurationKey = {
-      kind: "duration",
-      id: parseEntityId("shared"),
-    } as const;
-    expect(model.durationConstraints[0]?.dependencies).toEqual([
-      {
-        result: { kind: "moment", id: parseEntityId("end") },
-        input: { kind: "moment", id: parseEntityId("shared") },
-      },
-      {
-        result: { kind: "moment", id: parseEntityId("end") },
-        input: sharedDurationKey,
-      },
-    ]);
+    expect(model.durationConstraints[0]?.start).toMatchObject({
+      status: "resolved",
+      key: { kind: "moment", id: parseEntityId("shared") },
+      entity: momentEntry,
+    });
+    expect(model.durationConstraints[0]?.duration).toMatchObject({
+      status: "resolved",
+      key: { kind: "duration", id: parseEntityId("shared") },
+      entity: durationEntry,
+    });
 
     const equivalentKey = {
       kind: "moment",
@@ -434,7 +426,7 @@ describe("buildCanonicalTemporalModel", () => {
         components: [{ unit: "days", value: 99 }],
       },
     });
-    expect(model.momentConstraints[0]?.dependencies).toEqual([]);
+    expect(model.momentConstraints[0]?.authored.offset).toEqual(offset.offset);
   });
 
   it("rejects malformed and ambiguous same-kind input while accepting empty input", () => {
