@@ -178,6 +178,12 @@ describe("buildCanonicalTemporalModel", () => {
     expect(model.durations).toHaveLength(1);
     expect(model.momentConstraints).toHaveLength(2);
     expect(model.durationConstraints).toHaveLength(1);
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "undetermined",
+      resolution: "partially-resolved",
+    });
+    expect(model.analysis).not.toHaveProperty("status");
     expect(model.scope).toEqual({
       ownerId: ownership.ownerId,
       projectId: ownership.projectId,
@@ -473,10 +479,31 @@ describe("buildCanonicalTemporalModel", () => {
       durationConstraints: [],
     });
     expect(empty.scope).toBeUndefined();
-    expect(empty.status).toBe("consistent");
+    expect(empty.status).toEqual({
+      completeness: "complete",
+      consistency: "consistent",
+      resolution: "resolved",
+    });
+    expect(empty.analysis).not.toHaveProperty("status");
     expect(empty.lookup.has({
       kind: "moment",
       id: parseEntityId("anything"),
     })).toBe(false);
+  });
+
+  it("keeps a standalone unresolved Moment consistent but unresolved", () => {
+    const model = buildCanonicalTemporalModel({
+      moments: [moment("unknown")],
+      durations: [],
+      momentConstraints: [],
+      durationConstraints: [],
+    });
+
+    expect(model.moments[0]?.interpretation.status).toBe("unresolved");
+    expect(model.status).toEqual({
+      completeness: "complete",
+      consistency: "consistent",
+      resolution: "unresolved",
+    });
   });
 });

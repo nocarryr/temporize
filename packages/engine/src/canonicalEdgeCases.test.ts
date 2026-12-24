@@ -191,7 +191,11 @@ describe("canonical builder edge contracts", () => {
     const model = buildCanonicalTemporalModel(documents({ moments: [source] }));
     const canonical = model.moments[0]!;
 
-    expect(model.status).toBe("unresolved");
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "undetermined",
+      resolution: "partially-resolved",
+    });
     expect(canonical.interpretation).toMatchObject({
       status: "exact",
       origin: "specified",
@@ -250,7 +254,11 @@ describe("canonical builder edge contracts", () => {
       id: parseEntityId("end"),
     });
 
-    expect(model.status).toBe("unresolved");
+    expect(model.status).toEqual({
+      completeness: "complete",
+      consistency: "consistent",
+      resolution: "partially-resolved",
+    });
     expect(canonicalEnd?.interpretation).toMatchObject({
       status: "exact",
       origin: "derived",
@@ -304,7 +312,11 @@ describe("canonical builder edge contracts", () => {
       momentConstraints: [impossible],
     }));
 
-    expect(model.status).toBe("contradiction");
+    expect(model.status).toEqual({
+      completeness: "complete",
+      consistency: "contradictory",
+      resolution: "partially-resolved",
+    });
     expect(model.moments.map((entry) => entry.interpretation.status)).toEqual([
       "contradiction",
       "contradiction",
@@ -424,7 +436,11 @@ describe("canonical builder edge contracts", () => {
     const canonical = model.momentConstraints[0]!;
     const referenceBound = model.referenceRelationships[0]!;
 
-    expect(model.status).toBe("unresolved");
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "undetermined",
+      resolution: "partially-resolved",
+    });
     expect(referenceBound.reference).toEqual({
       status: "missing",
       key: { kind: "moment", id: parseEntityId("unavailable") },
@@ -487,7 +503,11 @@ describe("canonical builder edge contracts", () => {
     }));
     const canonical = model.durationConstraints[0]!;
 
-    expect(model.status).toBe("unresolved");
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "undetermined",
+      resolution: "partially-resolved",
+    });
     expect(canonical.interpretation).toEqual({
       state: "consistent",
       diagnostics: [],
@@ -605,6 +625,15 @@ describe("canonical builder edge contracts", () => {
         message:
           "A matching assertion or other constraint ID makes the existing ID-only Engine diagnostics non-attributable to this relationship.",
       }],
+    });
+    expect(model.moments.map((entry) => entry.interpretation.status)).toEqual([
+      "exact",
+      "exact",
+    ]);
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "undetermined",
+      resolution: "partially-resolved",
     });
   });
 
@@ -797,7 +826,11 @@ describe("canonical builder edge contracts", () => {
     const model = buildCanonicalTemporalModel(documents({ moments: [start] }));
     const canonical = model.moments[0]!;
 
-    expect(model.status).toBe("contradiction");
+    expect(model.status).toEqual({
+      completeness: "complete",
+      consistency: "contradictory",
+      resolution: "partially-resolved",
+    });
     expect(canonical.span).toMatchObject({
       kind: "contradiction",
       provenance: {
@@ -818,5 +851,145 @@ describe("canonical builder edge contracts", () => {
     expect(canonical.authored.duration?.provenance).toEqual(
       authored("span-estimate"),
     );
+  });
+
+  it("retains an inline span contradiction when unrelated analysis is partial", () => {
+    const start = moment("span-start", {
+      specifications: [{
+        kind: "exact",
+        id: "span-start-date",
+        value: "2020-01-01",
+        provenance: authored("span-start-entry"),
+      }],
+      duration: {
+        kind: "bounded",
+        bounds: {
+          minimum: {
+            expression: { components: [{ unit: "days", value: 3 }] },
+            inclusive: true,
+          },
+          maximum: {
+            expression: { components: [{ unit: "days", value: 2 }] },
+            inclusive: true,
+          },
+        },
+        provenance: authored("span-range"),
+      },
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [start],
+      momentConstraints: [
+        momentConstraint("partial-order", "span-start", "missing"),
+      ],
+    }));
+
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "contradictory",
+      resolution: "partially-resolved",
+    });
+    expect(model.moments[0]?.span).toMatchObject({
+      kind: "contradiction",
+    });
+  });
+
+  it("detects an authored specification contradiction independently of propagation", () => {
+    const contradictory = moment("authored-contradiction", {
+      specifications: [{
+        kind: "bounded",
+        id: "reversed-authored-range",
+        range: {
+          minimum: {
+            kind: "value",
+            value: "2020-02-01",
+            inclusive: true,
+          },
+          maximum: {
+            kind: "value",
+            value: "2020-01-01",
+            inclusive: true,
+          },
+        },
+        provenance: authored("contradictory-entry"),
+      }],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [contradictory],
+      momentConstraints: [
+        momentConstraint(
+          "unrelated-partial-order",
+          "authored-contradiction",
+          "missing",
+        ),
+      ],
+    }));
+
+    expect(model.moments[0]?.interpretation.status).toBe("contradiction");
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "contradictory",
+      resolution: "unresolved",
+    });
+  });
+
+  it("retains an independently proven reference-bound contradiction during partial analysis", () => {
+    const subject = moment("bounded-subject", {
+      specifications: [
+        {
+          kind: "exact",
+          id: "subject-date",
+          value: "2020-01-01",
+          provenance: authored("subject-entry"),
+        },
+        {
+          kind: "bounded",
+          id: "subject-reference-floor",
+          range: {
+            minimum: {
+              kind: "reference",
+              reference: { kind: "moment", id: "reference" },
+              inclusive: true,
+            },
+          },
+          provenance: authored("subject-bound"),
+        },
+      ],
+    });
+    const reference = moment("reference", {
+      specifications: [{
+        kind: "exact",
+        id: "reference-date",
+        value: "2020-01-02",
+        provenance: authored("reference-entry"),
+      }],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [subject, reference],
+      momentConstraints: [
+        momentConstraint(
+          "unrelated-partial-order",
+          "reference",
+          "missing",
+        ),
+      ],
+    }));
+    const referenceRelationship = model.referenceRelationships[0]!;
+
+    expect(model.analysis.exactOrderChecks).toMatchObject({
+      kind: "contradiction",
+      conflicts: [{
+        constraintId: parseEntityId("subject-reference-floor"),
+      }],
+    });
+    expect(referenceRelationship.authoredAssertionId).toBe(
+      parseEntityId("subject-reference-floor"),
+    );
+    expect(referenceRelationship.subject.status).toBe("resolved");
+    expect(referenceRelationship.reference.status).toBe("resolved");
+    expect(model.status).toEqual({
+      completeness: "partial",
+      consistency: "contradictory",
+      resolution: "partially-resolved",
+    });
   });
 });

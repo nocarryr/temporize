@@ -79,6 +79,8 @@ export type {
 export { parseIsoPlainDate } from "./dates.js";
 export { buildCanonicalTemporalModel } from "./canonicalModel.js";
 export type {
+  AnalysisStatus,
+  CanonicalAnalysisStatus,
   CanonicalDiagnostic,
   CanonicalDuration,
   CanonicalDurationConstraint,
@@ -92,6 +94,7 @@ export type {
   CanonicalMomentConstraintInterpretation,
   CanonicalMomentInterpretation,
   CanonicalMomentReferenceRelationship,
+  CanonicalRawAnalysis,
   CanonicalTarget,
   CanonicalTemporalModel,
   CanonicalTemporalModelInput,
