@@ -293,7 +293,11 @@ export interface CanonicalDuration {
   readonly interpretation: CanonicalDurationInterpretation;
 }
 
-/** Evaluation of an authored Moment relationship and any offset. */
+/**
+ * Evaluation of an authored Moment relationship and any offset.
+ * Independently authored bounds can establish an order without exact dates;
+ * an unevaluated offset remains unresolved.
+ */
 export interface CanonicalMomentConstraintInterpretation {
   readonly state: "consistent" | "unresolved" | "contradiction";
   readonly offset?: MomentOffsetResolution;
@@ -311,7 +315,11 @@ export interface CanonicalMomentConstraint {
   readonly interpretation: CanonicalMomentConstraintInterpretation;
 }
 
-/** Evaluation of an authored Duration relationship. */
+/**
+ * Evaluation of an authored Duration relationship. A relationship blocked by
+ * a calculation cycle is unresolved unless its authored endpoints were checked
+ * independently.
+ */
 export interface CanonicalDurationConstraintInterpretation {
   readonly state: "consistent" | "unresolved" | "contradiction";
   readonly diagnostics: readonly CanonicalDiagnostic[];
@@ -648,6 +656,16 @@ export function buildCanonicalTemporalModel(
         !momentEntries.has(authored.start.id) ||
         !momentEntries.has(authored.end.id) ||
         !durationEntries.has(authored.duration.id);
+      if (
+        !missing &&
+        calendarRelationshipBlocked(analysis, authored.start.id, authored.end.id)
+      ) {
+        diagnostics.push({
+          severity: "unresolved",
+          reason: "blocked-dependency",
+          constraintId: authored.id,
+        });
+      }
       return {
         id: authored.id,
         kind: "durationConstraint",
@@ -890,6 +908,14 @@ function interpretReferenceRelationship(
   }
   if (ambiguousAnalysisIds.has(relationship.authoredAssertionId)) return "unresolved";
   if (!uniqueBound && relationship.source.endpoint.offset !== undefined) return "unresolved";
+  if (
+    relationship.source.endpoint.offset !== undefined &&
+    calendarRelationshipBlocked(
+      analysis,
+      relationship.reference.key.id,
+      relationship.subject.key.id,
+    )
+  ) return "unresolved";
   if (analysis.calendar.unresolved.some(
     (issue) => issue.constraintId === relationship.authoredAssertionId,
   )) return "unresolved";
@@ -1310,7 +1336,9 @@ function interpretMomentConstraint(
       conflict.constraintIds.includes(constraint.id));
   const exactUnresolved =
     analysis.exactOrderChecks.kind !== "consistent" &&
-    analysis.exactOrderChecks.unresolvedConstraintIds.includes(constraint.id);
+    analysis.exactOrderChecks.unresolvedConstraintIds.includes(constraint.id) &&
+    !(constraint.offset === undefined &&
+      authoredRangesProveRelation(constraint, moments));
   if (assertionIdCollision || constraintIdCollision) {
     const directExact = checkExactMomentConstraintValues(
       moments,
@@ -1380,6 +1408,81 @@ function interpretMomentConstraint(
     ...(offset === undefined ? {} : { offset }),
     diagnostics,
   };
+}
+
+function authoredRangesProveRelation(
+  constraint: MomentConstraint,
+  moments: ReadonlyMap<EntityId, MomentEntity<Temporal.PlainDate>>,
+): boolean {
+  const subject = moments.get(constraint.subject.id);
+  const reference = moments.get(constraint.reference.id);
+  if (subject === undefined || reference === undefined) return false;
+  const range = (moment: MomentEntity<Temporal.PlainDate>) => {
+    const result = analyzeMomentSpecifications(
+      moment.specifications,
+      (left, right) => Temporal.PlainDate.compare(left, right),
+    );
+    return result.kind === "feasible"
+      ? result.range
+      : result.kind === "unresolved"
+        ? result.knownRange
+        : undefined;
+  };
+  const subjectRange = range(subject);
+  const referenceRange = range(reference);
+  if (subjectRange === undefined || referenceRange === undefined) return false;
+  const before = (
+    upper: LiteralRange<Temporal.PlainDate>["upper"],
+    lower: LiteralRange<Temporal.PlainDate>["lower"],
+    strict: boolean,
+  ) => {
+    if (upper === undefined || lower === undefined) return false;
+    const comparison = Temporal.PlainDate.compare(upper.value, lower.value);
+    return comparison < 0 ||
+      comparison === 0 && (!strict || !upper.inclusive || !lower.inclusive);
+  };
+  switch (constraint.relation) {
+    case "before":
+      return before(subjectRange.upper, referenceRange.lower, true);
+    case "atOrBefore":
+      return before(subjectRange.upper, referenceRange.lower, false);
+    case "after":
+      return before(referenceRange.upper, subjectRange.lower, true);
+    case "atOrAfter":
+      return before(referenceRange.upper, subjectRange.lower, false);
+    case "at": {
+      const subjectDate = singleDate(subjectRange);
+      const referenceDate = singleDate(referenceRange);
+      return subjectDate !== undefined && referenceDate !== undefined &&
+        subjectDate.equals(referenceDate);
+    }
+  }
+}
+
+function calendarRelationshipBlocked(
+  analysis: CanonicalRawAnalysis,
+  start: EntityId,
+  end: EntityId,
+): boolean {
+  const blocked = analysis.calendar.unresolved.some(
+    (issue) => issue.reason === "blocked-dependency" && issue.momentId === end,
+  );
+  if (!blocked) return false;
+  const hasAuthoredExact = (id: EntityId) => {
+    const moment = analysis.calendar.moments.find((entry) => entry.moment.id === id);
+    if (moment === undefined) return false;
+    const result = analyzeMomentSpecifications(
+      moment.moment.specifications,
+      (left, right) => Temporal.PlainDate.compare(left, right),
+    );
+    const range = result.kind === "feasible"
+      ? result.range
+      : result.kind === "unresolved"
+        ? result.knownRange
+        : undefined;
+    return range !== undefined && singleDate(range) !== undefined;
+  };
+  return !hasAuthoredExact(start) || !hasAuthoredExact(end);
 }
 
 function durationConstraintDiagnostics(
