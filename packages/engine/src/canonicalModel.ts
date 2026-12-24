@@ -1070,27 +1070,37 @@ function interpretMoment(
     };
   }
 
-  if (calendar?.derived !== undefined) {
+  const authoredRange = authored.kind === "feasible"
+    ? authored.range
+    : authored.kind === "unresolved"
+      ? authored.knownRange
+      : undefined;
+  const authoredExact = authoredRange === undefined
+    ? undefined
+    : singleDate(authoredRange);
+  if (authoredExact !== undefined) {
     return {
       status: "exact",
-      origin: "derived",
-      conditional: model.status !== "consistent",
-      value: calendar.derived.value,
-      range: singletonRange(calendar.derived.value),
-      provenance: calendar.derived.provenance,
+      origin: "specified",
+      conditional: false,
+      value: authoredExact,
+      range: authoredRange!,
+      provenance: [],
       diagnostics,
     };
   }
-  const derivedRange = calendar?.bounded?.range ??
-    (propagated?.kind === "feasible" &&
+
+  const hasPropagatedRange = propagated?.kind === "feasible" &&
     (propagated.constraintIds.length > 0 ||
-      (propagated.derivedFrom?.length ?? 0) > 0)
-      ? propagated.range
-      : undefined);
+      (propagated.derivedFrom?.length ?? 0) > 0);
+  const derivedRange = hasPropagatedRange
+    ? propagated.range
+    : calendar?.derived !== undefined
+      ? singletonRange(calendar.derived.value)
+      : calendar?.bounded?.range;
   if (derivedRange !== undefined) {
     const exact = singleDate(derivedRange);
-    const provenance = calendar?.bounded?.provenance ??
-      derivedProvenance(calendar, propagated);
+    const provenance = interpretationProvenance(calendar, propagated);
     return exact === undefined
       ? {
           status: "bounded",
@@ -1111,11 +1121,6 @@ function interpretMoment(
         };
   }
 
-  const authoredRange = authored.kind === "feasible"
-    ? authored.range
-    : authored.kind === "unresolved"
-      ? authored.knownRange
-      : undefined;
   if (authoredRange === undefined) {
     return {
       status: "unresolved",
@@ -1236,6 +1241,47 @@ function derivedProvenance(
     inputs,
     method: "moment-range-propagation",
   }];
+}
+
+function interpretationProvenance(
+  calendar: CalendarMomentModelAnalysis["calendar"]["moments"][number] | undefined,
+  propagated:
+    | CalendarMomentModelAnalysis["orderRangePropagation"]["momentRanges"][number]
+    | undefined,
+): readonly DerivedProvenance[] {
+  const calendarProvenance =
+    calendar?.derived?.provenance ?? calendar?.bounded?.provenance ?? [];
+  if (propagated === undefined || propagated.kind === "contradiction") {
+    return calendarProvenance;
+  }
+  const propagationInputs: EntityReference[] = [
+    ...propagated.assertionIds.map((id) => ({ kind: "assertion", id }) as const),
+    ...propagated.constraintIds.map((id) => ({ kind: "constraint", id }) as const),
+    ...(propagated.derivedFrom ?? []),
+  ];
+  if (propagationInputs.length === 0) return calendarProvenance;
+  const calendarInputs = new Set(
+    calendarProvenance.flatMap((source) =>
+      source.kind === "derived"
+        ? source.inputs.map((input) => `${input.kind}\0${input.id}`)
+        : [],
+    ),
+  );
+  const addsInput = propagationInputs.some((input) =>
+    input.kind === "moment" && input.id === propagated.moment.id
+      ? false
+      : !calendarInputs.has(`${input.kind}\0${input.id}`),
+  );
+  return addsInput
+    ? [
+        ...calendarProvenance,
+        {
+          kind: "derived",
+          inputs: propagationInputs,
+          method: "moment-range-propagation",
+        },
+      ]
+    : calendarProvenance;
 }
 
 function interpretMomentConstraint(

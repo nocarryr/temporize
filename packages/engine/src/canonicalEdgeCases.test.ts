@@ -57,7 +57,13 @@ function duration(
     entityId,
     name: entityId,
     provenance: authored(`${entityId}-duration`),
-    components: [{ unit: "days", value: 1 }],
+    ...(
+      fields.components === undefined &&
+      fields.bounds === undefined &&
+      fields.unresolved !== true
+        ? { components: [{ unit: "days" as const, value: 1 }] }
+        : {}
+    ),
     ...fields,
   };
 }
@@ -109,6 +115,145 @@ function documents(
 }
 
 describe("canonical builder edge contracts", () => {
+  it("uses the final propagated Moment range and retains narrowing inputs", () => {
+    const start = moment("start", {
+      specifications: [{
+        kind: "exact",
+        id: "start-date",
+        value: "2020-01-01",
+        provenance: authored("start-entry"),
+      }],
+    });
+    const end = moment("end");
+    const cutoffBase = moment("cutoff-base", {
+      specifications: [{
+        kind: "exact",
+        id: "cutoff-base-date",
+        value: "2020-01-04",
+        provenance: authored("cutoff-base-entry"),
+      }],
+    });
+    const cutoff = moment("cutoff");
+    const window = duration("window", {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 10 }] },
+          inclusive: true,
+        },
+      },
+    });
+    const oneDay = duration("one-day", {
+      components: [{ unit: "days", value: 1 }],
+    });
+    const span = durationConstraint("start-to-end", "start", "end", "window");
+    const cutoffSpan = durationConstraint(
+      "cutoff-base-to-cutoff",
+      "cutoff-base",
+      "cutoff",
+      "one-day",
+    );
+    const limit = momentConstraint("end-before-cutoff", "end", "cutoff");
+
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [start, end, cutoffBase, cutoff],
+      durations: [window, oneDay],
+      momentConstraints: [limit],
+      durationConstraints: [span, cutoffSpan],
+    }));
+    const interpretation = model.lookup.get({
+      kind: "moment",
+      id: parseEntityId("end"),
+    })?.interpretation;
+
+    expect(interpretation).toMatchObject({
+      status: "bounded",
+      origin: "derived",
+      range: {
+        lower: {
+          value: Temporal.PlainDate.from("2020-01-02"),
+          inclusive: true,
+        },
+        upper: {
+          value: Temporal.PlainDate.from("2020-01-05"),
+          inclusive: false,
+        },
+      },
+    });
+    expect(interpretation?.provenance.flatMap((entry) =>
+      entry.kind === "derived" ? entry.inputs : [],
+    )).toEqual(expect.arrayContaining([
+      { kind: "moment", id: parseEntityId("start") },
+      { kind: "duration", id: parseEntityId("window") },
+      { kind: "constraint", id: parseEntityId("start-to-end") },
+      { kind: "constraint", id: parseEntityId("end-before-cutoff") },
+      { kind: "moment", id: parseEntityId("cutoff") },
+    ]));
+  });
+
+  it("keeps an authored exact Moment specified despite a compatible span", () => {
+    const start = moment("start", {
+      specifications: [{
+        kind: "exact",
+        id: "start-date",
+        value: "2020-01-01",
+        provenance: authored("start-entry"),
+      }],
+    });
+    const end = moment("end", {
+      specifications: [{
+        kind: "exact",
+        id: "end-date",
+        value: "2020-01-03",
+        provenance: authored("end-entry"),
+      }],
+    });
+    const window = duration("window", {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 10 }] },
+          inclusive: true,
+        },
+      },
+    });
+    const span = durationConstraint("start-to-end", "start", "end", "window");
+
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [start, end],
+      durations: [window],
+      durationConstraints: [span],
+    }));
+    const canonicalEnd = model.lookup.get({
+      kind: "moment",
+      id: parseEntityId("end"),
+    });
+
+    expect(canonicalEnd?.interpretation).toMatchObject({
+      status: "exact",
+      origin: "specified",
+      conditional: false,
+      value: Temporal.PlainDate.from("2020-01-03"),
+      range: {
+        lower: {
+          value: Temporal.PlainDate.from("2020-01-03"),
+          inclusive: true,
+        },
+        upper: {
+          value: Temporal.PlainDate.from("2020-01-03"),
+          inclusive: true,
+        },
+      },
+      provenance: [],
+    });
+  });
+
   it("retains partial relationship records without turning missing targets into entities", () => {
     const anchor = moment("anchor", {
       specifications: [{
