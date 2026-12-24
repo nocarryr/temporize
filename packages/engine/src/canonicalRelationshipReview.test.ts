@@ -128,6 +128,30 @@ describe("canonical relationship evaluation", () => {
     expect(model.status.consistency).toBe("consistent");
   });
 
+  it("recognizes independently checked singleton date ranges with exclusive bounds", () => {
+    const singleton = bounded("a", "2020-01-01", "2020-01-03");
+    const specification = singleton.specifications?.[0];
+    if (specification?.kind !== "bounded" ||
+        specification.range.minimum?.kind !== "value" ||
+        specification.range.maximum?.kind !== "value") {
+      throw new Error("Expected literal bounds.");
+    }
+    specification.range.minimum.inclusive = false;
+    specification.range.maximum.inclusive = false;
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [singleton, exact("b", "2020-01-02")],
+      durations: [duration(0)],
+      durationConstraints: [span("ab", "a", "b"), span("ba", "b", "a")],
+    }));
+
+    expect(model.durationConstraints.map((entry) => entry.interpretation.state))
+      .toEqual(["consistent", "consistent"]);
+    expect(model.status).toMatchObject({
+      completeness: "complete",
+      consistency: "consistent",
+    });
+  });
+
   it("reports a checked contradiction even when another cyclic edge is blocked", () => {
     const model = buildCanonicalTemporalModel(documents({
       moments: [exact("a", "2020-01-01"), exact("b", "2020-01-03"), moment("c")],
@@ -185,6 +209,42 @@ describe("canonical relationship evaluation", () => {
     }));
     expect(unresolvedOffset.momentConstraints[0]?.interpretation.state).toBe("unresolved");
     expect(unresolvedOffset.status.consistency).toBe("undetermined");
+  });
+
+  it("keeps an unchecked nested offset unresolved alongside an unrelated contradiction", () => {
+    const unchecked = order("unchecked", "a", "b");
+    unchecked.offset = {
+      kind: "exact",
+      expression: { components: [{ unit: "days", value: 1 }] },
+      provenance: authored,
+    };
+    const checked = order("checked", "c", "d");
+    checked.offset = {
+      kind: "exact",
+      expression: { components: [{ unit: "days", value: 1 }] },
+      provenance: authored,
+    };
+    const contradictory = order("contradictory", "e", "f");
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [
+        bounded("a", "2020-01-01", "2020-01-03"),
+        bounded("b", "2020-01-02", "2020-01-04"),
+        exact("c", "2020-01-01"), exact("d", "2020-01-02"),
+        exact("e", "2020-01-03"), exact("f", "2020-01-01"),
+      ],
+      momentConstraints: [unchecked, checked, contradictory],
+    }));
+
+    expect(model.momentConstraints[0]?.interpretation).toMatchObject({
+      state: "unresolved",
+      offset: { state: "unresolved" },
+    });
+    expect(model.momentConstraints[1]?.interpretation).toMatchObject({
+      state: "consistent",
+      offset: { state: "consistent" },
+    });
+    expect(model.momentConstraints[2]?.interpretation.state).toBe("contradiction");
+    expect(model.status.consistency).toBe("contradictory");
   });
 
   it("uses inclusivity when proving strict order at a shared boundary", () => {

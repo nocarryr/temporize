@@ -28,6 +28,7 @@ import type {
   CalendarMomentModelAnalysis,
   MomentOffsetResolution,
 } from "./calendarModel.js";
+import { singleDateInRange } from "./calendarResolution.js";
 import { parseIsoPlainDate } from "./dates.js";
 import { checkExactMomentConstraintValues } from "./exactRelations.js";
 import type { DerivedMomentReferenceConstraint } from "./relations.js";
@@ -1339,6 +1340,9 @@ function interpretMomentConstraint(
     analysis.exactOrderChecks.unresolvedConstraintIds.includes(constraint.id) &&
     !(constraint.offset === undefined &&
       authoredRangesProveRelation(constraint, moments));
+  const interpretedOffset = exactUnresolved && offset?.state === "consistent"
+    ? { ...offset, state: "unresolved" as const }
+    : offset;
   if (assertionIdCollision || constraintIdCollision) {
     const directExact = checkExactMomentConstraintValues(
       moments,
@@ -1400,12 +1404,12 @@ function interpretMomentConstraint(
     state:
       orderContradiction || exactContradiction || rangeContradiction
         ? "contradiction"
-        : offset?.state === "contradiction"
+        : interpretedOffset?.state === "contradiction"
           ? "contradiction"
-          : offset?.state === "unresolved" || exactUnresolved
+          : interpretedOffset?.state === "unresolved" || exactUnresolved
             ? "unresolved"
             : "consistent",
-    ...(offset === undefined ? {} : { offset }),
+    ...(interpretedOffset === undefined ? {} : { offset: interpretedOffset }),
     diagnostics,
   };
 }
@@ -1480,7 +1484,7 @@ function calendarRelationshipBlocked(
       : result.kind === "unresolved"
         ? result.knownRange
         : undefined;
-    return range !== undefined && singleDate(range) !== undefined;
+    return range !== undefined && singleDateInRange(range) !== undefined;
   };
   return !hasAuthoredExact(start) || !hasAuthoredExact(end);
 }
