@@ -227,6 +227,10 @@ export function PrimaryWorkspace({
   } else if (selected !== null && editingKey !== selectedKey) {
     editor = <WorkspaceItemDetail selection={selected} moments={moments.results}
           model={analysis.result ?? undefined}
+          recoveryReferencesAvailable={complete && analysis.error !== null &&
+            selected.kind === "duration" && durations.results.some((duration) =>
+              duration._id === selected.id && duration.ownerId === project.ownerId &&
+              duration.projectId === project._id && duration.timelineId === timeline._id)}
           orders={orders.results} durations={durations.results}
           durationConstraints={durationConstraints.results}
           momentStatus={moments.status} orderStatus={orders.status}

@@ -25,6 +25,7 @@ import {
 
 export interface WorkspaceItemDetailProps {
   model?: CanonicalTemporalModel | undefined;
+  recoveryReferencesAvailable?: boolean;
   selection: WorkspaceSelection | null;
   moments: readonly Doc<"moments">[];
   orders: readonly Doc<"momentConstraints">[];
@@ -429,11 +430,43 @@ function DurationReverseReferences({
   model,
   items,
   onSelect,
-}: Pick<WorkspaceItemDetailProps, "items" | "onSelect"> & {
+  durationConstraints,
+  recoveryReferencesAvailable,
+}: Pick<WorkspaceItemDetailProps, "items" | "onSelect" | "durationConstraints" | "recoveryReferencesAvailable"> & {
   duration: Doc<"durations">;
   model?: CanonicalTemporalModel | undefined;
 }) {
   if (model === undefined) {
+    if (recoveryReferencesAvailable) {
+      const references = durationConstraints.filter((relationship) =>
+        relationship.ownerId === duration.ownerId &&
+        relationship.projectId === duration.projectId &&
+        relationship.timelineId === duration.timelineId &&
+        relationship.durationEntityId === duration.entityId,
+      );
+      return (
+        <section>
+          <h4>Authored Duration references for recovery</h4>
+          <p>Temporal analysis is unavailable; these are saved references, not interpreted relationships.</p>
+          {references.length === 0 ? <p>No saved Duration references found.</p> : (
+            <ul>
+              {references.map((relationship) => (
+                <li key={relationship._id}>
+                  <ReferenceButton
+                    selection={{ kind: "duration-relationship", id: relationship._id }}
+                    onSelect={onSelect}
+                  >
+                    {items?.find((item) => item.key === selectionKey({
+                      kind: "duration-relationship", id: relationship._id,
+                    }))?.name ?? `Duration relationship (${relationship.constraintId})`}
+                  </ReferenceButton>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      );
+    }
     return <section><h4>Duration relationships using this Duration</h4><ModelUnavailable /></section>;
   }
   const canonicalDuration = model.durations.find((item) => item.id === duration.entityId);

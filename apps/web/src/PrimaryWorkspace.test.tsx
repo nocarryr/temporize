@@ -348,6 +348,46 @@ describe("primary workspace", () => {
     )).toBe(true);
   });
 
+  it("navigates saved Duration references for recovery without rendering a graph", async () => {
+    const removeRelationship = vi.fn().mockResolvedValue(null);
+    mocks.mutations["durations:removeConstraint"] = removeRelationship;
+    const malformedDuration = {
+      _id: "malformed-duration-document",
+      entityId: "malformed-duration",
+      name: "Repairable Duration",
+      components: [{ value: 1, unit: "days" }],
+      unresolved: true,
+      createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"durations">;
+    const relationship = {
+      _id: "repair-relationship-document",
+      constraintId: "repair-relationship",
+      startEntityId: alpha.entityId,
+      endEntityId: beta.entityId,
+      durationEntityId: malformedDuration.entityId,
+      createdAt: 4,
+      provenance: { kind: "authored" },
+    } as Doc<"durationConstraints">;
+    setData([alpha, beta], [], [malformedDuration], [relationship]);
+    render(workspace());
+
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    fireEvent.click(within(inventory).getByRole("button", { name: /^Repairable Duration/ }));
+    expect(screen.getByText(/saved references, not interpreted relationships/)).toBeTruthy();
+    const detail = screen.getByRole("region", { name: "Item detail" });
+    fireEvent.click(within(detail).getByRole("button", { name: "Duration relationship (repair-relationship)" }));
+    fireEvent.click(within(detail).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(detail).getByRole("button", { name: /Delete duration relationship/ }));
+
+    await waitFor(() => expect(removeRelationship).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      constraintId: relationship.constraintId,
+    }));
+    expect(screen.queryByRole("button", { name: /^Graph / })).toBeNull();
+  });
+
   it("does not show exhausted data from another workspace in recovery inventory", () => {
     const staleProject = { ...project, _id: "stale-project" } as Doc<"projects">;
     const staleTimeline = {

@@ -854,7 +854,7 @@ function relationshipDiagnostics({
     end.interpretation.conditional;
   const startValue = start.interpretation.status === "exact"
     ? start.interpretation.value
-    : undefined;
+    : start.interpretation.status === "contradiction" ? startDate : undefined;
   const endValue = end.interpretation.status === "exact"
     ? end.interpretation.value
     : undefined;
@@ -925,8 +925,10 @@ function relationshipDiagnostics({
     ...(expected === undefined
       ? []
       : [
-          `Expected-end provenance: ${start.interpretation.origin} ${
-            start.interpretation.status
+          `Expected-end provenance: ${
+            start.interpretation.status === "contradiction"
+              ? "authored exact"
+              : `${start.interpretation.origin} ${start.interpretation.status}`
           } start, ${duration.interpretation.status} specified Duration${
             conditional ? ", conditional canonical target interpretation" : ""
           }.`,

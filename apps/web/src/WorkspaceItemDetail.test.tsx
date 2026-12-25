@@ -134,6 +134,31 @@ function props(
 afterEach(cleanup);
 
 describe("WorkspaceItemDetail", () => {
+  it("limits recovery references to the Duration's workspace and withholds them while loading", () => {
+    const foreign = {
+      ...relationship,
+      _id: "foreign" as Doc<"durationConstraints">["_id"],
+      timelineId: "other" as Doc<"timelines">["_id"],
+      constraintId: "foreign",
+    };
+    const selection = { kind: "duration" as const, id: duration._id };
+    const view = render(<WorkspaceItemDetail {...props(selection, {
+      model: undefined,
+      durationConstraints: [relationship, foreign],
+      durationConstraintStatus: "CanLoadMore",
+    })} />);
+    expect(screen.queryByText(/saved references, not interpreted relationships/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Duration relationship \(relationship\)/ })).toBeNull();
+
+    view.rerender(<WorkspaceItemDetail {...props(selection, {
+      model: undefined,
+      durationConstraints: [relationship, foreign],
+      recoveryReferencesAvailable: true,
+    })} />);
+    expect(screen.getByRole("button", { name: "Duration relationship (relationship)" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /foreign/ })).toBeNull();
+  });
+
   it("shows Moment provenance, resolution, and every loaded forward and reverse relationship", () => {
     const onSelect = vi.fn();
     render(<WorkspaceItemDetail {...props({ kind: "moment", id: moments[0]!._id }, { onSelect })} />);

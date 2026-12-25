@@ -259,6 +259,27 @@ describe("workspace model", () => {
       .toBe("2020-01-04");
   });
 
+  it("shows a specified exact date from an inclusive singleton bound", () => {
+    const bounded = moment("bounded", 1, "Bounded", [{
+      id: "bound",
+      kind: "bounded",
+      range: {
+        minimum: { kind: "value", value: "2020-01-01", inclusive: true },
+        maximum: { kind: "value", value: "2020-01-01", inclusive: true },
+      },
+      provenance: authored,
+    }]);
+    const canonical = model({ moments: [bounded] });
+    for (const momentResolutions of [
+      undefined,
+      new Map([["bounded", { state: "specified" as const, date: "2020-01-01" }]]),
+    ]) {
+      const projection = projectWorkspace({ model: canonical, momentResolutions });
+      expect(projection.items[0]?.summary).toBe("2020-01-01");
+      expect(projection.nodes[0]?.subtitle).toBe("Moment · 2020-01-01");
+    }
+  });
+
   it("uses typed stable keys that cannot collide across selection kinds or bound sides", () => {
     const selections: WorkspaceSelection[] = [
       { kind: "moment", id: "same" as Id<"moments"> },

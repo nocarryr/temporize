@@ -150,8 +150,11 @@ function describeCanonicalMoment(
       .filter(Boolean).join("; ");
   }
   const interpretation = moment.interpretation;
-  if (interpretation.status === "exact" && interpretation.origin === "derived") {
-    return [`Derived: ${interpretation.value.toString()}${interpretation.conditional ? " (conditional)" : ""}`, durationLabel]
+  if (interpretation.status === "exact") {
+    const label = interpretation.origin === "derived"
+      ? `Derived: ${interpretation.value.toString()}${interpretation.conditional ? " (conditional)" : ""}`
+      : interpretation.value.toString();
+    return [label, durationLabel]
       .filter(Boolean).join("; ");
   }
   return ["Unresolved", durationLabel].filter(Boolean).join("; ");

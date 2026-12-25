@@ -520,6 +520,31 @@ describe("DurationWorkspaceEditor canonical relationship diagnostics", () => {
     expect(screen.getByText(/specified exact start/)).toBeTruthy();
   });
 
+  it("reports standalone authored-anchor evidence for a contradictory self-relationship", () => {
+    const anchor = exactMoment("a", "2000-01-01");
+    const modelDuration = duration("One day");
+    delete modelDuration.unresolved;
+    modelDuration.components = [{ unit: "days", value: 1 }];
+    const modelRelationship = { ...relationship(), endEntityId: "a" };
+    const model = canonicalModel([anchor], modelDuration, modelRelationship);
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        model={model}
+        selection={{ kind: "duration-relationship", id: modelRelationship._id }}
+        moments={[anchor]}
+        durations={[modelDuration]}
+        relationships={[modelRelationship]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "canonical model reports this relationship as a contradiction: expected end date 2000-01-02.",
+    );
+    expect(screen.getByText(/Expected-end provenance: authored exact start/)).toBeTruthy();
+  });
+
   it("preserves a canonical expected-end range and independent authored envelope", () => {
     const modelMoments = [
       exactMoment("a", "2000-01-01"),
