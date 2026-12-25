@@ -44,7 +44,6 @@
   .workspace-graph-header,
   .workspace-sidebar-tools,
   .workspace-sidebar-note,
-  .workspace-diagnostics-details,
   .bound-editor fieldset {
     border-color: var(--border);
   }

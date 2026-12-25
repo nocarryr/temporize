@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { buildCanonicalTemporalModel } from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   DurationCreateForm,
@@ -12,14 +13,13 @@ import {
 } from "./MomentWorkspaceEditor";
 import { Button } from "./components/ui/button";
 import { WorkspaceCreateDialog, type WorkspaceCreateType } from "./WorkspaceCreateDialog";
-import { WorkspaceDiagnostics } from "./WorkspaceDiagnostics";
 import { WorkspaceFrame } from "./WorkspaceFrame";
 import { WorkspaceGraph } from "./WorkspaceGraph";
 import { WorkspaceItemDetail } from "./WorkspaceItemDetail";
 import { filterWorkspaceItems, WorkspaceSidebar, type WorkspaceSort } from "./WorkspaceSidebar";
 import { projectTimeline } from "./timelineProjection";
 import { useWorkspaceData } from "./useWorkspaceData";
-import { projectWorkspace, selectionKey, type WorkspaceSelection } from "./workspaceModel";
+import { projectWorkspace, selectionKey, type WorkspaceItem, type WorkspaceSelection } from "./workspaceModel";
 
 type Creation = WorkspaceCreateType | "order" | "duration-relationship";
 
@@ -44,8 +44,18 @@ export function PrimaryWorkspace({
   const analysis = useMemo(() => {
     if (!complete) return { result: null, error: null };
     try {
+      const model = buildCanonicalTemporalModel({
+        moments: moments.results,
+        momentConstraints: orders.results,
+        durations: durations.results,
+        durationConstraints: durationConstraints.results,
+      });
+      if (model.scope !== undefined &&
+          (model.scope.projectId !== project._id || model.scope.timelineId !== timeline._id)) {
+        throw new Error("Workspace data does not belong to the selected timeline.");
+      }
       return {
-        result: projectTimeline(moments.results, orders.results, durations.results, durationConstraints.results),
+        result: model,
         error: null,
       };
     } catch (cause) {
@@ -54,23 +64,40 @@ export function PrimaryWorkspace({
         error: cause instanceof Error ? cause.message : String(cause),
       };
     }
-  }, [complete, moments.results, orders.results, durations.results, durationConstraints.results]);
-  const momentResolutions = analysis.result?.moments;
-  const projection = useMemo(() => projectWorkspace({
-    moments: moments.results,
-    orders: orders.results,
-    durations: durations.results,
-    durationConstraints: durationConstraints.results,
-    momentStatus: moments.status,
-    orderStatus: orders.status,
-    durationStatus: durations.status,
-    durationConstraintStatus: durationConstraints.status,
-    momentResolutions,
-  }), [
-    moments.results, moments.status, orders.results, orders.status,
-    durations.results, durations.status, durationConstraints.results,
-    durationConstraints.status, momentResolutions,
-  ]);
+  }, [complete, project._id, timeline._id, moments.results, orders.results, durations.results, durationConstraints.results]);
+  const momentResolutions = useMemo(
+    () => analysis.result === null ? undefined : projectTimeline(analysis.result),
+    [analysis.result],
+  );
+  const projection = useMemo(
+    () => {
+      if (analysis.result !== null) return projectWorkspace({ model: analysis.result, momentResolutions });
+      if (analysis.error === null) return { items: [], nodes: [], links: [] };
+
+      const inScope = (item: { ownerId: string; projectId: string; timelineId: string }) =>
+        item.ownerId === project.ownerId && item.projectId === project._id &&
+        item.timelineId === timeline._id;
+      const item = (selection: WorkspaceSelection, name: string, typeLabel: string, createdAt: number): WorkspaceItem => ({
+        key: selectionKey(selection), selection, name, typeLabel, createdAt, summary: "Analysis unavailable",
+      });
+      return {
+        items: [
+          ...moments.results.filter(inScope).map((value) =>
+            item({ kind: "moment", id: value._id }, value.name, "Moment", value.createdAt)),
+          ...durations.results.filter(inScope).map((value) =>
+            item({ kind: "duration", id: value._id }, value.name, "Duration", value.createdAt)),
+          ...orders.results.filter(inScope).map((value) =>
+            item({ kind: "order", id: value._id }, `Order relationship (${value.constraintId})`, "Order", value.createdAt)),
+          ...durationConstraints.results.filter(inScope).map((value) =>
+            item({ kind: "duration-relationship", id: value._id }, `Duration relationship (${value.constraintId})`, "Duration relationship", value.createdAt)),
+        ],
+        nodes: [],
+        links: [],
+      };
+    },
+    [analysis.result, analysis.error, project.ownerId, project._id, timeline._id,
+      moments.results, durations.results, orders.results, durationConstraints.results, momentResolutions],
+  );
   const selectedKey = selected === null ? null : selectionKey(selected);
   const selectedItem = projection.items.find((item) => item.key === selectedKey);
   const awaitingKey = awaitingCreated === null ? null : selectionKey(awaitingCreated);
@@ -85,14 +112,14 @@ export function PrimaryWorkspace({
   }, [awaitingKey, selectedItem]);
 
   useEffect(() => {
-    if (selected === null || selectedItem !== undefined || !complete || waitingForCreated || dirty) return;
+    if (selected === null || selectedItem !== undefined || analysis.result === null || waitingForCreated || dirty) return;
     setEditingKey(null);
     if (selected.kind === "bound" && moments.results.some((moment) => moment._id === selected.momentId)) {
       setSelected({ kind: "moment", id: selected.momentId });
     } else {
       setSelected(null);
     }
-  }, [selected, selectedItem, complete, waitingForCreated, dirty, moments.results]);
+  }, [selected, selectedItem, analysis.result, waitingForCreated, dirty, moments.results]);
 
   useEffect(() => {
     if (!dirty && !pending) return;
@@ -199,6 +226,11 @@ export function PrimaryWorkspace({
     editor = <p role="status">Created successfully. Waiting for the item to appear in the workspace...</p>;
   } else if (selected !== null && editingKey !== selectedKey) {
     editor = <WorkspaceItemDetail selection={selected} moments={moments.results}
+          model={analysis.result ?? undefined}
+          recoveryReferencesAvailable={complete && analysis.error !== null &&
+            selected.kind === "duration" && durations.results.some((duration) =>
+              duration._id === selected.id && duration.ownerId === project.ownerId &&
+              duration.projectId === project._id && duration.timelineId === timeline._id)}
           orders={orders.results} durations={durations.results}
           durationConstraints={durationConstraints.results}
           momentStatus={moments.status} orderStatus={orders.status}
@@ -214,6 +246,7 @@ export function PrimaryWorkspace({
       onSaved={saved} onCancel={cancelEditing} />;
   } else if (selected?.kind === "duration" || selected?.kind === "duration-relationship") {
     editor = <DurationWorkspaceEditor project={project} timeline={timeline} selection={selected}
+      model={analysis.result ?? undefined}
       moments={moments.results} durations={durations.results} relationships={durationConstraints.results}
       momentStatus={moments.status} durationStatus={durations.status}
       relationshipStatus={durationConstraints.status} momentResolutions={momentResolutions}
@@ -248,11 +281,6 @@ export function PrimaryWorkspace({
                 </p>
               ) : null}
               {editor}
-              <details className="workspace-diagnostics-details">
-                <summary>Temporal Diagnostics</summary>
-                <WorkspaceDiagnostics moments={moments.results} orders={orders.results}
-                  durations={durations.results} durationConstraints={durationConstraints.results} complete={complete} />
-              </details>
             </div>
           </section>
         }
@@ -262,8 +290,14 @@ export function PrimaryWorkspace({
               <h2 className="eyebrow" id="workspace-graph-heading">Dependency graph</h2>
             </header>
             <div className="workspace-graph-body">
-              <WorkspaceGraph nodes={projection.nodes} links={projection.links} selected={selected}
-                onSelect={(next) => select(next, true)} incomplete={!complete} />
+              {analysis.result !== null ? (
+                <WorkspaceGraph nodes={projection.nodes} links={projection.links} selected={selected}
+                  onSelect={(next) => select(next, true)} incomplete={false} />
+              ) : analysis.error !== null ? (
+                <p role="status">Graph unavailable because temporal analysis failed.</p>
+              ) : (
+                <p role="status">Loading workspace relationships...</p>
+              )}
             </div>
           </section>
         }

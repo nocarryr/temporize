@@ -1,5 +1,12 @@
+import { buildCanonicalTemporalModel } from "@temporize/engine";
+import type {
+  DurationConstraintDocument,
+  DurationDocument,
+  MomentConstraintDocument,
+  MomentDocument,
+} from "@temporize/persistence";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { describe, expect, it } from "vitest";
-import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   describeMoment,
   projectWorkspace,
@@ -7,100 +14,177 @@ import {
   type WorkspaceSelection,
 } from "./workspaceModel";
 
-const moment = (
-  id: string,
+const authored = { kind: "authored" } as const;
+const fakeId = <
+  TableName extends
+    | "users"
+    | "projects"
+    | "timelines"
+    | "moments"
+    | "durations"
+    | "momentConstraints"
+    | "durationConstraints",
+>(value: string): Id<TableName> => value as Id<TableName>;
+const ownership = {
+  ownerId: fakeId<"users">("owner"),
+  projectId: fakeId<"projects">("project"),
+  timelineId: fakeId<"timelines">("timeline"),
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+function moment(
+  entityId: string,
   createdAt = 1,
-  name = id,
-  specifications?: Doc<"moments">["specifications"],
-) => ({
-  _id: id,
-  entityId: id,
-  name,
-  specifications,
-  createdAt,
-}) as Doc<"moments">;
-const duration = (id: string, createdAt = 1, name = id) => ({
-  _id: id,
-  entityId: id,
-  name,
-  unresolved: true,
-  createdAt,
-}) as Doc<"durations">;
-const order = (
+  name = entityId,
+  specifications: MomentDocument["specifications"] = [],
+  fields: Partial<Pick<MomentDocument, "date" | "duration">> = {},
+): MomentDocument {
+  return {
+    _id: fakeId<"moments">(`${entityId}-document`),
+    _creationTime: createdAt,
+    ...ownership,
+    entityId,
+    name,
+    specifications,
+    createdAt,
+    updatedAt: createdAt,
+    ...fields,
+  };
+}
+
+function duration(entityId: string, createdAt = 1, name = entityId): DurationDocument {
+  return {
+    _id: fakeId<"durations">(`${entityId}-document`),
+    _creationTime: createdAt,
+    ...ownership,
+    entityId,
+    name,
+    provenance: authored,
+    unresolved: true,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
+function exactDuration(
+  entityId: string,
+  value: number,
+  unit: "years" | "months" | "weeks" | "days",
+): DurationDocument {
+  return {
+    _id: fakeId<"durations">(`${entityId}-document`),
+    _creationTime: 1,
+    ...ownership,
+    entityId,
+    name: entityId,
+    provenance: authored,
+    components: [{ unit, value }],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
+function order(
   id: string,
   subjectEntityId: string,
   referenceEntityId: string,
   createdAt = 1,
-) => ({
-  _id: `${id}-document`,
-  constraintId: id,
-  subjectEntityId,
-  referenceEntityId,
-  relation: "after",
-  createdAt,
-}) as Doc<"momentConstraints">;
-const durationConstraint = (
+): MomentConstraintDocument {
+  return {
+    _id: fakeId<"momentConstraints">(`${id}-document`),
+    _creationTime: createdAt,
+    ...ownership,
+    constraintId: id,
+    subjectEntityId,
+    referenceEntityId,
+    relation: "after",
+    provenance: authored,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
+function durationConstraint(
   id: string,
   startEntityId: string,
   endEntityId: string,
   durationEntityId = "d",
   createdAt = 1,
-) => ({
-  _id: `${id}-document`,
-  constraintId: id,
-  startEntityId,
-  endEntityId,
-  durationEntityId,
-  createdAt,
-}) as Doc<"durationConstraints">;
+): DurationConstraintDocument {
+  return {
+    _id: fakeId<"durationConstraints">(`${id}-document`),
+    _creationTime: createdAt,
+    ...ownership,
+    constraintId: id,
+    startEntityId,
+    endEntityId,
+    durationEntityId,
+    provenance: authored,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
 const reference = (id: string, inclusive: boolean) => ({
   kind: "reference" as const,
   reference: { kind: "moment" as const, id },
   inclusive,
 });
 
-const emptyInput = {
-  moments: [],
-  durations: [],
-  orders: [],
-  durationConstraints: [],
-  momentStatus: "Exhausted",
-  durationStatus: "Exhausted",
-  orderStatus: "Exhausted",
-  durationConstraintStatus: "Exhausted",
-};
+function model(input: {
+  moments?: readonly MomentDocument[];
+  durations?: readonly DurationDocument[];
+  momentConstraints?: readonly MomentConstraintDocument[];
+  durationConstraints?: readonly DurationConstraintDocument[];
+} = {}) {
+  return buildCanonicalTemporalModel({
+    moments: input.moments ?? [],
+    durations: input.durations ?? [],
+    momentConstraints: input.momentConstraints ?? [],
+    durationConstraints: input.durationConstraints ?? [],
+  });
+}
 
 describe("workspace model", () => {
   it("projects inline Moment duration and its resolved end into the workspace summary", () => {
-    const event = {
-      ...moment("event", 1, "Event", [{ id: "start", kind: "exact", value: "2020-01-01", provenance: { kind: "authored" } }]),
+    const event = moment("event", 1, "Event", [{
+      id: "start",
+      kind: "exact",
+      value: "2020-01-01",
+      provenance: authored,
+    }], {
       duration: {
-        kind: "bounded" as const,
+        kind: "bounded",
         bounds: {
-          minimum: { expression: { components: [{ unit: "days" as const, value: 1 }] }, inclusive: true },
-          maximum: { expression: { components: [{ unit: "days" as const, value: 6 }] }, inclusive: true },
+          minimum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "days", value: 6 }] }, inclusive: true },
         },
-        provenance: { kind: "authored" as const },
+        provenance: authored,
       },
-    } as Doc<"moments">;
+    });
     const projected = projectWorkspace({
-      ...emptyInput,
-      moments: [event],
+      model: model({ moments: [event] }),
       momentResolutions: new Map([["event", {
-        state: "specified" as const,
+        state: "specified",
         date: "2020-01-01",
-        durationEnd: { kind: "bounded" as const, range: "Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07" },
+        durationEnd: {
+          kind: "bounded",
+          range: "Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07",
+        },
       }]]),
     });
-    expect(projected.items[0]?.summary).toBe("2020-01-01; Duration: At least 1 day; At most 6 days; End: Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07");
+    expect(projected.items[0]?.summary).toBe(
+      "2020-01-01; Duration: At least 1 day; At most 6 days; End: Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07",
+    );
   });
 
-  it("describes authored, derived, conditional, and unresolved Moment dates", () => {
+  it("describes authored, derived, conditional, unresolved, and contradictory Moment evidence", () => {
     const exact = moment("exact", 1, "Exact", [{
       id: "exact-assertion",
       kind: "exact",
       value: "2020-01-02",
-      provenance: { kind: "authored" },
+      provenance: authored,
     }]);
     const unresolved = moment("unresolved");
 
@@ -123,6 +207,8 @@ describe("workspace model", () => {
       state: "derived",
       range: "Calculated feasible range: after 2020-01-01",
     })).toBe("Unresolved");
+    expect(describeMoment(unresolved, { state: "contradiction" }))
+      .toBe("Contradiction");
   });
 
   it("projects Moment resolutions into sidebar and graph summaries", () => {
@@ -130,12 +216,11 @@ describe("workspace model", () => {
       id: "exact-assertion",
       kind: "exact",
       value: "2020-01-02",
-      provenance: { kind: "authored" },
+      provenance: authored,
     }]);
     const derived = moment("derived", 2, "Derived");
     const projected = projectWorkspace({
-      ...emptyInput,
-      moments: [exact, derived],
+      model: model({ moments: [exact, derived] }),
       momentResolutions: new Map([
         ["derived", { state: "derived", date: "2020-01-03" }],
         ["exact", { state: "derived", date: "2020-01-04" }],
@@ -152,33 +237,76 @@ describe("workspace model", () => {
     ]);
   });
 
+  it("uses canonical interpretations without requiring a separate resolution", () => {
+    const start = moment("start", 1, "Start", [{
+      id: "start-date",
+      kind: "exact",
+      value: "2020-01-01",
+      provenance: authored,
+    }]);
+    const end = moment("end", 2, "End");
+    const projected = projectWorkspace({
+      model: model({
+        moments: [start, end],
+        durations: [exactDuration("delay", 3, "days")],
+        durationConstraints: [durationConstraint("span", "start", "end", "delay")],
+      }),
+    });
+
+    expect(projected.items.find((item) => item.name === "End")?.summary)
+      .toBe("Derived: 2020-01-04");
+    expect(projected.items.find((item) => item.name === "End")?.chronologicalDate)
+      .toBe("2020-01-04");
+  });
+
+  it("shows a specified exact date from an inclusive singleton bound", () => {
+    const bounded = moment("bounded", 1, "Bounded", [{
+      id: "bound",
+      kind: "bounded",
+      range: {
+        minimum: { kind: "value", value: "2020-01-01", inclusive: true },
+        maximum: { kind: "value", value: "2020-01-01", inclusive: true },
+      },
+      provenance: authored,
+    }]);
+    const canonical = model({ moments: [bounded] });
+    for (const momentResolutions of [
+      undefined,
+      new Map([["bounded", { state: "specified" as const, date: "2020-01-01" }]]),
+    ]) {
+      const projection = projectWorkspace({ model: canonical, momentResolutions });
+      expect(projection.items[0]?.summary).toBe("2020-01-01");
+      expect(projection.nodes[0]?.subtitle).toBe("Moment · 2020-01-01");
+    }
+  });
+
   it("uses typed stable keys that cannot collide across selection kinds or bound sides", () => {
     const selections: WorkspaceSelection[] = [
-      { kind: "moment", id: "same" as Doc<"moments">["_id"] },
-      { kind: "duration", id: "same" as Doc<"durations">["_id"] },
-      { kind: "order", id: "same" as Doc<"momentConstraints">["_id"] },
-      { kind: "duration-relationship", id: "same" as Doc<"durationConstraints">["_id"] },
-      { kind: "bound", momentId: "same" as Doc<"moments">["_id"], assertionId: "a", side: "minimum" },
-      { kind: "bound", momentId: "same" as Doc<"moments">["_id"], assertionId: "a", side: "maximum" },
+      { kind: "moment", id: "same" as Id<"moments"> },
+      { kind: "duration", id: "same" as Id<"durations"> },
+      { kind: "order", id: "same" as Id<"momentConstraints"> },
+      { kind: "duration-relationship", id: "same" as Id<"durationConstraints"> },
+      { kind: "bound", momentId: "same" as Id<"moments">, assertionId: "a", side: "minimum" },
+      { kind: "bound", momentId: "same" as Id<"moments">, assertionId: "a", side: "maximum" },
     ];
     expect(new Set(selections.map(selectionKey)).size).toBe(selections.length);
     expect(selectionKey(selections[0]!)).toBe(selectionKey(selections[0]!));
   });
 
   it("disambiguates duplicate entity and relationship names and sorts stable ties", () => {
-    const moments = [moment("b", 2, "Same"), moment("a", 2, "Same")];
     const projected = projectWorkspace({
-      ...emptyInput,
-      moments,
-      durations: [duration("d", 2, "Delay")],
-      orders: [
-        order("first", "a", "b", 2),
-        order("second", "a", "b", 2),
-      ],
-      durationConstraints: [
-        durationConstraint("edge-one", "a", "b", "d", 2),
-        durationConstraint("edge-two", "a", "b", "d", 2),
-      ],
+      model: model({
+        moments: [moment("b", 2, "Same"), moment("a", 2, "Same")],
+        durations: [duration("d", 2, "Delay")],
+        momentConstraints: [
+          order("first", "a", "b", 2),
+          order("second", "a", "b", 2),
+        ],
+        durationConstraints: [
+          durationConstraint("edge-one", "a", "b", "d", 2),
+          durationConstraint("edge-two", "a", "b", "d", 2),
+        ],
+      }),
     });
 
     expect(projected.items.filter((item) => item.typeLabel === "Moment").map((item) => item.name))
@@ -200,21 +328,26 @@ describe("workspace model", () => {
     );
   });
 
-  it("projects both reference-bound sides with owner time and missing endpoint placeholders", () => {
+  it("projects canonical reference-bound consequences with owner time and missing endpoints", () => {
     const projected = projectWorkspace({
-      ...emptyInput,
-      moments: [moment("owner", 7, "Owner", [{
-        id: "assertion",
-        kind: "bounded",
-        provenance: { kind: "authored" },
-        range: {
-          minimum: {
-            ...reference("earlier", false),
-            offset: { kind: "exact", expression: { components: [{ unit: "days", value: 3 }] }, provenance: { kind: "authored" } },
+      model: model({
+        moments: [moment("owner", 7, "Owner", [{
+          id: "assertion",
+          kind: "bounded",
+          provenance: authored,
+          range: {
+            minimum: {
+              ...reference("earlier", false),
+              offset: {
+                kind: "exact",
+                expression: { components: [{ unit: "days", value: 3 }] },
+                provenance: authored,
+              },
+            },
+            maximum: reference("later", true),
           },
-          maximum: reference("later", true),
-        },
-      }])],
+        }])],
+      }),
     });
 
     const bounds = projected.items.filter((item) => item.selection.kind === "bound");
@@ -231,44 +364,68 @@ describe("workspace model", () => {
     expect(projected.links.filter((link) => link.label.endsWith("reference"))).toHaveLength(2);
   });
 
-  it("distinguishes unloaded endpoints from missing endpoints by entity stream status", () => {
-    const incomplete = projectWorkspace({
-      ...emptyInput,
-      moments: [moment("a")],
-      orders: [order("order", "a", "unknown")],
-      durationConstraints: [durationConstraint("edge", "unknown", "a", "unknown-duration")],
-      momentStatus: "LoadingMore",
-      durationStatus: "CanLoadMore",
+  it("treats absent canonical targets as missing because callers provide a complete model", () => {
+    const projected = projectWorkspace({
+      model: model({
+        moments: [moment("a")],
+        momentConstraints: [order("order", "a", "unknown")],
+        durationConstraints: [durationConstraint("edge", "unknown", "a", "unknown-duration")],
+      }),
     });
-    expect(incomplete.nodes.filter((node) => node.kind === "missing").map((node) => node.label))
-      .toEqual([
-        "Duration not loaded (or missing) (unknown-duration)",
-        "Moment not loaded (or missing) (unknown)",
-      ]);
 
-    const complete = projectWorkspace({
-      ...emptyInput,
-      momentStatus: "Exhausted",
-      durationStatus: "Exhausted",
-      moments: [moment("a")],
-      durations: [],
-      orders: [order("order", "a", "unknown")],
-      durationConstraints: [durationConstraint("edge", "unknown", "a", "unknown-duration")],
+    expect(projected.nodes.filter((node) => node.kind === "missing").map((node) => node.label))
+      .toEqual([
+        "Duration missing (unknown-duration)",
+        "Moment missing (unknown)",
+      ]);
+    expect(projected.items.find((item) => item.typeLabel === "Order relationship")?.name)
+      .toBe("a is after Moment missing (unknown)");
+  });
+
+  it("preserves standalone resolution contradictions in canonical presentation", () => {
+    const projected = projectWorkspace({
+      model: model({ moments: [moment("moment")] }),
+      momentResolutions: new Map([["moment", { state: "contradiction" }]]),
     });
-    expect(complete.nodes.filter((node) => node.kind === "missing").map((node) => node.label))
-      .toEqual(["Duration missing (unknown-duration)", "Moment missing (unknown)"]);
+    expect(projected.items[0]?.summary).toBe("Contradiction");
+  });
+
+  it("preserves canonical Moment contradictions without a standalone resolution", () => {
+    const contradicted = model({
+      moments: [moment("moment", 1, "Moment", [{
+        id: "date",
+        kind: "exact",
+        value: "2020-01-01",
+        provenance: authored,
+      }])],
+      momentConstraints: [order("self-after", "moment", "moment")],
+    });
+    expect(contradicted.moments[0]?.interpretation.status).toBe("contradiction");
+
+    const projected = projectWorkspace({
+      model: contradicted,
+    });
+
+    expect(projected.items[0]?.summary).toBe("Contradiction");
+    expect(projected.items[0]?.chronologicalDate).toBeUndefined();
+    expect(projected.nodes.find((node) => node.selection?.kind === "moment")?.chronologicalDate)
+      .toBeUndefined();
   });
 
   it("preserves self links, duplicate relationships, and every participant role", () => {
     const projected = projectWorkspace({
-      ...emptyInput,
-      moments: [moment("same")],
-      durations: [duration("d")],
-      orders: [order("first", "same", "same"), order("second", "same", "same")],
-      durationConstraints: [
-        durationConstraint("edge-one", "same", "same", "d"),
-        durationConstraint("edge-two", "same", "same", "d"),
-      ],
+      model: model({
+        moments: [moment("same")],
+        durations: [duration("d")],
+        momentConstraints: [
+          order("first", "same", "same"),
+          order("second", "same", "same"),
+        ],
+        durationConstraints: [
+          durationConstraint("edge-one", "same", "same", "d"),
+          durationConstraint("edge-two", "same", "same", "d"),
+        ],
+      }),
     });
 
     expect(projected.links).toHaveLength(10);

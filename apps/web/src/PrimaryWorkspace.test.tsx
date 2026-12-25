@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
+import { MomentWorkspaceEditor } from "./MomentWorkspaceEditor";
 import { PrimaryWorkspace } from "./PrimaryWorkspace";
 import type { GraphNode, WorkspaceSelection } from "./workspaceModel";
 
@@ -31,13 +32,33 @@ vi.mock("./WorkspaceGraph", () => ({
   ) : null)}</div>,
 }));
 
-const project = { _id: "project", name: "Project" } as Doc<"projects">;
-const timeline = { _id: "timeline", name: "Timeline" } as Doc<"timelines">;
+const scope = {
+  ownerId: "owner",
+  projectId: "project",
+  timelineId: "timeline",
+} as const;
+const project = {
+  _id: "project",
+  ownerId: scope.ownerId,
+  name: "Project",
+  createdAt: 0,
+  updatedAt: 0,
+} as Doc<"projects">;
+const timeline = {
+  _id: "timeline",
+  ownerId: scope.ownerId,
+  projectId: scope.projectId,
+  name: "Timeline",
+  createdAt: 0,
+  updatedAt: 0,
+} as Doc<"timelines">;
 const moment = (id: string, name: string, createdAt: number) => ({
   _id: id,
+  ...scope,
   entityId: id,
   name,
   createdAt,
+  updatedAt: createdAt,
   specifications: [{ id: `${id}-assertion`, kind: "unresolved", provenance: { kind: "authored" } }],
 }) as Doc<"moments">;
 const alpha = moment("a", "Alpha", 1);
@@ -49,19 +70,36 @@ function setData(
   durations: Doc<"durations">[] = [],
   durationConstraints: Doc<"durationConstraints">[] = [],
   complete = true,
+  statuses: Partial<Record<"moments" | "orders" | "durations" | "durationConstraints", string>> = {},
+  dataScope: { ownerId: string; projectId: string; timelineId: string } = scope,
 ) {
-  const page = <T,>(results: T[]) => ({ results, status: "Exhausted", loadMore: vi.fn() });
+  const withMetadata = <T extends { createdAt: number }>(result: T) => ({
+    ...result,
+    ...dataScope,
+    updatedAt: "updatedAt" in result ? result.updatedAt : result.createdAt,
+  });
+  const page = <T extends { createdAt: number },>(
+    kind: keyof typeof statuses,
+    results: T[],
+  ) => ({
+    results: results.map(withMetadata),
+    status: statuses[kind] ?? (complete ? "Exhausted" : "CanLoadMore"),
+    loadMore: vi.fn(),
+  });
   mocks.data = {
-    moments: page(moments),
-    orders: page(orders),
-    durations: page(durations),
-    durationConstraints: page(durationConstraints),
+    moments: page("moments", moments),
+    orders: page("orders", orders),
+    durations: page("durations", durations),
+    durationConstraints: page("durationConstraints", durationConstraints),
     complete,
   };
 }
 
-function workspace() {
-  return <PrimaryWorkspace project={project} timeline={timeline} onBack={vi.fn()} />;
+function workspace(
+  workspaceProject = project,
+  workspaceTimeline = timeline,
+) {
+  return <PrimaryWorkspace project={workspaceProject} timeline={workspaceTimeline} onBack={vi.fn()} />;
 }
 
 beforeEach(() => {
@@ -76,6 +114,81 @@ afterEach(() => {
 });
 
 describe("primary workspace", () => {
+  it("edits a legacy Moment with the shared authored specification adapter", async () => {
+    const save = vi.fn().mockResolvedValue(null);
+    mocks.mutations["moments:saveEditor"] = save;
+    const legacy: Doc<"moments"> = {
+      ...alpha,
+      assertionId: "legacy-assertion",
+      date: "1999-12-31",
+      provenanceSource: "family record",
+    };
+    delete legacy.specifications;
+    render(
+      <MomentWorkspaceEditor
+        project={project}
+        timeline={timeline}
+        selection={{ kind: "moment", id: legacy._id }}
+        moments={[legacy, beta]}
+        orders={[]}
+        momentStatus="Exhausted"
+        orderStatus="Exhausted"
+        onDeleted={vi.fn()}
+        onDirtyChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText("Exact date")).toHaveProperty("value", "1999-12-31");
+    fireEvent.change(screen.getByLabelText("Exact date"), {
+      target: { value: "2000-01-02" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      momentId: legacy._id,
+      name: legacy.name,
+      changes: [{
+        kind: "exact",
+        assertionId: "legacy-assertion",
+        date: "2000-01-02",
+      }],
+    }));
+  });
+
+  it("reports malformed authored Moment data instead of silently omitting it", () => {
+    const malformed: Doc<"moments"> = {
+      ...alpha,
+      assertionId: "missing-date",
+    };
+    delete malformed.specifications;
+    delete malformed.date;
+    render(
+      <MomentWorkspaceEditor
+        project={project}
+        timeline={timeline}
+        selection={{ kind: "moment", id: malformed._id }}
+        moments={[malformed, beta]}
+        orders={[]}
+        momentStatus="Exhausted"
+        orderStatus="Exhausted"
+        onDeleted={vi.fn()}
+        onDirtyChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Moment is missing its authored specification.",
+    );
+    expect(screen.queryByText("This Moment has no editable authored specification."))
+      .toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
   it("updates Moment summaries when complete temporal analysis derives dates", () => {
     const exactAlpha = {
       ...alpha,
@@ -107,12 +220,235 @@ describe("primary workspace", () => {
     const view = render(workspace());
     const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
 
-    expect(within(inventory).getByRole("button", { name: /^Beta.*Unresolved/ })).toBeTruthy();
+    expect(within(inventory).queryByRole("button", { name: /Beta/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Graph Alpha" })).toBeNull();
+    expect(screen.getByText("Loading workspace relationships...")).toBeTruthy();
     setData([exactAlpha, beta], [], [duration], [constraint]);
     view.rerender(workspace());
     expect(within(inventory).getByRole("button", {
       name: /^Beta.*Derived: 2020-01-02/,
     })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Graph Alpha + One day = Beta" })).toBeTruthy();
+  });
+
+  it("waits for every page before projecting a canonical graph", () => {
+    const order = {
+      _id: "order-document",
+      constraintId: "order-domain",
+      subjectEntityId: alpha.entityId,
+      referenceEntityId: beta.entityId,
+      relation: "before",
+      createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([alpha, beta], [order], [], [], false, {
+      durationConstraints: "CanLoadMore",
+    });
+    const view = render(workspace());
+
+    expect(screen.queryByRole("button", { name: "Graph Alpha" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Graph Alpha is before Beta" })).toBeNull();
+    expect(screen.getByText("Loading workspace relationships...")).toBeTruthy();
+
+    setData([alpha, beta], [order]);
+    view.rerender(workspace());
+
+    expect(screen.getByRole("button", { name: "Graph Alpha is before Beta" })).toBeTruthy();
+    expect(screen.queryByText("Loading workspace relationships...")).toBeNull();
+  });
+
+  it("does not call an incompletely loaded relationship target missing", () => {
+    const order = {
+      _id: "order-document",
+      constraintId: "order-domain",
+      subjectEntityId: alpha.entityId,
+      referenceEntityId: beta.entityId,
+      relation: "before",
+      createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([alpha], [order], [], [], false, {
+      moments: "CanLoadMore",
+    });
+    const view = render(workspace());
+
+    expect(screen.queryByText(/Moment missing/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Alpha is before/ })).toBeNull();
+
+    setData([alpha], [order]);
+    view.rerender(workspace());
+
+    expect(screen.getByRole("button", {
+      name: "Graph Alpha is before Moment missing (b)",
+    })).toBeTruthy();
+  });
+
+  it("shows canonical build errors and never keeps a stale graph", () => {
+    const view = render(workspace());
+    expect(screen.getByRole("button", { name: "Graph Alpha" })).toBeTruthy();
+
+    setData([alpha, { ...beta, entityId: alpha.entityId }]);
+    view.rerender(workspace());
+
+    expect(screen.getAllByRole("alert").some((alert) =>
+      alert.textContent?.includes(
+        "Temporal analysis could not be calculated: Duplicate Moment ID a.",
+      ),
+    )).toBe(true);
+    expect(screen.queryByRole("button", { name: "Graph Alpha" })).toBeNull();
+    expect(screen.getByText("Graph unavailable because temporal analysis failed.")).toBeTruthy();
+  });
+
+  it("keeps independently named items selectable and exposes malformed Duration recovery", async () => {
+    const removeDuration = vi.fn().mockResolvedValue(null);
+    mocks.mutations["durations:remove"] = removeDuration;
+    const malformedDuration = {
+      _id: "malformed-duration-document",
+      entityId: "malformed-duration",
+      name: "Repairable Duration",
+      components: [{ value: 1, unit: "days" }],
+      bounds: {
+        minimum: {
+          expression: { components: [{ value: 1, unit: "days" }] },
+          inclusive: true,
+        },
+      },
+      createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"durations">;
+    setData([alpha, beta], [], [malformedDuration]);
+    render(workspace());
+
+    expect(screen.getAllByRole("alert").some((alert) =>
+      alert.textContent?.includes(
+        "Temporal analysis could not be calculated: Duration must have exactly one specification.",
+      ),
+    )).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Graph / })).toBeNull();
+    expect(screen.getByText("Graph unavailable because temporal analysis failed.")).toBeTruthy();
+
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).getByRole("button", { name: /^Alpha/ })).toBeTruthy();
+    fireEvent.click(within(inventory).getByRole("button", { name: /^Repairable Duration/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getAllByRole("alert").some((alert) =>
+      alert.textContent?.includes(
+        "Duration Repairable Duration has an invalid specification and cannot be edited.",
+      ),
+    )).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Repairable Duration" }));
+
+    await waitFor(() => expect(removeDuration).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      durationId: malformedDuration._id,
+    }));
+    expect(screen.getAllByRole("alert").some((alert) =>
+      alert.textContent?.includes("Duration must have exactly one specification."),
+    )).toBe(true);
+  });
+
+  it("navigates saved Duration references for recovery without rendering a graph", async () => {
+    const removeRelationship = vi.fn().mockResolvedValue(null);
+    mocks.mutations["durations:removeConstraint"] = removeRelationship;
+    const malformedDuration = {
+      _id: "malformed-duration-document",
+      entityId: "malformed-duration",
+      name: "Repairable Duration",
+      components: [{ value: 1, unit: "days" }],
+      unresolved: true,
+      createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"durations">;
+    const relationship = {
+      _id: "repair-relationship-document",
+      constraintId: "repair-relationship",
+      startEntityId: alpha.entityId,
+      endEntityId: beta.entityId,
+      durationEntityId: malformedDuration.entityId,
+      createdAt: 4,
+      provenance: { kind: "authored" },
+    } as Doc<"durationConstraints">;
+    setData([alpha, beta], [], [malformedDuration], [relationship]);
+    render(workspace());
+
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    fireEvent.click(within(inventory).getByRole("button", { name: /^Repairable Duration/ }));
+    expect(screen.getByText(/saved references, not interpreted relationships/)).toBeTruthy();
+    const detail = screen.getByRole("region", { name: "Item detail" });
+    fireEvent.click(within(detail).getByRole("button", { name: "Duration relationship (repair-relationship)" }));
+    fireEvent.click(within(detail).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(detail).getByRole("button", { name: /Delete duration relationship/ }));
+
+    await waitFor(() => expect(removeRelationship).toHaveBeenCalledWith({
+      projectId: project._id,
+      timelineId: timeline._id,
+      constraintId: relationship.constraintId,
+    }));
+    expect(screen.queryByRole("button", { name: /^Graph / })).toBeNull();
+  });
+
+  it("does not show exhausted data from another workspace in recovery inventory", () => {
+    const staleProject = { ...project, _id: "stale-project" } as Doc<"projects">;
+    const staleTimeline = {
+      ...timeline,
+      _id: "stale-timeline",
+      projectId: staleProject._id,
+    } as Doc<"timelines">;
+    const staleScope = {
+      ownerId: scope.ownerId,
+      projectId: staleProject._id,
+      timelineId: staleTimeline._id,
+    };
+    const staleMoment = moment("stale-moment", "Stale Moment", 10);
+    setData([staleMoment], [], [], [], true, {}, staleScope);
+    render(workspace());
+
+    expect(screen.getAllByRole("alert").some((alert) =>
+      alert.textContent?.includes(
+        "Workspace data does not belong to the selected timeline.",
+      ),
+    )).toBe(true);
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).queryByText(/Stale Moment/)).toBeNull();
+    expect(within(inventory).queryByRole("button", { name: /Stale Moment/ })).toBeNull();
+    expect(screen.getByText("Graph unavailable because temporal analysis failed.")).toBeTruthy();
+    expect(screen.getByText("No items yet.")).toBeTruthy();
+  });
+
+  it("removes the prior graph while a different workspace is loading", () => {
+    const secondProject = {
+      ...project,
+      _id: "project-two",
+      name: "Second project",
+    } as Doc<"projects">;
+    const secondTimeline = {
+      ...timeline,
+      _id: "timeline-two",
+      projectId: secondProject._id,
+      name: "Second timeline",
+    } as Doc<"timelines">;
+    const secondScope = {
+      ownerId: scope.ownerId,
+      projectId: secondProject._id,
+      timelineId: secondTimeline._id,
+    };
+    const gamma = moment("g", "Gamma", 10);
+    const view = render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+
+    setData([], [], [], [], false, {}, secondScope);
+    view.rerender(workspace(secondProject, secondTimeline));
+
+    expect(screen.getByText("Second project / Second timeline")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Graph Alpha" })).toBeNull();
+    expect(screen.getByText("Loading workspace relationships...")).toBeTruthy();
+
+    setData([gamma], [], [], [], true, {}, secondScope);
+    view.rerender(workspace(secondProject, secondTimeline));
+
+    expect(screen.getByRole("button", { name: "Graph Gamma" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Graph Alpha" })).toBeNull();
   });
 
   it("synchronizes graph selection and clears a search hiding the selected item", () => {

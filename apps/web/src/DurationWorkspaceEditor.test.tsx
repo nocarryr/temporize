@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import {
+  buildCanonicalTemporalModel,
+  type CanonicalTemporalModel,
+} from "@temporize/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { DurationWorkspaceEditor } from "./DurationWorkspaceEditor";
@@ -431,5 +435,241 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
       },
     });
     expect(screen.getByLabelText("Convert to")).toHaveProperty("value", "");
+  });
+});
+
+describe("DurationWorkspaceEditor canonical relationship diagnostics", () => {
+  function exactMoment(id: string, value: string) {
+    return {
+      _id: `moment-${id}`,
+      _creationTime: 1,
+      entityId: id,
+      name: id.toUpperCase(),
+      specifications: [{
+        kind: "exact",
+        id: `${id}-date`,
+        value,
+        provenance: { kind: "authored" },
+      }],
+    } as Doc<"moments">;
+  }
+
+  function canonicalModel(
+    modelMoments: Doc<"moments">[],
+    modelDuration: Doc<"durations">,
+    modelRelationship: Doc<"durationConstraints">,
+  ) {
+    return buildCanonicalTemporalModel({
+      moments: modelMoments,
+      durations: [modelDuration],
+      momentConstraints: [],
+      durationConstraints: [modelRelationship],
+    });
+  }
+
+  it("withholds relationship interpretation until a canonical model is supplied", () => {
+    const item = duration("One day");
+    const constraint = relationship();
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        selection={{ kind: "duration-relationship", id: constraint._id }}
+        durations={[item]}
+        relationships={[constraint]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "unavailable until the complete canonical temporal model loads",
+    );
+    expect(screen.queryByText(/Derived signed elapsed calendar days/)).toBeNull();
+  });
+
+  it("uses canonical contradiction state while preserving expected-end evidence", () => {
+    const modelMoments = [
+      exactMoment("a", "2000-01-02"),
+      exactMoment("b", "2000-01-01"),
+    ];
+    const modelDuration = {
+      ...duration("One day"),
+      unresolved: undefined,
+      components: [{ unit: "days", value: 1 }],
+    } as unknown as Doc<"durations">;
+    const modelRelationship = relationship();
+    const model = canonicalModel(
+      modelMoments,
+      modelDuration,
+      modelRelationship,
+    );
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        model={model}
+        selection={{ kind: "duration-relationship", id: modelRelationship._id }}
+        moments={modelMoments}
+        durations={[modelDuration]}
+        relationships={[modelRelationship]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "canonical model reports this relationship as a contradiction: expected end date 2000-01-03.",
+    );
+    expect(screen.getByText(/Derived signed elapsed calendar days/)).toBeTruthy();
+    expect(screen.getByText(/specified exact start/)).toBeTruthy();
+  });
+
+  it("reports standalone authored-anchor evidence for a contradictory self-relationship", () => {
+    const anchor = exactMoment("a", "2000-01-01");
+    const modelDuration = duration("One day");
+    delete modelDuration.unresolved;
+    modelDuration.components = [{ unit: "days", value: 1 }];
+    const modelRelationship = { ...relationship(), endEntityId: "a" };
+    const model = canonicalModel([anchor], modelDuration, modelRelationship);
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        model={model}
+        selection={{ kind: "duration-relationship", id: modelRelationship._id }}
+        moments={[anchor]}
+        durations={[modelDuration]}
+        relationships={[modelRelationship]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "canonical model reports this relationship as a contradiction: expected end date 2000-01-02.",
+    );
+    expect(screen.getByText(/Expected-end provenance: authored exact start/)).toBeTruthy();
+  });
+
+  it("preserves a canonical expected-end range and independent authored envelope", () => {
+    const modelMoments = [
+      exactMoment("a", "2000-01-01"),
+      {
+        _id: "bounded-b",
+        _creationTime: 1,
+        entityId: "b",
+        name: "B",
+        specifications: [{
+          kind: "bounded",
+          id: "b-range",
+          range: {
+            minimum: { kind: "value", value: "2000-01-10", inclusive: true },
+            maximum: { kind: "value", value: "2000-01-12", inclusive: true },
+          },
+          provenance: { kind: "authored" },
+        }],
+      },
+    ] as Doc<"moments">[];
+    const modelDuration = {
+      ...duration("Window"),
+      unresolved: undefined,
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 2 }] },
+          inclusive: true,
+        },
+      },
+    } as unknown as Doc<"durations">;
+    const modelRelationship = relationship();
+    const model = canonicalModel(
+      modelMoments,
+      modelDuration,
+      modelRelationship,
+    );
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        model={model}
+        selection={{ kind: "duration-relationship", id: modelRelationship._id }}
+        moments={modelMoments}
+        durations={[modelDuration]}
+        relationships={[modelRelationship]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "expected end range on or after 2000-01-02 and on or before 2000-01-03",
+    );
+    expect(screen.getByText(/Authored-input elapsed-day envelope/).textContent)
+      .toContain("+9 to +11 days");
+  });
+
+  it("does not promote ambiguous canonical state using standalone evaluation", () => {
+    const modelMoments = [
+      exactMoment("a", "2000-01-01"),
+      exactMoment("b", "2000-01-02"),
+    ];
+    const modelDuration = {
+      ...duration("One day"),
+      unresolved: undefined,
+      components: [{ unit: "days", value: 1 }],
+    } as unknown as Doc<"durations">;
+    const modelRelationship = relationship();
+    const model = canonicalModel(
+      modelMoments,
+      modelDuration,
+      modelRelationship,
+    );
+    const canonicalRelationship = model.durationConstraints[0];
+    if (canonicalRelationship === undefined) {
+      throw new Error("Expected canonical relationship.");
+    }
+    const ambiguousModel = {
+      ...model,
+      lookup: {
+        get(key: Parameters<typeof model.lookup.get>[0]) {
+          return key.kind === "durationConstraint" &&
+              key.id === canonicalRelationship.id
+            ? {
+                ...canonicalRelationship,
+                interpretation: {
+                  state: "unresolved",
+                  diagnostics: [{
+                    severity: "unresolved",
+                    reason: "ambiguous-analysis-identity",
+                    constraintId: canonicalRelationship.id,
+                    message:
+                      "Synthetic ambiguity verifies standalone evidence stays separate.",
+                  }],
+                },
+              }
+            : model.lookup.get(key as never);
+        },
+        has(key: Parameters<typeof model.lookup.has>[0]) {
+          return model.lookup.has(key);
+        },
+      },
+    } as CanonicalTemporalModel;
+
+    render(
+      <DurationWorkspaceEditor
+        {...baseProps}
+        model={ambiguousModel}
+        selection={{ kind: "duration-relationship", id: modelRelationship._id }}
+        moments={modelMoments}
+        durations={[modelDuration]}
+        relationships={[modelRelationship]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "canonical model leaves this relationship unresolved",
+    );
+    expect(screen.getByRole("status").textContent).not.toContain(
+      "reports this relationship as consistent",
+    );
+    expect(screen.getByText(
+      /Synthetic ambiguity verifies standalone evidence stays separate/,
+    ))
+      .toBeTruthy();
   });
 });
