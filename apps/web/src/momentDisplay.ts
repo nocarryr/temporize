@@ -1,5 +1,9 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
-import type { CalendarDurationComponent, MomentDuration } from "@temporize/core";
+import type {
+  CalendarDurationComponent,
+  MomentDuration,
+  TemporalSpecification,
+} from "@temporize/core";
 
 export function describeDurationComponents(components: readonly CalendarDurationComponent[]): string {
   return components.map(({ value, unit }) =>
@@ -33,7 +37,7 @@ export function entityDisplayName<T extends { name: string; entityId: string }>(
 }
 
 export interface MomentResolution {
-  readonly state: "specified" | "derived" | "unresolved";
+  readonly state: "specified" | "derived" | "unresolved" | "contradiction";
   readonly date?: string;
   readonly range?: string;
   readonly conditional?: boolean;
@@ -51,6 +55,7 @@ export function momentResolutionStatusLabel(
   if (resolution.state === "derived") {
     return resolution.conditional ? "Conditionally derived" : "Derived";
   }
+  if (resolution.state === "contradiction") return "Contradiction";
   return "Unresolved";
 }
 
@@ -67,6 +72,7 @@ export function momentResolutionLabel(
   moment: Doc<"moments">,
   resolution?: MomentResolution,
 ): string {
+  if (resolution?.state === "contradiction") return "Contradiction";
   if (resolution?.state === "specified" && resolution.date !== undefined) {
     return `Specified, ${resolution.date}`;
   }
@@ -76,6 +82,7 @@ export function momentResolutionLabel(
   if (resolution?.range !== undefined) {
     return `${momentResolutionStatusLabel(resolution)}, ${resolution.conditional ? "Conditional " : ""}${resolution.range}`;
   }
+  if (resolution !== undefined) return momentResolutionStatusLabel(resolution) ?? "Unresolved";
   return momentDateLabel(moment);
 }
 
@@ -90,7 +97,9 @@ export function momentDateLabel(moment: Doc<"moments">): string {
 }
 
 export function describeMomentSpecification(
-  specification: NonNullable<Doc<"moments">["specifications"]>[number],
+  specification:
+    | TemporalSpecification<string, "moment">
+    | NonNullable<Doc<"moments">["specifications"]>[number],
   moments: ReadonlyMap<string, Doc<"moments">>,
 ): string {
   const source = specification.provenance.source === undefined

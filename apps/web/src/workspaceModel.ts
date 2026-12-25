@@ -1,10 +1,15 @@
+import type {
+  CanonicalDuration,
+  CanonicalMoment,
+  CanonicalTarget,
+  CanonicalTemporalModel,
+} from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   authoredExactDate,
   describeDurationComponents,
   describeMomentOffset,
   describeMomentDuration,
-  entityDisplayName,
   type MomentResolution,
 } from "./momentDisplay";
 
@@ -77,6 +82,19 @@ export function describeDuration(duration: Doc<"durations">): string {
   ].filter(Boolean).join("; ");
 }
 
+function describeCanonicalDuration(duration: CanonicalDuration): string {
+  const interpretation = duration.interpretation;
+  if (interpretation.status === "unresolved") return "Unresolved";
+  if (interpretation.status === "exact") {
+    return `Exact: ${describeDurationComponents(interpretation.expression.components)}`;
+  }
+  const { minimum, maximum } = interpretation.bounds;
+  return [
+    minimum && `${minimum.inclusive ? "At least" : "More than"} ${describeDurationComponents(minimum.expression.components)}`,
+    maximum && `${maximum.inclusive ? "At most" : "Less than"} ${describeDurationComponents(maximum.expression.components)}`,
+  ].filter(Boolean).join("; ");
+}
+
 export function describeMoment(
   moment: Doc<"moments">,
   resolution?: MomentResolution,
@@ -89,9 +107,52 @@ export function describeMoment(
       : duration.kind === "bounded" ? `End: ${duration.range ?? "bounded range"}`
         : duration.kind === "contradiction" ? "Duration bounds conflict" : "Duration end unresolved";
   const durationLabel = [authoredDuration, resolvedDuration].filter(Boolean).join("; ") || undefined;
+  if (resolution?.state === "contradiction") {
+    return ["Contradiction", durationLabel].filter(Boolean).join("; ");
+  }
   if (authoredDate !== undefined) return [authoredDate, durationLabel].filter(Boolean).join("; ");
   if (resolution?.state === "derived" && resolution.date !== undefined) {
     return [`Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`, durationLabel].filter(Boolean).join("; ");
+  }
+  return ["Unresolved", durationLabel].filter(Boolean).join("; ");
+}
+
+function canonicalExactDate(moment: CanonicalMoment): string | undefined {
+  const specifications = moment.authored.specifications;
+  return specifications.length === 1 && specifications[0]?.kind === "exact"
+    ? specifications[0].value.toString()
+    : undefined;
+}
+
+function describeCanonicalMoment(
+  moment: CanonicalMoment,
+  resolution?: MomentResolution,
+): string {
+  const duration = resolution?.durationEnd;
+  const authoredDuration = moment.authored.duration === undefined
+    ? undefined
+    : `Duration: ${describeMomentDuration(moment.authored.duration)}`;
+  const resolvedDuration = duration === undefined ? undefined
+    : duration.kind === "exact" ? `End: ${duration.date ?? duration.range ?? "range unresolved"}`
+      : duration.kind === "bounded" ? `End: ${duration.range ?? "bounded range"}`
+        : duration.kind === "contradiction" ? "Duration bounds conflict" : "Duration end unresolved";
+  const durationLabel = [authoredDuration, resolvedDuration].filter(Boolean).join("; ") || undefined;
+  if (moment.interpretation.status === "contradiction" ||
+      resolution?.state === "contradiction") {
+    return ["Contradiction", durationLabel].filter(Boolean).join("; ");
+  }
+  const authoredDate = canonicalExactDate(moment);
+  if (authoredDate !== undefined) {
+    return [authoredDate, durationLabel].filter(Boolean).join("; ");
+  }
+  if (resolution?.state === "derived" && resolution.date !== undefined) {
+    return [`Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`, durationLabel]
+      .filter(Boolean).join("; ");
+  }
+  const interpretation = moment.interpretation;
+  if (interpretation.status === "exact" && interpretation.origin === "derived") {
+    return [`Derived: ${interpretation.value.toString()}${interpretation.conditional ? " (conditional)" : ""}`, durationLabel]
+      .filter(Boolean).join("; ");
   }
   return ["Unresolved", durationLabel].filter(Boolean).join("; ");
 }
@@ -111,175 +172,181 @@ function stableRelationshipName(
 }
 
 export function projectWorkspace(input: {
-  moments: readonly Doc<"moments">[];
-  durations: readonly Doc<"durations">[];
-  orders: readonly Doc<"momentConstraints">[];
-  durationConstraints: readonly Doc<"durationConstraints">[];
-  momentStatus: string;
-  durationStatus: string;
-  orderStatus: string;
-  durationConstraintStatus: string;
+  model: CanonicalTemporalModel;
   momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
 }): { items: WorkspaceItem[]; nodes: GraphNode[]; links: GraphLink[] } {
-  const {
-    moments, durations, orders, durationConstraints,
-    momentStatus, durationStatus,
-  } = input;
-  const momentByEntityId = new Map(moments.map((moment) => [moment.entityId, moment]));
-  const durationByEntityId = new Map(durations.map((duration) => [duration.entityId, duration]));
-  const momentName = (id: string) => {
-    const moment = momentByEntityId.get(id);
-    return moment === undefined ? undefined : entityDisplayName(moment, moments);
-  };
-  const durationName = (id: string) => {
-    const duration = durationByEntityId.get(id);
-    return duration === undefined ? undefined : entityDisplayName(duration, durations);
-  };
+  const { model } = input;
+  const moments = model.moments;
+  const durations = model.durations;
+  const orders = model.momentConstraints;
+  const durationConstraints = model.durationConstraints;
+  const momentByEntityId = new Map<string, CanonicalMoment>(
+    moments.map((moment) => [String(moment.id), moment]),
+  );
+  const momentDisplayName = (moment: CanonicalMoment) =>
+    moments.some((other) => other.id !== moment.id && other.authored.name === moment.authored.name)
+      ? `${moment.authored.name} (${moment.id})`
+      : moment.authored.name;
+  const durationDisplayName = (duration: CanonicalDuration) =>
+    durations.some((other) => other.id !== duration.id && other.authored.name === duration.authored.name)
+      ? `${duration.authored.name} (${duration.id})`
+      : duration.authored.name;
   const momentDate = (id: string): string | undefined => {
-    const resolved = input.momentResolutions?.get(id)?.date;
-    if (resolved !== undefined) return resolved;
     const moment = momentByEntityId.get(id);
-    return moment === undefined ? undefined : authoredExactDate(moment);
+    if (moment === undefined) return undefined;
+    const resolution = input.momentResolutions?.get(id);
+    if (moment.interpretation.status === "contradiction" ||
+        resolution?.state === "contradiction") {
+      return undefined;
+    }
+    if (resolution?.date !== undefined) return resolution.date;
+    const authored = canonicalExactDate(moment);
+    if (authored !== undefined) return authored;
+    return moment.interpretation.status === "exact"
+      ? moment.interpretation.value.toString()
+      : undefined;
   };
   const earliestMomentDate = (...ids: string[]): string | undefined =>
     ids.map(momentDate).filter((date): date is string => date !== undefined)
       .sort((left, right) => left.localeCompare(right))[0];
-  const momentLabel = (id: string) => momentName(id) ??
-    `Moment ${momentStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`;
-  const durationLabel = (id: string) => durationName(id) ??
-    `Duration ${durationStatus === "Exhausted" ? "missing" : "not loaded (or missing)"} (${id})`;
+  const momentTargetLabel = (target: CanonicalTarget<"moment", CanonicalMoment>) =>
+    target.status === "resolved"
+      ? momentDisplayName(target.entity)
+      : `Moment missing (${target.key.id})`;
+  const durationTargetLabel = (target: CanonicalTarget<"duration", CanonicalDuration>) =>
+    target.status === "resolved"
+      ? durationDisplayName(target.entity)
+      : `Duration missing (${target.key.id})`;
 
   const orderBaseNames = new Map<string, { domainId: string; documentId: string }[]>();
   for (const order of orders) {
-    const baseName = `${momentLabel(order.subjectEntityId)} ` +
-      `${relationLabels[order.relation]} ` +
-      `${momentLabel(order.referenceEntityId)}` +
-      (order.offset === undefined ? "" : ` by ${describeMomentDuration(order.offset)}`);
+    const baseName = `${momentTargetLabel(order.subject)} ` +
+      `${relationLabels[order.authored.relation]} ` +
+      `${momentTargetLabel(order.reference)}` +
+      (order.authored.offset === undefined ? "" : ` by ${describeMomentDuration(order.authored.offset)}`);
     const values = orderBaseNames.get(baseName) ?? [];
-    values.push({ domainId: order.constraintId, documentId: String(order._id) });
+    values.push({ domainId: order.id, documentId: String(order.source._id) });
     orderBaseNames.set(baseName, values);
   }
   const durationBaseNames = new Map<string, { domainId: string; documentId: string }[]>();
   for (const constraint of durationConstraints) {
-    const baseName = `${momentLabel(constraint.startEntityId)} + ` +
-      `${durationLabel(constraint.durationEntityId)} = ` +
-      momentLabel(constraint.endEntityId);
+    const baseName = `${momentTargetLabel(constraint.start)} + ` +
+      `${durationTargetLabel(constraint.duration)} = ` +
+      momentTargetLabel(constraint.end);
     const values = durationBaseNames.get(baseName) ?? [];
-    values.push({ domainId: constraint.constraintId, documentId: String(constraint._id) });
+    values.push({ domainId: constraint.id, documentId: String(constraint.source._id) });
     durationBaseNames.set(baseName, values);
   }
 
-  const bounds = moments.flatMap((moment) =>
-    (moment.specifications ?? []).flatMap((specification) => {
-      if (specification.kind !== "bounded") return [];
-      return (["minimum", "maximum"] as const).flatMap((side) => {
-        const endpoint = specification.range[side];
-        return endpoint?.kind === "reference"
-          ? [{ moment, specification, side, endpoint }]
-          : [];
-      });
-    }),
-  );
+  const bounds = model.referenceRelationships;
 
   const items: WorkspaceItem[] = [
     ...moments.map((moment) => {
-      const selection: WorkspaceSelection = { kind: "moment", id: moment._id };
+      const selection: WorkspaceSelection = { kind: "moment", id: moment.source._id };
       return {
         key: selectionKey(selection),
         selection,
         typeLabel: "Moment",
-        name: entityDisplayName(moment, moments),
-        summary: describeMoment(
+        name: momentDisplayName(moment),
+        summary: describeCanonicalMoment(
           moment,
-          input.momentResolutions?.get(moment.entityId),
+          input.momentResolutions?.get(moment.id),
         ),
-        createdAt: moment.createdAt,
-        chronologicalDate: momentDate(moment.entityId),
+        createdAt: moment.source.createdAt,
+        chronologicalDate: momentDate(String(moment.id)),
       };
     }),
     ...durations.map((duration) => {
-      const selection: WorkspaceSelection = { kind: "duration", id: duration._id };
+      const selection: WorkspaceSelection = { kind: "duration", id: duration.source._id };
       return {
         key: selectionKey(selection),
         selection,
         typeLabel: "Duration",
-        name: entityDisplayName(duration, durations),
-        summary: describeDuration(duration),
-        createdAt: duration.createdAt,
+        name: durationDisplayName(duration),
+        summary: describeCanonicalDuration(duration),
+        createdAt: duration.source.createdAt,
       };
     }),
     ...orders.map((order) => {
-      const selection: WorkspaceSelection = { kind: "order", id: order._id };
-      const subject = momentLabel(order.subjectEntityId);
-      const reference = momentLabel(order.referenceEntityId);
-      const offset = order.offset === undefined ? undefined : describeMomentDuration(order.offset);
-      const baseName = `${subject} ${relationLabels[order.relation]} ${reference}` +
+      const selection: WorkspaceSelection = { kind: "order", id: order.source._id };
+      const subject = momentTargetLabel(order.subject);
+      const reference = momentTargetLabel(order.reference);
+      const offset = order.authored.offset === undefined
+        ? undefined
+        : describeMomentDuration(order.authored.offset);
+      const baseName = `${subject} ${relationLabels[order.authored.relation]} ${reference}` +
         (offset === undefined ? "" : ` by ${offset}`);
       return {
         key: selectionKey(selection),
         selection,
         typeLabel: "Order relationship",
         name: stableRelationshipName(
-          baseName, order.constraintId, String(order._id), orderBaseNames,
+          baseName, order.id, String(order.source._id), orderBaseNames,
         ),
         summary: `Subject: ${subject}; reference: ${reference}` +
           (offset === undefined ? "" : `; duration offset: ${offset}`),
-        createdAt: order.createdAt,
+        createdAt: order.source.createdAt,
         chronologicalDate: earliestMomentDate(
-          order.subjectEntityId, order.referenceEntityId,
+          String(order.authored.subject.id), String(order.authored.reference.id),
         ),
       };
     }),
     ...durationConstraints.map((constraint) => {
       const selection: WorkspaceSelection = {
         kind: "duration-relationship",
-        id: constraint._id,
+        id: constraint.source._id,
       };
-      const start = momentLabel(constraint.startEntityId);
-      const end = momentLabel(constraint.endEntityId);
-      const duration = durationLabel(constraint.durationEntityId);
+      const start = momentTargetLabel(constraint.start);
+      const end = momentTargetLabel(constraint.end);
+      const duration = durationTargetLabel(constraint.duration);
       const baseName = `${start} + ${duration} = ${end}`;
       return {
         key: selectionKey(selection),
         selection,
         typeLabel: "Duration relationship",
         name: stableRelationshipName(
-          baseName, constraint.constraintId, String(constraint._id), durationBaseNames,
+          baseName, constraint.id, String(constraint.source._id), durationBaseNames,
         ),
         summary: `Start: ${start}; duration: ${duration}; end: ${end}`,
-        createdAt: constraint.createdAt,
+        createdAt: constraint.source.createdAt,
         chronologicalDate: earliestMomentDate(
-          constraint.startEntityId, constraint.endEntityId,
+          String(constraint.authored.start.id), String(constraint.authored.end.id),
         ),
       };
     }),
-    ...bounds.map(({ moment, specification, side, endpoint }) => {
+    ...bounds.map((bound) => {
+      if (bound.subject.status !== "resolved") {
+        throw new Error(`Canonical reference-bound owner is missing: ${bound.source.moment.id}`);
+      }
+      const moment = bound.subject.entity;
+      const side = bound.source.side;
+      const endpoint = bound.source.endpoint;
       const selection: WorkspaceSelection = {
         kind: "bound",
-        momentId: moment._id,
-        assertionId: specification.id,
+        momentId: moment.source._id,
+        assertionId: bound.authoredAssertionId,
         side,
       };
-      const owner = entityDisplayName(moment, moments);
-      const reference = momentLabel(endpoint.reference.id);
+      const owner = momentDisplayName(moment);
+      const reference = momentTargetLabel(bound.reference);
       const repeated = bounds.some((other) =>
-        other.moment._id === moment._id &&
-        other.side === side &&
-        other.specification.id !== specification.id,
+        other.source.moment.id === moment.id &&
+        other.source.side === side &&
+        other.authoredAssertionId !== bound.authoredAssertionId,
       );
       return {
         key: selectionKey(selection),
         selection,
         typeLabel: "Reference bound",
         name: `${side === "minimum" ? "Minimum" : "Maximum"} bound for ${owner}` +
-          (repeated ? `, assertion ${specification.id}` : ""),
+          (repeated ? `, assertion ${bound.authoredAssertionId}` : ""),
         summary: `${owner} ${side === "minimum"
           ? (endpoint.inclusive ? "is on or after" : "is after")
           : (endpoint.inclusive ? "is on or before" : "is before")} ${reference}` +
           ` (${endpoint.inclusive ? "inclusive" : "exclusive"})` +
           (endpoint.offset === undefined ? "" : ` by ${describeMomentOffset(endpoint.offset)}`),
-        createdAt: moment.createdAt,
-        chronologicalDate: momentDate(moment.entityId),
+        createdAt: moment.source.createdAt,
+        chronologicalDate: momentDate(String(moment.id)),
       };
     }),
   ].sort((left, right) =>
@@ -303,23 +370,31 @@ export function projectWorkspace(input: {
 
   const endpointNode = (
     type: "moment" | "duration",
-    domainId: string,
+    target: CanonicalTarget<"moment", CanonicalMoment> |
+      CanonicalTarget<"duration", CanonicalDuration>,
   ): string => {
-    if (type === "moment") {
-      const moment = momentByEntityId.get(domainId);
-      if (moment !== undefined) return selectionKey({ kind: "moment", id: moment._id });
-    } else {
-      const duration = durationByEntityId.get(domainId);
-      if (duration !== undefined) return selectionKey({ kind: "duration", id: duration._id });
+    if (target.status === "resolved" && target.key.kind === "moment") {
+      const momentTarget = target as Extract<
+        CanonicalTarget<"moment", CanonicalMoment>,
+        { readonly status: "resolved" }
+      >;
+      return selectionKey({ kind: "moment", id: momentTarget.entity.source._id });
     }
+    if (target.status === "resolved" && target.key.kind === "duration") {
+      const durationTarget = target as Extract<
+        CanonicalTarget<"duration", CanonicalDuration>,
+        { readonly status: "resolved" }
+      >;
+      return selectionKey({ kind: "duration", id: durationTarget.entity.source._id });
+    }
+    const domainId = target.key.id;
     const key = JSON.stringify(["missing", type, domainId]);
     if (!placeholderNodes.has(key)) {
-      const complete = (type === "moment" ? momentStatus : durationStatus) === "Exhausted";
       const labelType = type === "moment" ? "Moment" : "Duration";
       placeholderNodes.set(key, {
         id: key,
-        label: `${labelType} ${complete ? "missing" : "not loaded (or missing)"} (${domainId})`,
-        subtitle: complete ? `Missing ${labelType}` : `${labelType} pages not exhausted`,
+        label: `${labelType} missing (${domainId})`,
+        subtitle: `Missing ${labelType}`,
         kind: "missing",
       });
     }
@@ -328,13 +403,14 @@ export function projectWorkspace(input: {
   const addLink = (
     relationship: WorkspaceSelection,
     participantType: "moment" | "duration",
-    participantId: string,
+    participant: CanonicalTarget<"moment", CanonicalMoment> |
+      CanonicalTarget<"duration", CanonicalDuration>,
     role: string,
   ) => {
     const relationshipId = selectionKey(relationship);
-    const target = endpointNode(participantType, participantId);
+    const target = endpointNode(participantType, participant);
     links.push({
-      id: JSON.stringify([relationshipId, role, participantType, participantId]),
+      id: JSON.stringify([relationshipId, role, participantType, participant.key.id]),
       source: relationshipId,
       target,
       label: role,
@@ -342,28 +418,31 @@ export function projectWorkspace(input: {
   };
 
   for (const order of orders) {
-    const selection: WorkspaceSelection = { kind: "order", id: order._id };
-    addLink(selection, "moment", order.subjectEntityId, "subject");
-    addLink(selection, "moment", order.referenceEntityId, "reference");
+    const selection: WorkspaceSelection = { kind: "order", id: order.source._id };
+    addLink(selection, "moment", order.subject, "subject");
+    addLink(selection, "moment", order.reference, "reference");
   }
   for (const constraint of durationConstraints) {
     const selection: WorkspaceSelection = {
       kind: "duration-relationship",
-      id: constraint._id,
+      id: constraint.source._id,
     };
-    addLink(selection, "moment", constraint.startEntityId, "start");
-    addLink(selection, "duration", constraint.durationEntityId, "duration");
-    addLink(selection, "moment", constraint.endEntityId, "end");
+    addLink(selection, "moment", constraint.start, "start");
+    addLink(selection, "duration", constraint.duration, "duration");
+    addLink(selection, "moment", constraint.end, "end");
   }
-  for (const { moment, specification, side, endpoint } of bounds) {
+  for (const bound of bounds) {
+    if (bound.subject.status !== "resolved") continue;
+    const moment = bound.subject.entity;
+    const side = bound.source.side;
     const selection: WorkspaceSelection = {
       kind: "bound",
-      momentId: moment._id,
-      assertionId: specification.id,
+      momentId: moment.source._id,
+      assertionId: bound.authoredAssertionId,
       side,
     };
-    addLink(selection, "moment", moment.entityId, "bound owner");
-    addLink(selection, "moment", endpoint.reference.id, `${side} reference`);
+    addLink(selection, "moment", bound.subject, "bound owner");
+    addLink(selection, "moment", bound.reference, `${side} reference`);
   }
 
   return {

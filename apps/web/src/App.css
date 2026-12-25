@@ -459,35 +459,6 @@ select:not([data-slot]):focus {
   font-weight: 600;
 }
 
-.workspace-detail-content .workspace-diagnostics-details {
-  margin-top: 0.75rem;
-  padding-top: 0.6rem;
-  border-top-color: var(--border);
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  line-height: 1.35;
-}
-
-.workspace-detail-content .workspace-diagnostics-details > summary {
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.workspace-diagnostics h4 {
-  margin: 0.65rem 0 0.25rem;
-  color: var(--foreground);
-  font-size: 0.75rem;
-}
-
-.workspace-diagnostics p {
-  margin-bottom: 0.35rem;
-}
-
-.workspace-diagnostics ul {
-  margin: 0.25rem 0 0.4rem;
-  padding-left: 1.1rem;
-}
-
 .empty-state {
   padding: 1.5rem 1rem;
   color: var(--muted-foreground);

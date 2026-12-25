@@ -14,11 +14,13 @@ import {
   type CalendarDurationComponent,
 } from "@temporize/core";
 import {
+  analyzeMomentSpecifications,
+  type CanonicalMoment,
+  type CanonicalTemporalModel,
   deriveCalendarDuration,
   deriveIndependentCalendarDurationRange,
   evaluateBoundedCalendarDurationConstraint,
   evaluateCalendarDurationConstraint,
-  parseIsoPlainDate,
 } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
@@ -29,7 +31,6 @@ import {
   NativeSelectOption,
 } from "./components/ui/native-select";
 import {
-  authoredExactDate,
   entityDisplayName,
   momentResolutionLabel,
 } from "./momentDisplay";
@@ -55,6 +56,7 @@ export interface DurationWorkspaceEditorProps {
   moments: readonly Doc<"moments">[];
   durations: readonly Doc<"durations">[];
   relationships: readonly Doc<"durationConstraints">[];
+  model?: CanonicalTemporalModel | undefined;
   momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   momentStatus: PaginationStatus;
   durationStatus: PaginationStatus;
@@ -703,32 +705,20 @@ function DurationSelectedEditor({
   );
 }
 
-function authoredDateRange(moment: Doc<"moments">) {
-  const exact = authoredExactDate(moment);
-  if (exact !== undefined) {
-    return {
-      lower: { value: exact, inclusive: true },
-      upper: { value: exact, inclusive: true },
-    };
-  }
-  if (moment.specifications?.length !== 1) return undefined;
-  const specification = moment.specifications[0];
-  if (specification?.kind !== "bounded") return undefined;
-  const { minimum, maximum } = specification.range;
-  if (minimum?.kind !== "value" || maximum?.kind !== "value") return undefined;
-  return {
-    lower: { value: minimum.value, inclusive: minimum.inclusive },
-    upper: { value: maximum.value, inclusive: maximum.inclusive },
-  };
-}
-
-function parseAuthoredDateRange(
-  range: NonNullable<ReturnType<typeof authoredDateRange>>,
-) {
-  return {
-    lower: { ...range.lower, value: parseIsoPlainDate(range.lower.value) },
-    upper: { ...range.upper, value: parseIsoPlainDate(range.upper.value) },
-  };
+function authoredDateRange(moment: CanonicalMoment) {
+  if (moment.authored.specifications.length !== 1) return undefined;
+  const analysis = analyzeMomentSpecifications(
+    moment.authored.specifications,
+    (left, right) => left.since(right, { largestUnit: "day" }).sign,
+  );
+  const range = analysis.kind === "feasible"
+    ? analysis.range
+    : analysis.kind === "unresolved"
+      ? analysis.knownRange
+      : undefined;
+  return range?.lower !== undefined && range.upper !== undefined
+    ? range
+    : undefined;
 }
 
 function durationRelationshipName(
@@ -750,72 +740,100 @@ function durationRelationshipName(
 
 function relationshipDiagnostics({
   relationship,
-  moments,
-  durations,
-  momentResolutions,
-  momentStatus,
-  durationStatus,
-  relationshipStatus,
+  model,
 }: {
   relationship: Doc<"durationConstraints">;
-  moments: readonly Doc<"moments">[];
-  durations: readonly Doc<"durations">[];
-  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
-  momentStatus: string;
-  durationStatus: string;
-  relationshipStatus: string;
+  model?: CanonicalTemporalModel | undefined;
 }): {
   result: string;
+  canonicalDiagnostic?: string;
   elapsedDays?: number;
   elapsedError?: string;
   envelope?: { lower: number; upper: number };
   envelopeError?: string;
 } {
-  const start = moments.find((item) => item.entityId === relationship.startEntityId);
-  const end = moments.find((item) => item.entityId === relationship.endEntityId);
-  const duration = durations.find(
-    (item) => item.entityId === relationship.durationEntityId,
-  );
+  if (model === undefined) {
+    return {
+      result:
+        "Relationship interpretation is unavailable until the complete canonical temporal model loads.",
+    };
+  }
+  let canonical;
+  try {
+    canonical = model.lookup.get({
+      kind: "durationConstraint",
+      id: parseEntityId(relationship.constraintId),
+    });
+  } catch (cause) {
+    return {
+      result: "Cannot interpret this relationship with the canonical model.",
+      canonicalDiagnostic: `Canonical relationship lookup failed: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+    };
+  }
+  if (canonical === undefined) {
+    return {
+      result:
+        "Cannot interpret this relationship because it is absent from the supplied canonical model.",
+      canonicalDiagnostic:
+        "The canonical model and displayed relationship collection may be from different loading snapshots.",
+    };
+  }
+  if (
+    canonical.start.status === "missing" ||
+    canonical.end.status === "missing" ||
+    canonical.duration.status === "missing"
+  ) {
+    return {
+      result:
+        "The canonical model leaves this relationship unresolved because a referenced target is missing.",
+    };
+  }
+
+  const start = canonical.start.entity;
+  const end = canonical.end.entity;
+  const duration = canonical.duration.entity;
   let elapsedDays: number | undefined;
   let elapsedError: string | undefined;
   let envelope: { lower: number; upper: number } | undefined;
   let envelopeError: string | undefined;
-  const startDate = start && authoredExactDate(start);
-  const endDate = end && authoredExactDate(end);
-  const resolvedStartDate =
-    start && (momentResolutions?.get(start.entityId)?.date ?? startDate);
-  const resolvedEndDate =
-    end && (momentResolutions?.get(end.entityId)?.date ?? endDate);
-  const conditional = Boolean(
-    (start && momentResolutions?.get(start.entityId)?.conditional) ||
-    (end && momentResolutions?.get(end.entityId)?.conditional),
-  );
+  const startRange = authoredDateRange(start);
+  const endRange = authoredDateRange(end);
+  const startDate = start.authored.specifications.length === 1 &&
+      start.authored.specifications[0]?.kind === "exact"
+    ? start.authored.specifications[0].value
+    : undefined;
+  const endDate = end.authored.specifications.length === 1 &&
+      end.authored.specifications[0]?.kind === "exact"
+    ? end.authored.specifications[0].value
+    : undefined;
 
-  if (start && end && startDate !== undefined && endDate !== undefined) {
+  if (startDate !== undefined && endDate !== undefined) {
     try {
       const derived = deriveCalendarDuration(
-        { kind: "moment", id: parseEntityId(start.entityId) },
-        { kind: "moment", id: parseEntityId(end.entityId) },
-        parseIsoPlainDate(startDate),
-        parseIsoPlainDate(endDate),
+        canonical.start.key,
+        canonical.end.key,
+        startDate,
+        endDate,
       );
       if (derived.kind === "resolved") elapsedDays = derived.elapsedDays;
     } catch (cause) {
-      if (!(cause instanceof RangeError)) throw cause;
-      elapsedError = `Cannot calculate elapsed calendar days: ${cause.message}`;
+      elapsedError =
+        `Cannot calculate elapsed calendar days from canonical authored inputs: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`;
     }
   }
-  if (start && end && start.entityId !== end.entityId &&
+  if (start.id !== end.id &&
       (startDate === undefined || endDate === undefined)) {
-    const startRange = authoredDateRange(start);
-    const endRange = authoredDateRange(end);
     if (startRange && endRange) {
       try {
         const derived = deriveIndependentCalendarDurationRange(
-          { kind: "moment", id: parseEntityId(start.entityId) },
-          { kind: "moment", id: parseEntityId(end.entityId) },
-          parseAuthoredDateRange(startRange),
-          parseAuthoredDateRange(endRange),
+          canonical.start.key,
+          canonical.end.key,
+          startRange,
+          endRange,
         );
         if (derived.kind === "resolved") {
           envelope = { lower: derived.range.lower.value, upper: derived.range.upper.value };
@@ -824,91 +842,99 @@ function relationshipDiagnostics({
             "a date range is empty or cannot be represented.";
         }
       } catch (cause) {
-        if (!(cause instanceof RangeError)) throw cause;
         envelopeError =
-          `Cannot calculate authored-input elapsed-day envelope: ${cause.message}`;
+          `Cannot calculate authored-input elapsed-day envelope: ${
+            cause instanceof Error ? cause.message : String(cause)
+          }`;
       }
     }
   }
 
-  let result = "Load referenced items to calculate this relationship.";
-  const complete = momentStatus === "Exhausted" &&
-    durationStatus === "Exhausted" &&
-    relationshipStatus === "Exhausted";
-  if (!complete) {
-    result = "Load all Moments, Durations, and duration relationships to calculate complete diagnostics.";
-  } else if (duration &&
-    Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
-      Number(duration.unresolved === true) !== 1) {
-    result = "Cannot calculate relationship because the Duration has an invalid specification.";
-  } else if (duration?.unresolved === true && start && end) {
-    result = "This relationship is unresolved because the Duration is unresolved.";
-  } else if (start && end && duration && resolvedStartDate !== undefined) {
+  const conditional = start.interpretation.conditional ||
+    end.interpretation.conditional;
+  const startValue = start.interpretation.status === "exact"
+    ? start.interpretation.value
+    : undefined;
+  const endValue = end.interpretation.status === "exact"
+    ? end.interpretation.value
+    : undefined;
+  let expected: string | undefined;
+  let evaluationDiagnostic: string | undefined;
+  if (startValue !== undefined &&
+      duration.interpretation.status !== "unresolved") {
     try {
-      const constraint = {
-        id: parseEntityId(relationship.constraintId),
-        start: { kind: "moment" as const, id: parseEntityId(start.entityId) },
-        end: { kind: "moment" as const, id: parseEntityId(end.entityId) },
-        duration: { kind: "duration" as const, id: parseEntityId(duration.entityId) },
-        provenance: relationship.provenance,
-      };
-      const base = {
-        id: parseEntityId(duration.entityId),
-        kind: "duration" as const,
-        name: duration.name,
-        provenance: duration.provenance,
-      };
-      if (duration.bounds) {
+      if ("bounds" in duration.authored) {
         const evaluation = evaluateBoundedCalendarDurationConstraint(
-          constraint,
-          { ...base, bounds: checkedBounds(duration.bounds) },
-          parseIsoPlainDate(resolvedStartDate),
-          resolvedEndDate === undefined ? undefined : parseIsoPlainDate(resolvedEndDate),
+          canonical.authored,
+          duration.authored,
+          startValue,
+          endValue,
         );
-        if (evaluation.kind === "unresolved") {
-          result = "This relationship is unresolved.";
-        } else {
+        if (evaluation.kind !== "unresolved") {
           const { lower, upper } = evaluation.evaluation.range;
           const range = [
             lower ? `${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}` : "",
             upper ? `${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}` : "",
           ].filter(Boolean).join(" and ");
-          result = `${evaluation.kind === "consistent"
-            ? conditional ? "This relationship is conditionally consistent" : "This relationship is consistent"
-            : evaluation.kind === "derived"
-              ? conditional ? "This relationship has a conditionally derived end range" : "This relationship has a derived end range"
-              : "This relationship conflicts"}: expected ${range}.`;
+          if (range !== "") expected = `expected end range ${range}`;
         }
-      } else if (duration.components) {
+      } else if ("expression" in duration.authored) {
         const evaluation = evaluateCalendarDurationConstraint(
-          constraint,
-          { ...base, expression: { components: duration.components } },
-          parseIsoPlainDate(resolvedStartDate),
-          resolvedEndDate === undefined ? undefined : parseIsoPlainDate(resolvedEndDate),
+          canonical.authored,
+          duration.authored,
+          startValue,
+          endValue,
         );
-        result = evaluation.kind === "unresolved"
-          ? "This relationship remains unresolved because its Duration has no usable anchor."
-          : evaluation.kind === "derived"
-            ? `${conditional ? "This relationship conditionally derives" : "This relationship derives"} end date ${evaluation.expectedEnd.toString()}.`
-            : `${evaluation.kind === "consistent"
-              ? conditional
-                ? "This relationship is conditionally consistent with the resolved Moment dates"
-                : "This relationship is consistent with the resolved Moment dates"
-              : "This relationship conflicts"}: expected ${evaluation.expectedEnd.toString()}.`;
-      } else {
-        result = "Cannot calculate relationship because the Duration has no specification.";
+        if (evaluation.kind !== "unresolved") {
+          expected = `expected end date ${evaluation.expectedEnd.toString()}`;
+        }
       }
     } catch (cause) {
-      if (!(cause instanceof RangeError)) throw cause;
-      result = `Cannot calculate relationship: ${cause.message}`;
+      evaluationDiagnostic = `Expected-end Engine evaluation failed: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`;
     }
-  } else if (start && end && duration) {
-    result = "This relationship remains unresolved because the dependency graph has not determined the start Moment.";
-  } else if (momentStatus === "Exhausted" && durationStatus === "Exhausted") {
-    result = "Cannot calculate relationship because a referenced item is missing.";
   }
+
+  const expectedSuffix = expected === undefined ? "" : `: ${expected}.`;
+  let result: string;
+  if (canonical.interpretation.state === "contradiction") {
+    result = `The canonical model reports this relationship as a contradiction${expectedSuffix}`;
+  } else if (canonical.interpretation.state === "unresolved") {
+    result = `The canonical model leaves this relationship unresolved${
+      expected === undefined
+        ? "."
+        : `; a separate Engine expected-end evaluation gives ${expected}.`
+    }`;
+  } else if (end.interpretation.origin === "derived") {
+    result = `The canonical model ${
+      conditional ? "conditionally derives" : "derives"
+    } the end${expected === undefined ? "." : ` with ${expected}.`}`;
+  } else {
+    result = `The canonical model reports this relationship as ${
+      conditional ? "conditionally consistent" : "consistent"
+    }${expectedSuffix}`;
+  }
+
+  const canonicalDiagnostic = [
+    ...canonical.interpretation.diagnostics.map(
+      (diagnostic) =>
+        `Canonical diagnostic: ${diagnostic.message ?? diagnostic.reason}`,
+    ),
+    ...(evaluationDiagnostic === undefined ? [] : [evaluationDiagnostic]),
+    ...(expected === undefined
+      ? []
+      : [
+          `Expected-end provenance: ${start.interpretation.origin} ${
+            start.interpretation.status
+          } start, ${duration.interpretation.status} specified Duration${
+            conditional ? ", conditional canonical target interpretation" : ""
+          }.`,
+        ]),
+  ].filter((message, index, all) => all.indexOf(message) === index).join(" ");
   return {
     result,
+    ...(canonicalDiagnostic === "" ? {} : { canonicalDiagnostic }),
     ...(elapsedDays === undefined ? {} : { elapsedDays }),
     ...(elapsedError === undefined ? {} : { elapsedError }),
     ...(envelope === undefined ? {} : { envelope }),
@@ -918,16 +944,12 @@ function relationshipDiagnostics({
 
 export function DurationRelationshipDiagnostics({
   relationship,
-  moments,
-  durations,
-  momentResolutions,
-  momentStatus,
-  durationStatus,
-  relationshipStatus,
+  model,
 }: {
   relationship: Doc<"durationConstraints">;
   moments: readonly Doc<"moments">[];
   durations: readonly Doc<"durations">[];
+  model?: CanonicalTemporalModel | undefined;
   momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   momentStatus: string;
   durationStatus: string;
@@ -935,16 +957,14 @@ export function DurationRelationshipDiagnostics({
 }) {
   const diagnostics = relationshipDiagnostics({
     relationship,
-    moments,
-    durations,
-    momentResolutions,
-    momentStatus,
-    durationStatus,
-    relationshipStatus,
+    model,
   });
   return (
     <>
       <p role="status">{diagnostics.result}</p>
+      {diagnostics.canonicalDiagnostic ? (
+        <p className="muted">{diagnostics.canonicalDiagnostic}</p>
+      ) : null}
       {diagnostics.elapsedError ? (
         <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
       ) : null}
@@ -1207,6 +1227,7 @@ function RelationshipSelectedEditor({
   momentStatus,
   durationStatus,
   relationshipStatus,
+  model,
   onDeleted,
   onDirtyChange,
   onPendingChange,
@@ -1351,6 +1372,7 @@ function RelationshipSelectedEditor({
       </form>
       <DurationRelationshipDiagnostics
         relationship={relationship}
+        model={model}
         moments={moments}
         durations={durations}
         momentResolutions={momentResolutions}

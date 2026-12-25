@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildCanonicalTemporalModel } from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import type { WorkspaceSelection } from "./workspaceModel";
 import {
@@ -10,6 +11,12 @@ import {
 
 const moments = [
   {
+    _creationTime: 1,
+    ownerId: "user",
+    projectId: "project",
+    timelineId: "timeline",
+    createdAt: 1,
+    updatedAt: 1,
     _id: "owner",
     entityId: "owner",
     name: "Owner",
@@ -32,6 +39,12 @@ const moments = [
     }],
   },
   {
+    _creationTime: 1,
+    ownerId: "user",
+    projectId: "project",
+    timelineId: "timeline",
+    createdAt: 1,
+    updatedAt: 1,
     _id: "anchor",
     entityId: "anchor",
     name: "Anchor",
@@ -42,6 +55,12 @@ const moments = [
 ] as unknown as Doc<"moments">[];
 
 const duration = {
+  _creationTime: 1,
+  ownerId: "user",
+  projectId: "project",
+  timelineId: "timeline",
+  createdAt: 1,
+  updatedAt: 1,
   _id: "duration-doc",
   entityId: "duration",
   name: "One day",
@@ -50,6 +69,12 @@ const duration = {
 } as Doc<"durations">;
 
 const order = {
+  _creationTime: 1,
+  ownerId: "user",
+  projectId: "project",
+  timelineId: "timeline",
+  createdAt: 1,
+  updatedAt: 1,
   _id: "order-doc",
   constraintId: "order",
   subjectEntityId: "owner",
@@ -59,6 +84,12 @@ const order = {
 } as Doc<"momentConstraints">;
 
 const relationship = {
+  _creationTime: 1,
+  ownerId: "user",
+  projectId: "project",
+  timelineId: "timeline",
+  createdAt: 1,
+  updatedAt: 1,
   _id: "relationship-doc",
   constraintId: "relationship",
   startEntityId: "anchor",
@@ -71,7 +102,7 @@ function props(
   selection: WorkspaceSelection,
   overrides: Partial<WorkspaceItemDetailProps> = {},
 ): WorkspaceItemDetailProps {
-  return {
+  const merged = {
     selection,
     moments,
     orders: [order],
@@ -86,8 +117,18 @@ function props(
       ["anchor", { state: "specified", date: "1999-12-31" }],
     ]),
     onSelect: vi.fn(),
-    ...overrides,
   };
+  Object.assign(merged, overrides);
+  if ("model" in overrides) return merged as WorkspaceItemDetailProps;
+  return {
+    ...merged,
+    model: buildCanonicalTemporalModel({
+      moments: merged.moments,
+      momentConstraints: merged.orders,
+      durations: merged.durations,
+      durationConstraints: merged.durationConstraints,
+    }),
+  } as WorkspaceItemDetailProps;
 }
 
 afterEach(cleanup);
@@ -124,6 +165,31 @@ describe("WorkspaceItemDetail", () => {
 
     expect(screen.getByText("Exact date: 1999-12-31.")).toBeTruthy();
     expect(screen.getByText(/source: old archive/)).toBeTruthy();
+  });
+
+  it("surfaces authored Moment specification conversion errors", () => {
+    const malformed = {
+      ...moments[0]!,
+      specifications: [{
+        kind: "bounded",
+        id: "malformed-bound",
+        range: {},
+        provenance: { kind: "authored" },
+      }],
+    } as Doc<"moments">;
+
+    render(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "moment", id: malformed._id },
+          { moments: [malformed], model: undefined },
+        )}
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Bounded Moment specification has no endpoints.",
+    );
   });
 
   it("renders all relationship kinds with selectable participants", () => {
@@ -167,7 +233,7 @@ describe("WorkspaceItemDetail", () => {
     expect(screen.getByText(/by 3 days/)).toBeTruthy();
   });
 
-  it("distinguishes missing from not-yet-loaded references", () => {
+  it("distinguishes canonical missing references from an unavailable model", () => {
     const orphan = {
       ...relationship,
       startEntityId: "not-present",
@@ -186,11 +252,49 @@ describe("WorkspaceItemDetail", () => {
       <WorkspaceItemDetail
         {...props(
           { kind: "duration-relationship", id: orphan._id },
-          { durationConstraints: [orphan], momentStatus: "CanLoadMore" },
+          { durationConstraints: [orphan], momentStatus: "CanLoadMore", model: undefined },
         )}
       />,
     );
-    expect(within(screen.getByText("Start Moment").parentElement!).getByText("Moment not loaded")).toBeTruthy();
+    expect(screen.getAllByText(/Relationship details are unavailable/).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain("Missing Moment");
+  });
+
+  it("withholds Moment relationship projections and bound access without a model", () => {
+    render(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "moment", id: moments[0]!._id },
+          { model: undefined, momentStatus: "CanLoadMore" },
+        )}
+      />,
+    );
+
+    expect(screen.getByText("Calculated resolution is unavailable.")).toBeTruthy();
+    expect(screen.getByText(/complete temporal model is loading or unavailable/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /View minimum reference bound/ })).toBeNull();
+    expect(document.body.textContent).not.toContain("No relationship references this Moment");
+    expect(document.body.textContent).not.toContain("Missing Moment");
+  });
+
+  it("does not rebuild relationship projections from partial document relations", () => {
+    const canonical = props({ kind: "moment", id: moments[0]!._id }).model;
+    const extra: Doc<"durationConstraints"> = {
+      ...relationship,
+      _id: "partial-only" as Doc<"durationConstraints">["_id"],
+      constraintId: "partial-only",
+    };
+    render(
+      <WorkspaceItemDetail
+        {...props(
+          { kind: "moment", id: moments[0]!._id },
+          { durationConstraints: [relationship, extra], model: canonical },
+        )}
+      />,
+    );
+
+    expect(screen.getAllByRole("button", { name: /Anchor \+ One day = Owner/ })).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("partial-only");
   });
 
   it("shows evaluated Duration relationship conflicts in detail", () => {
@@ -218,12 +322,12 @@ describe("WorkspaceItemDetail", () => {
     );
 
     expect(screen.getByText(
-      "This relationship conflicts: expected 2000-01-01.",
+      /relationship as a contradiction: expected end date 2000-01-01/,
     )).toBeTruthy();
     expect(screen.getByText(/Derived signed elapsed calendar days/)).toBeTruthy();
   });
 
-  it("marks reverse-reference lists incomplete and lists Duration relationships", () => {
+  it("uses complete canonical reverse references instead of pagination status", () => {
     render(
       <WorkspaceItemDetail
         {...props(
@@ -234,6 +338,6 @@ describe("WorkspaceItemDetail", () => {
     );
 
     expect(screen.getByRole("button", { name: /Anchor \+ One day = Owner/ })).toBeTruthy();
-    expect(screen.getByText(/reverse-reference list is incomplete/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("reverse-reference list is incomplete");
   });
 });

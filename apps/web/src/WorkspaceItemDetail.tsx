@@ -1,5 +1,12 @@
 import type { PaginationStatus } from "convex/react";
 import type { ReactNode } from "react";
+import { authoredMomentSpecifications } from "@temporize/persistence";
+import type {
+  CanonicalDuration,
+  CanonicalMoment,
+  CanonicalTarget,
+  CanonicalTemporalModel,
+} from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   describeMomentOffset,
@@ -17,6 +24,7 @@ import {
 } from "./workspaceModel";
 
 export interface WorkspaceItemDetailProps {
+  model?: CanonicalTemporalModel | undefined;
   selection: WorkspaceSelection | null;
   moments: readonly Doc<"moments">[];
   orders: readonly Doc<"momentConstraints">[];
@@ -32,7 +40,7 @@ export interface WorkspaceItemDetailProps {
   onEdit?: (() => void) | undefined;
 }
 
-type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
+type Specification = ReturnType<typeof authoredMomentSpecifications>[number];
 type BoundedSpecification = Extract<Specification, { kind: "bounded" }>;
 type BoundEndpoint = NonNullable<BoundedSpecification["range"]["minimum"]>;
 type BoundSide = "minimum" | "maximum";
@@ -90,26 +98,39 @@ function unavailableSelection(label: string, status: PaginationStatus) {
   );
 }
 
-function missingReferenceLabel(
-  kind: "Moment" | "Duration",
-  status: PaginationStatus,
-): string {
-  return status === "Exhausted" ? `Missing ${kind}` : `${kind} not loaded`;
+function relationshipModelUnavailable(label: string) {
+  return (
+    <section className="workspace-item-detail" aria-label={`${label} details`}>
+      <ModelUnavailable />
+    </section>
+  );
 }
 
-function PaginationNote({
-  sources,
-}: {
-  sources: readonly { label: string; status: PaginationStatus }[];
-}) {
-  const incomplete = sources.filter(({ status }) => status !== "Exhausted");
-  if (incomplete.length === 0) return null;
+function ModelUnavailable() {
   return (
     <p role="status">
-      This reverse-reference list is incomplete. More {incomplete
-        .map(({ label }) => label)
-        .join(", ")} pages may contain relationships that are not shown.
+      Relationship details are unavailable while the complete temporal model is loading or
+      unavailable.
     </p>
+  );
+}
+
+function momentName(model: CanonicalTemporalModel, target: CanonicalTarget<"moment", CanonicalMoment>) {
+  if (target.status === "missing") return "Missing Moment";
+  return entityDisplayName(
+    target.entity.source,
+    model.moments.map((moment) => moment.source),
+  );
+}
+
+function durationName(
+  model: CanonicalTemporalModel,
+  target: CanonicalTarget<"duration", CanonicalDuration>,
+) {
+  if (target.status === "missing") return "Missing Duration";
+  return entityDisplayName(
+    target.entity.source,
+    model.durations.map((duration) => duration.source),
   );
 }
 
@@ -144,86 +165,92 @@ function ReferenceButton({
 }
 
 function MomentReference({
-  entityId,
+  target,
   role,
-  moments,
-  momentStatus,
+  model,
   momentResolutions,
   onSelect,
 }: {
-  entityId: string;
+  target: CanonicalTarget<"moment", CanonicalMoment>;
   role: string;
-  moments: readonly Doc<"moments">[];
-  momentStatus: PaginationStatus;
+  model: CanonicalTemporalModel;
   momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   onSelect: (selection: WorkspaceSelection) => void;
 }) {
-  const moment = moments.find((item) => item.entityId === entityId);
-  if (moment === undefined) {
-    return <DetailField label={role}>
-      {momentStatus === "Exhausted" ? "Missing Moment" : "Moment not loaded"}
-    </DetailField>;
-  }
+  if (target.status === "missing") return <DetailField label={role}>Missing Moment</DetailField>;
+  const moment = target.entity;
   return (
     <DetailField label={role}>
-      <ReferenceButton selection={{ kind: "moment", id: moment._id }} onSelect={onSelect}>
-        {entityDisplayName(moment, moments)}
+      <ReferenceButton selection={{ kind: "moment", id: moment.source._id }} onSelect={onSelect}>
+        {momentName(model, target)}
       </ReferenceButton>
       <small className="field-hint">
-        {momentResolutionLabel(moment, momentResolutions?.get(moment.entityId))}
+        {momentResolutionLabel(
+          moment.source as Doc<"moments">,
+          momentResolutions?.get(moment.id),
+        )}
       </small>
     </DetailField>
   );
 }
 
 function DurationReference({
-  entityId,
+  target,
   role,
-  durations,
-  durationStatus,
+  model,
   onSelect,
 }: {
-  entityId: string;
+  target: CanonicalTarget<"duration", CanonicalDuration>;
   role: string;
-  durations: readonly Doc<"durations">[];
-  durationStatus: PaginationStatus;
+  model: CanonicalTemporalModel;
   onSelect: (selection: WorkspaceSelection) => void;
 }) {
-  const duration = durations.find((item) => item.entityId === entityId);
-  if (duration === undefined) {
-    return <DetailField label={role}>
-      {durationStatus === "Exhausted" ? "Missing Duration" : "Duration not loaded"}
-    </DetailField>;
-  }
+  if (target.status === "missing") return <DetailField label={role}>Missing Duration</DetailField>;
   return (
     <DetailField label={role}>
-      <ReferenceButton selection={{ kind: "duration", id: duration._id }} onSelect={onSelect}>
-        {entityDisplayName(duration, durations)}
+      <ReferenceButton
+        selection={{ kind: "duration", id: target.entity.source._id }}
+        onSelect={onSelect}
+      >
+        {durationName(model, target)}
       </ReferenceButton>
-      <small className="field-hint">{durationValue(duration)}</small>
+      <small className="field-hint">
+        {durationValue(target.entity.source as Doc<"durations">)}
+      </small>
     </DetailField>
   );
 }
 
 function EndpointValue({
   endpoint,
-  moments,
-  momentStatus,
+  ownerId,
+  assertionId,
+  side,
+  model,
   onSelect,
 }: {
   endpoint: BoundEndpoint;
-  moments: readonly Doc<"moments">[];
-  momentStatus: PaginationStatus;
+  ownerId: string;
+  assertionId: string;
+  side: BoundSide;
+  model?: CanonicalTemporalModel | undefined;
   onSelect: (selection: WorkspaceSelection) => void;
 }) {
   if (endpoint.kind === "value") return <>{endpoint.value}</>;
-  const moment = moments.find((item) => item.entityId === endpoint.reference.id);
-  if (moment === undefined) {
-    return momentStatus === "Exhausted" ? <>Missing Moment</> : <>Moment not loaded</>;
-  }
+  if (model === undefined) return <>Relationship details unavailable</>;
+  const relationship = model.referenceRelationships.find((item) =>
+    item.source.moment.id === ownerId &&
+    item.authoredAssertionId === assertionId &&
+    item.source.side === side
+  );
+  if (relationship === undefined) return <>Relationship details unavailable</>;
+  if (relationship.reference.status === "missing") return <>Missing Moment</>;
   return (
-    <ReferenceButton selection={{ kind: "moment", id: moment._id }} onSelect={onSelect}>
-      {entityDisplayName(moment, moments)}
+    <ReferenceButton
+      selection={{ kind: "moment", id: relationship.reference.entity.source._id }}
+      onSelect={onSelect}
+    >
+      {momentName(model, relationship.reference)}
     </ReferenceButton>
   );
 }
@@ -233,16 +260,14 @@ function MomentSpecification({
   specification,
   index,
   count,
-  moments,
-  momentStatus,
+  model,
   onSelect,
 }: {
   moment: Doc<"moments">;
   specification: Specification;
   index: number;
   count: number;
-  moments: readonly Doc<"moments">[];
-  momentStatus: PaginationStatus;
+  model?: CanonicalTemporalModel | undefined;
   onSelect: (selection: WorkspaceSelection) => void;
 }) {
   return (
@@ -265,12 +290,19 @@ function MomentSpecification({
                 {side === "minimum" ? "Minimum" : "Maximum"}:{" "}
                 <EndpointValue
                   endpoint={endpoint}
-                  moments={moments}
-                  momentStatus={momentStatus}
+                  ownerId={moment.entityId}
+                  assertionId={specification.id}
+                  side={side}
+                  model={model}
                   onSelect={onSelect}
                 />{" "}
                 ({inclusive}).
-                {endpoint.kind === "reference" ? (
+                {endpoint.kind === "reference" &&
+                model?.referenceRelationships.some((relationship) =>
+                  relationship.source.moment.id === moment.entityId &&
+                  relationship.authoredAssertionId === specification.id &&
+                  relationship.source.side === side
+                ) ? (
                   <>
                     {" "}
                     <ReferenceButton
@@ -298,218 +330,177 @@ function MomentSpecification({
 
 function MomentReverseReferences({
   moment,
-  orders,
-  durationConstraints,
-  moments,
-  durations,
-  momentStatus,
-  durationStatus,
-  orderStatus,
-  durationConstraintStatus,
+  model,
   items,
   onSelect,
-}: Pick<
-  WorkspaceItemDetailProps,
-  | "orders"
-  | "durationConstraints"
-  | "moments"
-  | "durations"
-  | "momentStatus"
-  | "durationStatus"
-  | "orderStatus"
-  | "durationConstraintStatus"
-  | "items"
-  | "onSelect"
-> & { moment: Doc<"moments"> }) {
+}: Pick<WorkspaceItemDetailProps, "items" | "onSelect"> & {
+  moment: Doc<"moments">;
+  model?: CanonicalTemporalModel | undefined;
+}) {
+  if (model === undefined) {
+    return <section><h4>Relationships referencing this Moment</h4><ModelUnavailable /></section>;
+  }
+  const canonicalMoment = model.moments.find((item) => item.id === moment.entityId);
+  if (canonicalMoment === undefined) {
+    return <section><h4>Relationships referencing this Moment</h4><ModelUnavailable /></section>;
+  }
   const references: {
-    key: string; label: string; selection: WorkspaceSelection; roles: string[];
+    key: string;
+    label: string;
+    selection: WorkspaceSelection;
+    roles: string[];
   }[] = [];
 
-  for (const order of orders) {
+  for (const order of model.momentConstraints) {
     const roles = [
-      ...(order.subjectEntityId === moment.entityId ? ["subject"] : []),
-      ...(order.referenceEntityId === moment.entityId ? ["reference"] : []),
+      ...(order.subject.key.id === canonicalMoment.id ? ["subject"] : []),
+      ...(order.reference.key.id === canonicalMoment.id ? ["reference"] : []),
     ];
     if (roles.length === 0) continue;
-    const subject = moments.find((item) => item.entityId === order.subjectEntityId);
-    const reference = moments.find((item) => item.entityId === order.referenceEntityId);
     references.push({
-      key: String(order._id),
-      selection: { kind: "order", id: order._id },
+      key: String(order.source._id),
+      selection: { kind: "order", id: order.source._id },
       roles,
-      label: `${subject ? entityDisplayName(subject, moments)
-        : missingReferenceLabel("Moment", momentStatus)} ` +
-        `${relationLabels[order.relation]} ` +
-        `${reference ? entityDisplayName(reference, moments)
-          : missingReferenceLabel("Moment", momentStatus)}` +
-        ` (${roles.join(" and ")})`,
+      label: `${momentName(model, order.subject)} ${relationLabels[order.source.relation]} ` +
+        `${momentName(model, order.reference)} (${roles.join(" and ")})`,
     });
   }
 
-  for (const relationship of durationConstraints) {
+  for (const relationship of model.durationConstraints) {
     const roles = [
-      ...(relationship.startEntityId === moment.entityId ? ["start"] : []),
-      ...(relationship.endEntityId === moment.entityId ? ["end"] : []),
+      ...(relationship.start.key.id === canonicalMoment.id ? ["start"] : []),
+      ...(relationship.end.key.id === canonicalMoment.id ? ["end"] : []),
     ];
     if (roles.length === 0) continue;
-    const start = moments.find((item) => item.entityId === relationship.startEntityId);
-    const end = moments.find((item) => item.entityId === relationship.endEntityId);
-    const duration = durations.find(
-      (item) => item.entityId === relationship.durationEntityId,
-    );
     references.push({
-      key: String(relationship._id),
-      selection: { kind: "duration-relationship", id: relationship._id },
+      key: String(relationship.source._id),
+      selection: { kind: "duration-relationship", id: relationship.source._id },
       roles,
-      label: `${start ? entityDisplayName(start, moments)
-        : missingReferenceLabel("Moment", momentStatus)} + ` +
-        `${duration ? entityDisplayName(duration, durations)
-          : missingReferenceLabel("Duration", durationStatus)} = ` +
-        `${end ? entityDisplayName(end, moments)
-          : missingReferenceLabel("Moment", momentStatus)}` +
-        ` (${roles.join(" and ")})`,
+      label: `${momentName(model, relationship.start)} + ` +
+        `${durationName(model, relationship.duration)} = ` +
+        `${momentName(model, relationship.end)} (${roles.join(" and ")})`,
     });
   }
 
-  for (const owner of moments) {
-    for (const specification of owner.specifications ?? []) {
-      if (specification.kind !== "bounded") continue;
-      for (const side of ["minimum", "maximum"] as const) {
-        const endpoint = specification.range[side];
-        if (endpoint?.kind !== "reference") continue;
-        const roles = [
-          ...(owner._id === moment._id ? ["bound owner"] : []),
-          ...(endpoint.reference.id === moment.entityId ? [`${side} reference`] : []),
-        ];
-        if (roles.length === 0) continue;
-        references.push({
-          key: `${owner._id}-${specification.id}-${side}`,
-          selection: { kind: "bound", momentId: owner._id, assertionId: specification.id, side },
-          roles,
-          label: `${side === "minimum" ? "Minimum" : "Maximum"} reference bound on ` +
-            `${entityDisplayName(owner, moments)} (${roles.join(" and ")})`,
-        });
-      }
-    }
+  for (const relationship of model.referenceRelationships) {
+    const roles = [
+      ...(relationship.subject.key.id === canonicalMoment.id ? ["bound owner"] : []),
+      ...(relationship.reference.key.id === canonicalMoment.id
+        ? [`${relationship.source.side} reference`]
+        : []),
+    ];
+    if (roles.length === 0 || relationship.subject.status === "missing") continue;
+    references.push({
+      key: `${relationship.subject.entity.source._id}-${relationship.authoredAssertionId}-${relationship.source.side}`,
+      selection: {
+        kind: "bound",
+        momentId: relationship.subject.entity.source._id,
+        assertionId: relationship.authoredAssertionId,
+        side: relationship.source.side,
+      },
+      roles,
+      label: `${relationship.source.side === "minimum" ? "Minimum" : "Maximum"} ` +
+        `reference bound on ${momentName(model, relationship.subject)} ` +
+        `(${roles.join(" and ")})`,
+    });
   }
 
   return (
     <section>
       <h4>Relationships referencing this Moment</h4>
-      {references.length === 0 ? <p>No loaded relationship references this Moment.</p> : (
+      {references.length === 0 ? <p>No relationship references this Moment.</p> : (
         <ul>
           {references.map((reference) => {
             const name = items?.find((item) => item.key === selectionKey(reference.selection))?.name;
-            return (
-              <li key={reference.key}>
-                <ReferenceButton selection={reference.selection} onSelect={onSelect}>
-                  {name ? `${name} (${reference.roles.join(" and ")})` : reference.label}
-                </ReferenceButton>
-              </li>
-            );
+            return <li key={reference.key}>
+              <ReferenceButton selection={reference.selection} onSelect={onSelect}>
+                {name ? `${name} (${reference.roles.join(" and ")})` : reference.label}
+              </ReferenceButton>
+            </li>;
           })}
         </ul>
       )}
-      <PaginationNote sources={[
-        { label: "Moment", status: momentStatus },
-        { label: "Duration", status: durationStatus },
-        { label: "order", status: orderStatus },
-        { label: "duration relationship", status: durationConstraintStatus },
-      ]} />
     </section>
   );
 }
 
 function DurationReverseReferences({
   duration,
-  durationConstraints,
-  moments,
-  durations,
-  momentStatus,
-  durationConstraintStatus,
+  model,
   items,
   onSelect,
-}: Pick<
-  WorkspaceItemDetailProps,
-  | "durationConstraints"
-  | "moments"
-  | "durations"
-  | "momentStatus"
-  | "durationConstraintStatus"
-  | "items"
-  | "onSelect"
-> & { duration: Doc<"durations"> }) {
-  const references = durationConstraints.filter(
-    (item) => item.durationEntityId === duration.entityId,
+}: Pick<WorkspaceItemDetailProps, "items" | "onSelect"> & {
+  duration: Doc<"durations">;
+  model?: CanonicalTemporalModel | undefined;
+}) {
+  if (model === undefined) {
+    return <section><h4>Duration relationships using this Duration</h4><ModelUnavailable /></section>;
+  }
+  const canonicalDuration = model.durations.find((item) => item.id === duration.entityId);
+  if (canonicalDuration === undefined) {
+    return <section><h4>Duration relationships using this Duration</h4><ModelUnavailable /></section>;
+  }
+  const references = model.durationConstraints.filter(
+    (item) => item.duration.key.id === canonicalDuration.id,
   );
   return (
     <section>
       <h4>Duration relationships using this Duration</h4>
-      {references.length === 0 ? <p>No loaded relationship references this Duration.</p> : (
+      {references.length === 0 ? <p>No relationship references this Duration.</p> : (
         <ul>
-          {references.map((relationship) => {
-            const start = moments.find((item) => item.entityId === relationship.startEntityId);
-            const end = moments.find((item) => item.entityId === relationship.endEntityId);
-            return (
-              <li key={relationship._id}>
-                <ReferenceButton
-                  selection={{ kind: "duration-relationship", id: relationship._id }}
-                  onSelect={onSelect}
-                >
-                  {items?.find((item) => item.key === selectionKey({
-                    kind: "duration-relationship", id: relationship._id,
-                  }))?.name ?? (
-                    `${start ? entityDisplayName(start, moments)
-                      : missingReferenceLabel("Moment", momentStatus)} + ` +
-                    `${entityDisplayName(duration, durations)} = ` +
-                    `${end ? entityDisplayName(end, moments)
-                      : missingReferenceLabel("Moment", momentStatus)}`
-                  )}
-                </ReferenceButton>
-              </li>
-            );
-          })}
+          {references.map((relationship) => <li key={relationship.source._id}>
+            <ReferenceButton
+              selection={{ kind: "duration-relationship", id: relationship.source._id }}
+              onSelect={onSelect}
+            >
+              {items?.find((item) => item.key === selectionKey({
+                kind: "duration-relationship", id: relationship.source._id,
+              }))?.name ?? `${momentName(model, relationship.start)} + ` +
+                `${durationName(model, relationship.duration)} = ` +
+                `${momentName(model, relationship.end)}`}
+            </ReferenceButton>
+          </li>)}
         </ul>
       )}
-      <PaginationNote sources={[
-        { label: "Moment", status: momentStatus },
-        { label: "duration relationship", status: durationConstraintStatus },
-      ]} />
     </section>
   );
 }
 
-function momentSpecifications(moment: Doc<"moments">): Specification[] {
-  if (moment.specifications !== undefined) return moment.specifications;
-  if (moment.date === undefined) return [];
-  return [{
-    kind: "exact",
-    id: moment.assertionId ?? "legacy",
-    value: moment.date,
-    provenance: {
-      kind: "authored",
-      ...(moment.provenanceSource === undefined ? {} : { source: moment.provenanceSource }),
-    },
-  }];
+function readMomentSpecifications(moment: Doc<"moments">):
+  | { specifications: Specification[]; error: null }
+  | { specifications: null; error: Error } {
+  try {
+    return { specifications: authoredMomentSpecifications(moment), error: null };
+  } catch (cause) {
+    return {
+      specifications: null,
+      error: cause instanceof Error ? cause : new Error(String(cause)),
+    };
+  }
 }
 
 function MomentDetail(props: WorkspaceItemDetailProps & { moment: Doc<"moments"> }) {
-  const { moment, moments, momentResolutions, ...rest } = props;
-  const specifications = momentSpecifications(moment);
-  const resolution = momentResolutions?.get(moment.entityId);
+  const { moment, moments, model, momentResolutions, ...rest } = props;
+  const authored = readMomentSpecifications(moment);
+  const specifications = authored.specifications ?? [];
+  const canonicalMoment = model?.moments.find((item) => item.id === moment.entityId);
   return (
     <section className="workspace-item-detail" aria-label={`Moment ${moment.name} details`}>
       <DetailHeader title={entityDisplayName(moment, moments)} onEdit={props.onEdit} />
       <dl className="workspace-detail-list">
         <DetailField label="Type">Moment</DetailField>
         <DetailField label="Resolution">
-          {resolution === undefined
-            ? "No calculated resolution is available for this loaded snapshot."
-            : momentResolutionLabel(moment, resolution)}
+          {model === undefined || canonicalMoment === undefined
+            ? "Calculated resolution is unavailable."
+            : momentResolutionLabel(moment, momentResolutions?.get(moment.entityId))}
         </DetailField>
       </dl>
       <h4>Authored values</h4>
-      {specifications.length === 0 ? (
+      {authored.error !== null ? (
+        <p role="alert">
+          Could not display authored Moment specifications: {authored.error.message}
+        </p>
+      ) : specifications.length === 0 ? (
         <p>No recoverable authored specification is present.</p>
       ) : (
         <ul className="workspace-detail-list">
@@ -520,14 +511,13 @@ function MomentDetail(props: WorkspaceItemDetailProps & { moment: Doc<"moments">
               specification={specification}
               index={index}
               count={specifications.length}
-              moments={moments}
-              momentStatus={rest.momentStatus}
+              model={model}
               onSelect={rest.onSelect}
             />
           ))}
         </ul>
       )}
-      <MomentReverseReferences moment={moment} moments={moments} {...rest} />
+      <MomentReverseReferences moment={moment} model={model} {...rest} />
     </section>
   );
 }
@@ -551,34 +541,38 @@ function OrderDetail(props: WorkspaceItemDetailProps & {
   order: Doc<"momentConstraints">;
 }) {
   const { order } = props;
+  const canonicalOrder = props.model?.momentConstraints.find(
+    (item) => item.source._id === order._id,
+  );
   return (
     <section className="workspace-item-detail" aria-label="Moment relationship details">
       <DetailHeader title="Order relationship" onEdit={props.onEdit} />
       <dl className="workspace-detail-list">
-        <MomentReference
-          entityId={order.subjectEntityId}
-          role="Subject"
-          moments={props.moments}
-          momentStatus={props.momentStatus}
-          momentResolutions={props.momentResolutions}
-          onSelect={props.onSelect}
-        />
+        {props.model === undefined || canonicalOrder === undefined ? (
+          <DetailField label="Participants"><ModelUnavailable /></DetailField>
+        ) : (
+          <MomentReference
+            target={canonicalOrder.subject}
+            role="Subject"
+            model={props.model}
+            momentResolutions={props.momentResolutions}
+            onSelect={props.onSelect}
+          />
+        )}
         <DetailField label="Authored relation">{relationLabels[order.relation]}.</DetailField>
-        <MomentReference
-          entityId={order.referenceEntityId}
-          role="Reference"
-          moments={props.moments}
-          momentStatus={props.momentStatus}
-          momentResolutions={props.momentResolutions}
-          onSelect={props.onSelect}
-        />
+        {props.model !== undefined && canonicalOrder !== undefined ? (
+          <MomentReference
+            target={canonicalOrder.reference}
+            role="Reference"
+            model={props.model}
+            momentResolutions={props.momentResolutions}
+            onSelect={props.onSelect}
+          />
+        ) : (
+          <DetailField label="Reference">Relationship details unavailable</DetailField>
+        )}
         <DetailField label="Provenance">{provenanceLabel(order.provenance)}.</DetailField>
       </dl>
-      {props.momentStatus !== "Exhausted" || props.orderStatus !== "Exhausted" ? (
-        <p role="status">
-          Complete-model order diagnostics are unavailable while related pages remain unloaded.
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -587,46 +581,55 @@ function DurationRelationshipDetail(props: WorkspaceItemDetailProps & {
   relationship: Doc<"durationConstraints">;
 }) {
   const { relationship } = props;
+  const canonicalRelationship = props.model?.durationConstraints.find(
+    (item) => item.source._id === relationship._id,
+  );
   return (
     <section className="workspace-item-detail" aria-label="Duration relationship details">
       <DetailHeader title="Duration relationship" onEdit={props.onEdit} />
       <dl className="workspace-detail-list">
-        <MomentReference
-          entityId={relationship.startEntityId}
-          role="Start Moment"
-          moments={props.moments}
-          momentStatus={props.momentStatus}
-          momentResolutions={props.momentResolutions}
-          onSelect={props.onSelect}
-        />
-        <DurationReference
-          entityId={relationship.durationEntityId}
-          role="Duration"
-          durations={props.durations}
-          durationStatus={props.durationStatus}
-          onSelect={props.onSelect}
-        />
-        <MomentReference
-          entityId={relationship.endEntityId}
-          role="End Moment"
-          moments={props.moments}
-          momentStatus={props.momentStatus}
-          momentResolutions={props.momentResolutions}
-          onSelect={props.onSelect}
-        />
+        {props.model === undefined || canonicalRelationship === undefined ? (
+          <DetailField label="Participants"><ModelUnavailable /></DetailField>
+        ) : (
+          <>
+            <MomentReference
+              target={canonicalRelationship.start}
+              role="Start Moment"
+              model={props.model}
+              momentResolutions={props.momentResolutions}
+              onSelect={props.onSelect}
+            />
+            <DurationReference
+              target={canonicalRelationship.duration}
+              role="Duration"
+              model={props.model}
+              onSelect={props.onSelect}
+            />
+            <MomentReference
+              target={canonicalRelationship.end}
+              role="End Moment"
+              model={props.model}
+              momentResolutions={props.momentResolutions}
+              onSelect={props.onSelect}
+            />
+          </>
+        )}
       </dl>
       <dl className="workspace-detail-list">
         <DetailField label="Provenance">{provenanceLabel(relationship.provenance)}.</DetailField>
       </dl>
-      <DurationRelationshipDiagnostics
-        relationship={relationship}
-        moments={props.moments}
-        durations={props.durations}
-        momentResolutions={props.momentResolutions}
-        momentStatus={props.momentStatus}
-        durationStatus={props.durationStatus}
-        relationshipStatus={props.durationConstraintStatus}
-      />
+      {props.model === undefined || canonicalRelationship === undefined ? <ModelUnavailable /> : (
+        <DurationRelationshipDiagnostics
+          relationship={relationship}
+          moments={props.moments}
+          durations={props.durations}
+          momentResolutions={props.momentResolutions}
+          momentStatus={props.momentStatus}
+          durationStatus={props.durationStatus}
+          relationshipStatus={props.durationConstraintStatus}
+          model={props.model}
+        />
+      )}
     </section>
   );
 }
@@ -637,6 +640,9 @@ function BoundDetail(props: WorkspaceItemDetailProps & {
   side: BoundSide;
 }) {
   const { moment, specification, side } = props;
+  if (props.model === undefined) {
+    return relationshipModelUnavailable("reference bound");
+  }
   const endpoint = specification.range[side];
   if (endpoint === undefined || endpoint.kind !== "reference") {
     return unavailableSelection(
@@ -644,27 +650,37 @@ function BoundDetail(props: WorkspaceItemDetailProps & {
       "Exhausted",
     );
   }
+  const canonicalRelationship = props.model?.referenceRelationships.find(
+    (item) =>
+      item.source.moment.id === moment.entityId &&
+      item.authoredAssertionId === specification.id &&
+      item.source.side === side,
+  );
   return (
     <section className="workspace-item-detail" aria-label="Reference bound details">
       <DetailHeader title={`${side === "minimum" ? "Minimum" : "Maximum"} reference bound`}
         onEdit={props.onEdit} />
       <dl className="workspace-detail-list">
-        <MomentReference
-          entityId={moment.entityId}
-          role="Bound owner"
-          moments={props.moments}
-          momentStatus={props.momentStatus}
-          momentResolutions={props.momentResolutions}
-          onSelect={props.onSelect}
-        />
-        <MomentReference
-          entityId={endpoint.reference.id}
-          role="Referenced Moment"
-          moments={props.moments}
-          momentStatus={props.momentStatus}
-          momentResolutions={props.momentResolutions}
-          onSelect={props.onSelect}
-        />
+        {props.model === undefined || canonicalRelationship === undefined ? (
+          <DetailField label="Participants"><ModelUnavailable /></DetailField>
+        ) : (
+          <>
+            <MomentReference
+              target={canonicalRelationship.subject}
+              role="Bound owner"
+              model={props.model}
+              momentResolutions={props.momentResolutions}
+              onSelect={props.onSelect}
+            />
+            <MomentReference
+              target={canonicalRelationship.reference}
+              role="Referenced Moment"
+              model={props.model}
+              momentResolutions={props.momentResolutions}
+              onSelect={props.onSelect}
+            />
+          </>
+        )}
         <DetailField label="Authored value">
           The owner is{" "}
           {side === "minimum"
@@ -675,12 +691,6 @@ function BoundDetail(props: WorkspaceItemDetailProps & {
         </DetailField>
         <DetailField label="Provenance">{provenanceLabel(specification.provenance)}.</DetailField>
       </dl>
-      {props.momentStatus !== "Exhausted" ? (
-        <p role="status">
-          Additional loaded-Moment data is incomplete; a reverse list or complete resolution may
-          change as more pages load.
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -692,17 +702,27 @@ export function WorkspaceItemDetail(props: WorkspaceItemDetailProps) {
   }
 
   if (selection.kind === "order") {
-    const order = props.orders.find((item) => item._id === selection.id);
+    const order = props.model === undefined
+      ? props.orders.find((item) => item._id === selection.id)
+      : props.model.momentConstraints.find((item) => item.source._id === selection.id)?.source as
+        | Doc<"momentConstraints">
+        | undefined;
     return order === undefined
-      ? unavailableSelection("order relationship", props.orderStatus)
+      ? props.model === undefined
+        ? relationshipModelUnavailable("order relationship")
+        : unavailableSelection("order relationship", "Exhausted")
       : <OrderDetail {...props} order={order} />;
   }
   if (selection.kind === "duration-relationship") {
-    const relationship = props.durationConstraints.find(
-      (item) => item._id === selection.id,
-    );
+    const relationship = props.model === undefined
+      ? props.durationConstraints.find((item) => item._id === selection.id)
+      : props.model.durationConstraints.find(
+        (item) => item.source._id === selection.id,
+      )?.source as Doc<"durationConstraints"> | undefined;
     return relationship === undefined
-      ? unavailableSelection("duration relationship", props.durationConstraintStatus)
+      ? props.model === undefined
+        ? relationshipModelUnavailable("duration relationship")
+        : unavailableSelection("duration relationship", "Exhausted")
       : <DurationRelationshipDetail {...props} relationship={relationship} />;
   }
   if (selection.kind === "duration") {
@@ -712,18 +732,37 @@ export function WorkspaceItemDetail(props: WorkspaceItemDetailProps) {
       : <DurationDetail {...props} duration={duration} />;
   }
 
-  const moment = props.moments.find(
-    (item) => item._id === (selection.kind === "bound" ? selection.momentId : selection.id),
-  );
-  if (moment === undefined) return unavailableSelection("Moment", props.momentStatus);
+  const selectedMomentId = selection.kind === "bound" ? selection.momentId : selection.id;
+  const moment = selection.kind === "bound" && props.model !== undefined
+    ? props.model.moments.find((item) => item.source._id === selectedMomentId)?.source as
+      | Doc<"moments">
+      | undefined
+    : props.moments.find((item) => item._id === selectedMomentId);
+  if (moment === undefined) {
+    return selection.kind === "bound" && props.model === undefined
+      ? relationshipModelUnavailable("reference bound")
+      : unavailableSelection("Moment", props.momentStatus);
+  }
   if (selection.kind === "moment") return <MomentDetail {...props} moment={moment} />;
 
-  const specification = momentSpecifications(moment).find(
+  const authored = readMomentSpecifications(moment);
+  if (authored.error !== null) {
+    return (
+      <section className="workspace-item-detail" aria-label="Reference bound details">
+        <p role="alert">
+          Could not display this reference bound: {authored.error.message}
+        </p>
+      </section>
+    );
+  }
+  const specification = authored.specifications.find(
     (item): item is BoundedSpecification =>
       item.id === selection.assertionId && item.kind === "bounded",
   );
   return specification === undefined
-    ? unavailableSelection("reference bound", props.momentStatus)
+    ? props.model === undefined
+      ? relationshipModelUnavailable("reference bound")
+      : unavailableSelection("reference bound", "Exhausted")
     : <BoundDetail
       {...props}
       moment={moment}
