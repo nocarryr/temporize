@@ -140,6 +140,11 @@ describe("analyzeDurationConstraintDiagnosticEvidence", () => {
         },
       },
     });
+    if (result.expectedEnd.kind !== "calculated" ||
+        !("expectedEnd" in result.expectedEnd.evaluation)) {
+      throw new Error("Expected an exact end evaluation.");
+    }
+    expect(result.expectedEnd.evaluation.expectedEnd.toString()).toBe("2020-01-13");
     expect(result.signedElapsedDays).toMatchObject({
       kind: "calculated",
       calculation: { elapsedDays: -5 },
@@ -208,6 +213,10 @@ describe("analyzeDurationConstraintDiagnosticEvidence", () => {
         },
       },
     });
+    if (result.expectedEnd.kind !== "calculated") {
+      throw new Error("Expected a calculated end.");
+    }
+    expect(result.expectedEnd.inputs.start.value.toString()).toBe("2020-01-10");
   });
 
   it("preserves missing targets and unresolved durations as unavailable evidence", () => {
@@ -295,6 +304,13 @@ describe("analyzeDurationConstraintDiagnosticEvidence", () => {
         },
       },
     });
+    if (result.expectedEnd.kind !== "calculated" ||
+        !("range" in result.expectedEnd.evaluation.evaluation)) {
+      throw new Error("Expected a bounded end evaluation.");
+    }
+    const range = result.expectedEnd.evaluation.evaluation.range;
+    expect(range.lower?.value.toString()).toBe("2020-01-12");
+    expect(range.upper?.value.toString()).toBe("2020-01-15");
   });
 
   it("retains the existing zero-day self relation and reports calculation failures", () => {
