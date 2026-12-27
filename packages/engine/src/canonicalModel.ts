@@ -110,6 +110,9 @@ export type TemporalInterpretationStatus =
  * Unevaluated relationships can hide contradictions and therefore make
  * consistency undetermined. A bounded relationship is evaluable without
  * requiring its endpoints to have exact dates.
+ * The analysis is conservative when a bounded Duration is shared or when
+ * correlated bounds and spans lack a common date witness. An exact checked
+ * relationship can establish otherwise anchor-dependent Duration bounds.
  *
  * `resolution` measures temporal results across Moments, Durations, authored
  * Moment and Duration relationships, and reference-bound relationships. Exact
@@ -847,11 +850,11 @@ function canonicalAnalysisStatus(
     !incomplete && legacyStatus === "contradiction";
   const consistent =
     !contradictory &&
-    durationBoundStates.every((state) => state === "satisfiable") &&
     modelSatisfiabilityEstablished(
       analysis,
       moments,
       durations,
+      durationBoundStates,
       momentConstraints,
       durationConstraints,
       referenceRelationships,
@@ -879,6 +882,7 @@ function modelSatisfiabilityEstablished(
   analysis: CanonicalRawAnalysis,
   moments: readonly CanonicalMoment[],
   durations: readonly CanonicalDuration[],
+  durationBoundStates: readonly ReturnType<typeof durationBoundSatisfiability>[],
   momentConstraints: readonly CanonicalMomentConstraint[],
   durationConstraints: readonly CanonicalDurationConstraint[],
   referenceRelationships: readonly CanonicalMomentReferenceRelationship[],
@@ -941,27 +945,63 @@ function modelSatisfiabilityEstablished(
     return false;
   }
 
+  const hasExactWitness = createMomentWitnessChecker(analysis);
+  const durationUses = new Map<EntityId, CanonicalDurationConstraint[]>();
+  for (const constraint of durationConstraints) {
+    const uses = durationUses.get(constraint.duration.key.id) ?? [];
+    uses.push(constraint);
+    durationUses.set(constraint.duration.key.id, uses);
+  }
+  for (const [index, duration] of durations.entries()) {
+    const uses = durationUses.get(duration.id) ?? [];
+    if (duration.interpretation.status === "bounded" && uses.length > 1) {
+      return false;
+    }
+    if (durationBoundStates[index] === "undetermined") {
+      const constraint = uses[0];
+      if (
+        uses.length !== 1 ||
+        constraint === undefined ||
+        constraint.interpretation.state !== "consistent" ||
+        constraint.start.status !== "resolved" ||
+        constraint.end.status !== "resolved" ||
+        !hasExactWitness(constraint.start.entity) ||
+        !hasExactWitness(constraint.end.entity)
+      ) {
+        return false;
+      }
+    }
+  }
+
   const hasConcreteRelationshipWitness =
     momentConstraints.every((constraint) =>
       constraint.subject.status === "resolved" &&
       constraint.reference.status === "resolved" &&
-      momentHasExactWitness(constraint.subject.entity, analysis) &&
-      momentHasExactWitness(constraint.reference.entity, analysis),
+      hasExactWitness(constraint.subject.entity) &&
+      hasExactWitness(constraint.reference.entity),
     ) &&
     durationConstraints.every((constraint) =>
       constraint.start.status === "resolved" &&
       constraint.end.status === "resolved" &&
-      momentHasExactWitness(constraint.start.entity, analysis) &&
-      momentHasExactWitness(constraint.end.entity, analysis),
+      hasExactWitness(constraint.start.entity) &&
+      hasExactWitness(constraint.end.entity),
     ) &&
     referenceRelationships.every((relationship) =>
       relationship.subject.status === "resolved" &&
       relationship.reference.status === "resolved" &&
-      momentHasExactWitness(relationship.subject.entity, analysis) &&
-      momentHasExactWitness(relationship.reference.entity, analysis),
+      hasExactWitness(relationship.subject.entity) &&
+      hasExactWitness(relationship.reference.entity),
     );
   if (hasConcreteRelationshipWitness) {
     return true;
+  }
+
+  if (moments.some((moment) =>
+    moment.span !== undefined &&
+    referencedMoments.has(moment.id) &&
+    !hasExactWitness(moment),
+  )) {
+    return false;
   }
 
   if (
@@ -975,7 +1015,7 @@ function modelSatisfiabilityEstablished(
       relationship.interpretation.state === "bounded" &&
       relationship.subject.status === "resolved" &&
       relationship.reference.status === "resolved" &&
-      momentHasExactWitness(relationship.reference.entity, analysis)
+      hasExactWitness(relationship.reference.entity)
     ) {
       const subject = relationship.subject.entity;
       if (analysis.calendar.moments.some((entry) =>
@@ -995,7 +1035,15 @@ function modelSatisfiabilityEstablished(
       referenceRelationships.some(
         (relationship) => relationship.source.endpoint.offset !== undefined,
       );
-    return !hasOffset &&
+    const uncheckedStrictReference = referenceRelationships.some((relationship) =>
+      (relationship.relationship.relation === "before" ||
+        relationship.relationship.relation === "after") &&
+      (relationship.subject.status !== "resolved" ||
+        relationship.reference.status !== "resolved" ||
+        !hasExactWitness(relationship.subject.entity) ||
+        !hasExactWitness(relationship.reference.entity)),
+    );
+    return !hasOffset && !uncheckedStrictReference &&
       analysis.orderConsistency.kind === "consistent" &&
       analysis.orderRangePropagation.kind === "consistent";
   }
@@ -1055,18 +1103,19 @@ function floatingSpanSatisfiabilityEstablished(moment: CanonicalMoment): boolean
     Temporal.PlainDate.compare(min, max) <= 0;
 }
 
-function momentHasExactWitness(
-  moment: CanonicalMoment,
+function createMomentWitnessChecker(
   analysis: CanonicalRawAnalysis,
-): boolean {
+): (moment: CanonicalMoment) => boolean {
+  const entries = new Map(
+    analysis.calendar.moments.map((entry) => [entry.moment.id, entry]),
+  );
   const witnessed = new Set<EntityId>();
   const visiting = new Set<EntityId>();
   const hasWitness = (id: EntityId): boolean => {
     if (witnessed.has(id)) return true;
     if (visiting.has(id)) return false;
-    const entry = analysis.calendar.moments.find((item) => item.moment.id === id);
+    const entry = entries.get(id);
     if (entry === undefined) return false;
-    if (moment.authored.id === id && authoredMomentIsExact(moment)) return true;
     const authored = analyzeMomentSpecifications(
       entry.moment.specifications,
       (left, right) => Temporal.PlainDate.compare(left, right),
@@ -1087,7 +1136,7 @@ function momentHasExactWitness(
     if (derived) witnessed.add(id);
     return derived;
   };
-  return hasWitness(moment.id);
+  return (moment) => authoredMomentIsExact(moment) || hasWitness(moment.id);
 }
 
 function authoredMomentIsExact(moment: CanonicalMoment): boolean {

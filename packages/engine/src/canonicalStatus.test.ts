@@ -70,6 +70,21 @@ function unresolvedMoment(entityId: string): MomentDocument {
   };
 }
 
+function boundedMoment(entityId: string, minimum: string, maximum: string): MomentDocument {
+  return {
+    ...unresolvedMoment(entityId),
+    specifications: [{
+      kind: "bounded",
+      id: `${entityId}-range`,
+      range: {
+        minimum: { kind: "value", value: minimum, inclusive: true },
+        maximum: { kind: "value", value: maximum, inclusive: true },
+      },
+      provenance: authored,
+    }],
+  };
+}
+
 function exactDuration(entityId: string): DurationDocument {
   return {
     _id: fakeId<"durations">(`document-${entityId}`),
@@ -440,6 +455,146 @@ describe("canonical analysis status dimensions", () => {
       consistency: "undetermined",
       resolution: "resolved",
     });
+  });
+
+  it("uses an exact relationship to establish anchor-dependent Duration bounds", () => {
+    const calendarBounds = boundedDuration(
+      "calendar",
+      { unit: "months", value: 1 },
+      { unit: "months", value: 2 },
+    );
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [exactMoment("start", "2020-01-01"), exactMoment("end", "2020-02-01")],
+      durations: [calendarBounds],
+      durationConstraints: [durationConstraint("checked", "start", "end", "calendar")],
+    }));
+
+    expect(model.durationConstraints[0]?.interpretation.state).toBe("consistent");
+    expect(model.status.consistency).toBe("consistent");
+
+    const extra = buildCanonicalTemporalModel(documents({
+      moments: [exactMoment("start", "2020-01-01"), exactMoment("end", "2020-02-01")],
+      durations: [calendarBounds, boundedDuration(
+        "unanchored", { unit: "months", value: 1 }, { unit: "days", value: 1 },
+      )],
+      durationConstraints: [durationConstraint("checked", "start", "end", "calendar")],
+    }));
+    expect(extra.status.consistency).toBe("undetermined");
+
+    const invalid = buildCanonicalTemporalModel(documents({
+      moments: [exactMoment("start", "2020-01-01"), exactMoment("end", "2020-04-01")],
+      durations: [calendarBounds],
+      durationConstraints: [durationConstraint("checked", "start", "end", "calendar")],
+    }));
+    expect(invalid.status.consistency).toBe("contradictory");
+  });
+
+  it("does not infer a shared bounded Duration from incompatible local relationships", () => {
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [
+        exactMoment("a", "2020-01-01"), exactMoment("b", "2020-01-03"),
+        exactMoment("c", "2020-02-01"), exactMoment("d", "2020-02-04"),
+      ],
+      durations: [boundedDuration("shared", { unit: "days", value: 1 }, { unit: "days", value: 5 })],
+      durationConstraints: [
+        durationConstraint("ab", "a", "b", "shared"),
+        durationConstraint("cd", "c", "d", "shared"),
+      ],
+    }));
+    expect(model.durationConstraints.map((entry) => entry.interpretation.state))
+      .toEqual(["consistent", "consistent"]);
+    expect(model.status.consistency).toBe("undetermined");
+  });
+
+  it("can establish a shared exact Duration across several relationships", () => {
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [
+        exactMoment("a", "2020-01-01"), exactMoment("b", "2020-01-02"),
+        exactMoment("c", "2020-02-01"), exactMoment("d", "2020-02-02"),
+      ],
+      durations: [exactDuration("one-day")],
+      durationConstraints: [
+        durationConstraint("ab", "a", "b", "one-day"),
+        durationConstraint("cd", "c", "d", "one-day"),
+      ],
+    }));
+    expect(model.status.consistency).toBe("consistent");
+  });
+
+  it("establishes exact witnesses through a branched derivation chain", () => {
+    const names = ["a", "b", "c", "d", "e"];
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [
+        exactMoment("a", "2020-01-01"),
+        ...names.slice(1).map(unresolvedMoment),
+        unresolvedMoment("branch"),
+      ],
+      durations: [exactDuration("one-day")],
+      durationConstraints: [
+        ...names.slice(1).map((name, index) =>
+          durationConstraint(`edge-${name}`, names[index]!, name, "one-day")),
+        durationConstraint("branch-edge", "c", "branch", "one-day"),
+      ],
+    }));
+    expect(model.moments.find((moment) => moment.id === "branch")?.interpretation.status)
+      .toBe("exact");
+    expect(model.status.consistency).toBe("consistent");
+  });
+
+  it("does not infer a shared date from independently feasible inline spans", () => {
+    const withSpan = (
+      id: string, reference: string,
+      minimum: { unit: "months" | "days"; value: number },
+      maximum: { unit: "months" | "days"; value: number },
+    ): MomentDocument => ({
+      ...boundedMoment(id, "2021-01-01", "2021-02-28"),
+      specifications: [
+        ...(boundedMoment(id, "2021-01-01", "2021-02-28").specifications ?? []),
+        {
+          kind: "bounded", id: `${id}-reference`,
+          range: { minimum: {
+            kind: "reference", reference: { kind: "moment", id: reference }, inclusive: true,
+          } },
+          provenance: authored,
+        },
+      ],
+      duration: {
+        kind: "bounded",
+        bounds: {
+          minimum: { expression: { components: [minimum] }, inclusive: true },
+          maximum: { expression: { components: [maximum] }, inclusive: true },
+        },
+        provenance: authored,
+      },
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [
+        withSpan("a", "b", { unit: "months", value: 1 }, { unit: "days", value: 28 }),
+        withSpan("b", "a", { unit: "days", value: 31 }, { unit: "months", value: 1 }),
+      ],
+    }));
+    expect(model.moments.every((moment) => moment.span?.kind === "bounded")).toBe(true);
+    expect(model.status.consistency).not.toBe("consistent");
+  });
+
+  it("does not establish an infeasible bounded strict-order chain", () => {
+    const names = ["a", "b", "c", "d", "e"];
+    const moments = names.map((name, index): MomentDocument => {
+      const base = boundedMoment(name, "2020-01-01", "2020-01-04");
+      const predecessor = names[index - 1];
+      return predecessor === undefined ? base : {
+        ...base,
+        specifications: [...(base.specifications ?? []), {
+          kind: "bounded", id: `${name}-after`,
+          range: { minimum: {
+            kind: "reference", reference: { kind: "moment", id: predecessor }, inclusive: false,
+          } },
+          provenance: authored,
+        }],
+      };
+    });
+    const model = buildCanonicalTemporalModel(documents({ moments }));
+    expect(model.status.consistency).not.toBe("consistent");
   });
 
   it("keeps correlated range resolution from establishing consistency", () => {
