@@ -76,13 +76,6 @@ export type DeepReadonly<Value> =
  */
 export type CanonicalTemporalModelInput = AuthoredWorkspaceDocuments;
 
-/** The common state of an interpreted canonical entity. */
-export type TemporalInterpretationStatus =
-  | "exact"
-  | "bounded"
-  | "unresolved"
-  | "contradiction";
-
 /**
  * Independent assessments of canonical analysis coverage and outcome.
  *
@@ -177,8 +170,6 @@ export type CanonicalMomentInterpretation =
   | {
       readonly status: "exact";
       readonly origin: TemporalInterpretationOrigin;
-      /** @deprecated Use `origin`; this flag does not describe dependency or certainty. */
-      readonly conditional: boolean;
       readonly precision: TemporalRangePrecision;
       readonly value: Temporal.PlainDate;
       readonly range: LiteralRange<Temporal.PlainDate>;
@@ -188,8 +179,6 @@ export type CanonicalMomentInterpretation =
   | {
       readonly status: "bounded";
       readonly origin: TemporalInterpretationOrigin;
-      /** @deprecated Use `origin`; this flag does not describe dependency or certainty. */
-      readonly conditional: boolean;
       readonly precision: TemporalRangePrecision;
       readonly range: LiteralRange<Temporal.PlainDate>;
       readonly provenance: readonly DerivedProvenance[];
@@ -198,8 +187,6 @@ export type CanonicalMomentInterpretation =
   | {
       readonly status: "unresolved" | "contradiction";
       readonly origin: TemporalInterpretationOrigin;
-      /** @deprecated Use `origin`; this flag does not describe dependency or certainty. */
-      readonly conditional: boolean;
       readonly provenance: readonly DerivedProvenance[];
       readonly diagnostics: readonly CanonicalDiagnostic[];
     };
@@ -1425,7 +1412,6 @@ function interpretMoment(
         propagatedContradiction || (calendarContradiction && !authoredContradiction)
           ? "derived"
           : "specified",
-      conditional: false,
       provenance: derivedProvenance(calendar, propagated),
       diagnostics,
     };
@@ -1443,7 +1429,6 @@ function interpretMoment(
     return {
       status: "exact",
       origin: "specified",
-      conditional: false,
       precision: "unknown",
       value: authoredExact,
       range: authoredRange!,
@@ -1467,7 +1452,6 @@ function interpretMoment(
       ? {
           status: "bounded",
           origin: "derived",
-          conditional: model.status !== "consistent",
           precision: "unknown",
           range: derivedRange,
           provenance,
@@ -1476,7 +1460,6 @@ function interpretMoment(
       : {
           status: "exact",
           origin: "derived",
-          conditional: model.status !== "consistent",
           precision: "unknown",
           value: exact,
           range: derivedRange,
@@ -1489,7 +1472,6 @@ function interpretMoment(
     return {
       status: "unresolved",
       origin: "specified",
-      conditional: false,
       provenance: [],
       diagnostics,
     };
@@ -1499,7 +1481,6 @@ function interpretMoment(
     ? {
         status: "bounded",
         origin: "specified",
-        conditional: false,
         precision: "unknown",
         range: authoredRange,
         provenance: [],
@@ -1508,7 +1489,6 @@ function interpretMoment(
     : {
         status: "exact",
         origin: "specified",
-        conditional: false,
         precision: "unknown",
         value: exact,
         range: authoredRange,

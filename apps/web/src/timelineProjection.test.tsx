@@ -32,6 +32,110 @@ const durationEdge = (id: string, start: string, end: string) => ({
 }) as Doc<"durationConstraints">;
 
 describe("canonical timeline presentation", () => {
+  it.each([
+    {
+      name: "finite",
+      range: {
+        minimum: { kind: "value", value: "2020-01-02", inclusive: false },
+        maximum: { kind: "value", value: "2020-01-07", inclusive: true },
+      },
+      expected:
+        "Calculated bounds: after 2020-01-02; on or before 2020-01-07 " +
+        "(dates within these bounds may not all be attainable)",
+    },
+    {
+      name: "unbounded",
+      range: {
+        maximum: { kind: "value", value: "2020-01-07", inclusive: false },
+      },
+      expected:
+        "Calculated bounds: before 2020-01-07 " +
+        "(dates within these bounds may not all be attainable)",
+    },
+  ])("projects $name calculated bounds for a bounded Moment", ({ range, expected }) => {
+    const bounded = {
+      ...moment("bounded"),
+      specifications: [{
+        id: "bounded-date",
+        kind: "bounded",
+        range,
+        provenance: { kind: "authored" },
+      }],
+    } as Doc<"moments">;
+    const model = buildCanonicalTemporalModel({
+      moments: [bounded],
+      momentConstraints: [],
+      durations: [],
+      durationConstraints: [],
+    });
+
+    expect(projectTimeline(model).get("bounded")).toEqual({
+      state: "specified",
+      range: expected,
+    });
+  });
+
+  it.each([
+    {
+      name: "finite",
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 3 }] },
+          inclusive: false,
+        },
+      },
+      expected:
+        "Calculated bounds: on or after 2020-01-02; before 2020-01-04 " +
+        "(dates within these bounds may not all be attainable)",
+    },
+    {
+      name: "unbounded",
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: false,
+        },
+      },
+      expected:
+        "Calculated bounds: after 2020-01-02 " +
+        "(dates within these bounds may not all be attainable)",
+    },
+  ])("projects $name calculated bounds for an inline span", ({ bounds, expected }) => {
+    const event = {
+      ...moment("event", "2020-01-01"),
+      specifications: [{
+        id: "event-date",
+        kind: "exact",
+        value: "2020-01-01",
+        provenance: { kind: "authored" },
+      }],
+      duration: {
+        kind: "bounded",
+        bounds,
+        provenance: { kind: "authored" },
+      },
+    } as Doc<"moments">;
+    const model = buildCanonicalTemporalModel({
+      moments: [event],
+      momentConstraints: [],
+      durations: [],
+      durationConstraints: [],
+    });
+
+    expect(projectTimeline(model).get("event")).toEqual({
+      state: "specified",
+      date: "2020-01-01",
+      durationEnd: {
+        kind: "bounded",
+        range: expected,
+      },
+    });
+  });
+
   it("derives calendar dates from an order-constrained root", () => {
     const orders = [
       { constraintId: "lower", subjectEntityId: "root", referenceEntityId: "before", relation: "after" },

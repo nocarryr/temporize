@@ -107,6 +107,5 @@ export type {
   CanonicalWorkspaceScope,
   DeepReadonly,
   TemporalInterpretationOrigin,
-  TemporalInterpretationStatus,
   TemporalRangePrecision,
 } from "./canonicalModel.js";

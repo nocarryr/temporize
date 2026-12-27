@@ -654,12 +654,6 @@ function DurationRelationshipDetail(props: WorkspaceItemDetailProps & {
       {props.model === undefined || canonicalRelationship === undefined ? <ModelUnavailable /> : (
         <DurationRelationshipDiagnostics
           relationship={relationship}
-          moments={props.moments}
-          durations={props.durations}
-          momentResolutions={props.momentResolutions}
-          momentStatus={props.momentStatus}
-          durationStatus={props.durationStatus}
-          relationshipStatus={props.durationConstraintStatus}
           model={props.model}
         />
       )}

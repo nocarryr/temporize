@@ -14,13 +14,8 @@ import {
   type CalendarDurationComponent,
 } from "@temporize/core";
 import {
-  analyzeMomentSpecifications,
-  type CanonicalMoment,
+  analyzeDurationConstraintDiagnosticEvidence,
   type CanonicalTemporalModel,
-  deriveCalendarDuration,
-  deriveIndependentCalendarDurationRange,
-  evaluateBoundedCalendarDurationConstraint,
-  evaluateCalendarDurationConstraint,
 } from "@temporize/engine";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
@@ -705,22 +700,6 @@ function DurationSelectedEditor({
   );
 }
 
-function authoredDateRange(moment: CanonicalMoment) {
-  if (moment.authored.specifications.length !== 1) return undefined;
-  const analysis = analyzeMomentSpecifications(
-    moment.authored.specifications,
-    (left, right) => left.since(right, { largestUnit: "day" }).sign,
-  );
-  const range = analysis.kind === "feasible"
-    ? analysis.range
-    : analysis.kind === "unresolved"
-      ? analysis.knownRange
-      : undefined;
-  return range?.lower !== undefined && range.upper !== undefined
-    ? range
-    : undefined;
-}
-
 function durationRelationshipName(
   relationship: Doc<"durationConstraints">,
   moments: readonly Doc<"moments">[],
@@ -749,8 +728,6 @@ function relationshipDiagnostics({
   canonicalDiagnostic?: string;
   elapsedDays?: number;
   elapsedError?: string;
-  envelope?: { lower: number; upper: number };
-  envelopeError?: string;
 } {
   if (model === undefined) {
     return {
@@ -791,108 +768,37 @@ function relationshipDiagnostics({
     };
   }
 
-  const start = canonical.start.entity;
   const end = canonical.end.entity;
   const duration = canonical.duration.entity;
   let elapsedDays: number | undefined;
   let elapsedError: string | undefined;
-  let envelope: { lower: number; upper: number } | undefined;
-  let envelopeError: string | undefined;
-  const startRange = authoredDateRange(start);
-  const endRange = authoredDateRange(end);
-  const startDate = start.authored.specifications.length === 1 &&
-      start.authored.specifications[0]?.kind === "exact"
-    ? start.authored.specifications[0].value
-    : undefined;
-  const endDate = end.authored.specifications.length === 1 &&
-      end.authored.specifications[0]?.kind === "exact"
-    ? end.authored.specifications[0].value
-    : undefined;
-
-  if (startDate !== undefined && endDate !== undefined) {
-    try {
-      const derived = deriveCalendarDuration(
-        canonical.start.key,
-        canonical.end.key,
-        startDate,
-        endDate,
-      );
-      if (derived.kind === "resolved") elapsedDays = derived.elapsedDays;
-    } catch (cause) {
-      elapsedError =
-        `Cannot calculate elapsed calendar days from canonical authored inputs: ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`;
-    }
-  }
-  if (start.id !== end.id &&
-      (startDate === undefined || endDate === undefined)) {
-    if (startRange && endRange) {
-      try {
-        const derived = deriveIndependentCalendarDurationRange(
-          canonical.start.key,
-          canonical.end.key,
-          startRange,
-          endRange,
-        );
-        if (derived.kind === "resolved") {
-          envelope = { lower: derived.range.lower.value, upper: derived.range.upper.value };
-        } else if (derived.reason === "empty-or-nonrepresentable-range") {
-          envelopeError = "Cannot calculate authored-input elapsed-day envelope: " +
-            "a date range is empty or cannot be represented.";
-        }
-      } catch (cause) {
-        envelopeError =
-          `Cannot calculate authored-input elapsed-day envelope: ${
-            cause instanceof Error ? cause.message : String(cause)
-          }`;
-      }
-    }
+  const evidence = analyzeDurationConstraintDiagnosticEvidence(canonical);
+  if (evidence.signedElapsedDays.kind === "calculated") {
+    elapsedDays = evidence.signedElapsedDays.calculation.elapsedDays;
+  } else if (evidence.signedElapsedDays.kind === "calculation-failed") {
+    elapsedError =
+      `Cannot calculate elapsed calendar days from canonical authored inputs: ${
+        evidence.signedElapsedDays.error
+      }`;
   }
 
-  const conditional = start.interpretation.conditional ||
-    end.interpretation.conditional;
-  const startValue = start.interpretation.status === "exact"
-    ? start.interpretation.value
-    : start.interpretation.status === "contradiction" ? startDate : undefined;
-  const endValue = end.interpretation.status === "exact"
-    ? end.interpretation.value
-    : undefined;
   let expected: string | undefined;
   let evaluationDiagnostic: string | undefined;
-  if (startValue !== undefined &&
-      duration.interpretation.status !== "unresolved") {
-    try {
-      if ("bounds" in duration.authored) {
-        const evaluation = evaluateBoundedCalendarDurationConstraint(
-          canonical.authored,
-          duration.authored,
-          startValue,
-          endValue,
-        );
-        if (evaluation.kind !== "unresolved") {
-          const { lower, upper } = evaluation.evaluation.range;
-          const range = [
-            lower ? `${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}` : "",
-            upper ? `${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}` : "",
-          ].filter(Boolean).join(" and ");
-          if (range !== "") expected = `expected end range ${range}`;
-        }
-      } else if ("expression" in duration.authored) {
-        const evaluation = evaluateCalendarDurationConstraint(
-          canonical.authored,
-          duration.authored,
-          startValue,
-          endValue,
-        );
-        if (evaluation.kind !== "unresolved") {
-          expected = `expected end date ${evaluation.expectedEnd.toString()}`;
-        }
-      }
-    } catch (cause) {
-      evaluationDiagnostic = `Expected-end Engine evaluation failed: ${
-        cause instanceof Error ? cause.message : String(cause)
-      }`;
+  if (evidence.expectedEnd.kind === "calculation-failed") {
+    evaluationDiagnostic = `Expected-end Engine evaluation failed: ${
+      evidence.expectedEnd.error
+    }`;
+  } else if (evidence.expectedEnd.kind === "calculated") {
+    const evaluation = evidence.expectedEnd.evaluation;
+    if ("expectedEnd" in evaluation) {
+      expected = `expected end date ${evaluation.expectedEnd.toString()}`;
+    } else {
+      const { lower, upper } = evaluation.evaluation.range;
+      const range = [
+        lower ? `${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}` : "",
+        upper ? `${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}` : "",
+      ].filter(Boolean).join(" and ");
+      if (range !== "") expected = `expected end range ${range}`;
     }
   }
 
@@ -907,13 +813,11 @@ function relationshipDiagnostics({
         : `; a separate Engine expected-end evaluation gives ${expected}.`
     }`;
   } else if (end.interpretation.origin === "derived") {
-    result = `The canonical model ${
-      conditional ? "conditionally derives" : "derives"
-    } the end${expected === undefined ? "." : ` with ${expected}.`}`;
+    result =
+      "The canonical model reports this relationship as consistent; the end Moment has a derived interpretation" +
+      (expected === undefined ? "." : `: ${expected}.`);
   } else {
-    result = `The canonical model reports this relationship as ${
-      conditional ? "conditionally consistent" : "consistent"
-    }${expectedSuffix}`;
+    result = `The canonical model reports this relationship as consistent${expectedSuffix}`;
   }
 
   const canonicalDiagnostic = [
@@ -922,25 +826,21 @@ function relationshipDiagnostics({
         `Canonical diagnostic: ${diagnostic.message ?? diagnostic.reason}`,
     ),
     ...(evaluationDiagnostic === undefined ? [] : [evaluationDiagnostic]),
-    ...(expected === undefined
-      ? []
-      : [
+    ...(expected !== undefined && evidence.expectedEnd.kind === "calculated"
+      ? [
           `Expected-end provenance: ${
-            start.interpretation.status === "contradiction"
+            evidence.expectedEnd.inputs.start.kind === "authored-exact-fallback"
               ? "authored exact"
-              : `${start.interpretation.origin} ${start.interpretation.status}`
-          } start, ${duration.interpretation.status} specified Duration${
-            conditional ? ", conditional canonical target interpretation" : ""
-          }.`,
-        ]),
+              : `${evidence.expectedEnd.inputs.start.origin} exact`
+          } start, ${duration.interpretation.status} specified Duration.`,
+        ]
+      : []),
   ].filter((message, index, all) => all.indexOf(message) === index).join(" ");
   return {
     result,
     ...(canonicalDiagnostic === "" ? {} : { canonicalDiagnostic }),
     ...(elapsedDays === undefined ? {} : { elapsedDays }),
     ...(elapsedError === undefined ? {} : { elapsedError }),
-    ...(envelope === undefined ? {} : { envelope }),
-    ...(envelopeError === undefined ? {} : { envelopeError }),
   };
 }
 
@@ -949,13 +849,7 @@ export function DurationRelationshipDiagnostics({
   model,
 }: {
   relationship: Doc<"durationConstraints">;
-  moments: readonly Doc<"moments">[];
-  durations: readonly Doc<"durations">[];
   model?: CanonicalTemporalModel | undefined;
-  momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
-  momentStatus: string;
-  durationStatus: string;
-  relationshipStatus: string;
 }) {
   const diagnostics = relationshipDiagnostics({
     relationship,
@@ -970,24 +864,12 @@ export function DurationRelationshipDiagnostics({
       {diagnostics.elapsedError ? (
         <p className="error-message" role="alert">{diagnostics.elapsedError}</p>
       ) : null}
-      {diagnostics.envelopeError ? (
-        <p className="error-message" role="alert">{diagnostics.envelopeError}</p>
-      ) : null}
       {diagnostics.elapsedDays !== undefined ? (
         <p className="muted">
           Derived signed elapsed calendar days (start to end):{" "}
           {diagnostics.elapsedDays >= 0 ? "+" : ""}{diagnostics.elapsedDays} days.
           This is separate from the authored Duration assertion and does not
           establish full-model consistency.
-        </p>
-      ) : null}
-      {diagnostics.envelope ? (
-        <p className="muted">
-          Authored-input elapsed-day envelope (start to end):{" "}
-          {diagnostics.envelope.lower >= 0 ? "+" : ""}{diagnostics.envelope.lower} to{" "}
-          {diagnostics.envelope.upper >= 0 ? "+" : ""}{diagnostics.envelope.upper} days,
-          inclusive. This independently combines the authored input ranges and ignores
-          relationships and other constraints; it is not a complete-model feasible range.
         </p>
       ) : null}
     </>
@@ -1228,7 +1110,6 @@ function RelationshipSelectedEditor({
   momentResolutions,
   momentStatus,
   durationStatus,
-  relationshipStatus,
   model,
   onDeleted,
   onDirtyChange,
@@ -1375,12 +1256,6 @@ function RelationshipSelectedEditor({
       <DurationRelationshipDiagnostics
         relationship={relationship}
         model={model}
-        moments={moments}
-        durations={durations}
-        momentResolutions={momentResolutions}
-        momentStatus={momentStatus}
-        durationStatus={durationStatus}
-        relationshipStatus={relationshipStatus}
       />
     </>
   );

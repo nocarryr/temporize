@@ -71,8 +71,8 @@ than every temporal capability in the outline. Its handoff criteria are:
   day/week bounds can also be inverted from an exact end, including signed
   ordered components and exclusive endpoints, within representable date
   limits. Supported order/range interactions preserve the documented
-  conservative behavior. Unsupported cases remain explicitly unresolved or
-  conditional rather than being guessed.
+  conservative behavior. Unsupported cases remain explicitly unresolved
+  rather than being guessed.
 - Missing references, impossible bounds, conflicting assertions, dependency
   cycles, and calendar overflow are reported without conflating cycles with
   contradictions or overwriting authored input.
@@ -110,16 +110,17 @@ evaluation. These samples are regression coverage, not a proof of completeness.
   identifies structural cycles separately, processes acyclic portions
   backward and forward, intersects candidates with authored literal bounds,
   and preserves independently resolvable portions. Non-singleton range chains
-  remain conditional because interval overlap alone does not establish joint
+  remain unresolved because interval overlap alone does not establish joint
   satisfiability.
 - [calendarModel.ts](../packages/engine/src/calendarModel.ts) combines calendar
   and order analysis. Independently order-derived singleton roots may anchor
   calendar work only when their references are verified; calendar-dependent
   order projections are not fed back into the resolver.
-- The web projection waits for all required pages and labels results
-  conditional when the combined analysis is unresolved or contradictory.
-  Authored Moment specifications in persistence are not rewritten with derived
-  values. Archives preserve authored data, not derived calendar projections.
+- The web projection waits for all required pages and distinguishes derived
+  results from specified values without inferring consistency from their
+  origin. Authored Moment specifications in persistence are not rewritten with
+  derived values. Archives preserve authored data, not derived calendar
+  projections.
   See [archive decisions](./decisions/014-versioned-json-project-archives.md).
 - Persisted Moments support exact, unresolved, and literal or same-timeline
   Moment-reference bounded ISO date-only specifications. Moment relationships

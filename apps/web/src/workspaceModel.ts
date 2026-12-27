@@ -6,7 +6,6 @@ import type {
 } from "@temporize/engine";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
-  authoredExactDate,
   describeDurationComponents,
   describeMomentOffset,
   describeMomentDuration,
@@ -95,28 +94,6 @@ function describeCanonicalDuration(duration: CanonicalDuration): string {
   ].filter(Boolean).join("; ");
 }
 
-export function describeMoment(
-  moment: Doc<"moments">,
-  resolution?: MomentResolution,
-): string {
-  const authoredDate = authoredExactDate(moment);
-  const duration = resolution?.durationEnd;
-  const authoredDuration = moment.duration === undefined ? undefined : `Duration: ${describeMomentDuration(moment.duration)}`;
-  const resolvedDuration = duration === undefined ? undefined
-    : duration.kind === "exact" ? `End: ${duration.date ?? duration.range ?? "range unresolved"}`
-      : duration.kind === "bounded" ? `End: ${duration.range ?? "bounded range"}`
-        : duration.kind === "contradiction" ? "Duration bounds conflict" : "Duration end unresolved";
-  const durationLabel = [authoredDuration, resolvedDuration].filter(Boolean).join("; ") || undefined;
-  if (resolution?.state === "contradiction") {
-    return ["Contradiction", durationLabel].filter(Boolean).join("; ");
-  }
-  if (authoredDate !== undefined) return [authoredDate, durationLabel].filter(Boolean).join("; ");
-  if (resolution?.state === "derived" && resolution.date !== undefined) {
-    return [`Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`, durationLabel].filter(Boolean).join("; ");
-  }
-  return ["Unresolved", durationLabel].filter(Boolean).join("; ");
-}
-
 function canonicalExactDate(moment: CanonicalMoment): string | undefined {
   const specifications = moment.authored.specifications;
   return specifications.length === 1 && specifications[0]?.kind === "exact"
@@ -146,13 +123,13 @@ function describeCanonicalMoment(
     return [authoredDate, durationLabel].filter(Boolean).join("; ");
   }
   if (resolution?.state === "derived" && resolution.date !== undefined) {
-    return [`Derived: ${resolution.date}${resolution.conditional ? " (conditional)" : ""}`, durationLabel]
+    return [`Derived: ${resolution.date}`, durationLabel]
       .filter(Boolean).join("; ");
   }
   const interpretation = moment.interpretation;
   if (interpretation.status === "exact") {
     const label = interpretation.origin === "derived"
-      ? `Derived: ${interpretation.value.toString()}${interpretation.conditional ? " (conditional)" : ""}`
+      ? `Derived: ${interpretation.value.toString()}`
       : interpretation.value.toString();
     return [label, durationLabel]
       .filter(Boolean).join("; ");
