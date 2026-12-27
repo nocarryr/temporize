@@ -78,9 +78,15 @@ Accepted for the portable exact-date calculation slice.
 - Combined calendar and Moment analysis checks derived dates against supplied
   Moment ordering constraints and can verify relative bounds when both dates
   are exact, including singleton ranges established by ordering propagation,
-  without rewriting authored assertions. Other missing or blocked inputs
+  without rewriting authored assertions. A matching propagated bound can add
+  provenance without invalidating an independently established calendar date;
+  a singleton narrowed from an unverified calendar envelope alone does not
+  establish attainability. Other missing or blocked inputs
   remain unresolved. Derived origin is distinct from the model's resolution
   and consistency assessments.
+- A bounded inline span's attainable-range precision is not exact unless its
+  authored bound expressions can be evaluated in order for every enumerated
+  start used to establish that precision.
 - An independent order-only projection can anchor a calendar root when its
   feasible date range contains exactly one representable date. The projection
   uses authored Moment specifications and supplied order/reference constraints

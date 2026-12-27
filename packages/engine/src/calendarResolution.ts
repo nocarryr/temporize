@@ -982,6 +982,12 @@ function boundedMomentSpanPrecision(
   const attainable = new Set<string>();
   for (let startOffset = 0; startOffset < startDays; startOffset += 1) {
     const start = includedStartRange.lower.value.add({ days: startOffset });
+    try {
+      if (evaluateCalendarDurationBounds(bounds, start).kind !== "resolved") return "unknown";
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return "unknown";
+    }
     for (let durationOffset = 0; durationOffset < durationCount; durationOffset += 1) {
       try {
         const end = start.add({ days: firstDay + durationOffset });

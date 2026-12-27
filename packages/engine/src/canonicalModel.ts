@@ -1446,6 +1446,9 @@ function interpretMoment(
       ? singletonRange(calendar.derived.value)
       : calendar?.bounded?.range;
   if (derivedRange !== undefined) {
+    const singleton = singleDateInRange(derivedRange);
+    const independentlyEstablished = singleton !== undefined &&
+      calendar?.derived?.value.equals(singleton) === true;
     const propagatedAttainabilityIsEstablished =
       propagated?.kind !== "feasible" ||
       (calendar?.bounded === undefined || calendar.derived !== undefined) &&
@@ -1456,11 +1459,11 @@ function interpretMoment(
         ),
       );
     const exact = hasPropagatedRange
-      ? propagatedAttainabilityIsEstablished
-        ? singleDateInRange(derivedRange)
+      ? independentlyEstablished || propagatedAttainabilityIsEstablished
+        ? singleton
         : undefined
       : calendar?.derived !== undefined
-        ? singleDateInRange(derivedRange)
+        ? singleton
         : undefined;
     const provenance = interpretationProvenance(calendar, propagated);
     return exact === undefined

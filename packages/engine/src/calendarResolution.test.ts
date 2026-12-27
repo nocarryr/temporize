@@ -289,6 +289,40 @@ describe("resolveCalendarDurations", () => {
     expect(callerSuppliedRange.precision).toBe("unknown");
   });
 
+  it("does not claim bounded span precision when an ordered bound overflows at a start", () => {
+    const position: TemporalSpecification<Temporal.PlainDate, "moment"> = {
+      kind: "bounded", id: id("boundary-position"), provenance: authored,
+      range: {
+        minimum: { kind: "value", value: date("+275760-09-12"), inclusive: true },
+        maximum: { kind: "value", value: date("+275760-09-13"), inclusive: true },
+      },
+    };
+    const bounded = (overflowing: boolean) => ({
+      ...moment("boundary", [position]),
+      duration: {
+        kind: "bounded" as const,
+        bounds: {
+          minimum: {
+            expression: { components: overflowing
+              ? [{ unit: "days" as const, value: 1 }, { unit: "days" as const, value: -1 }]
+              : [{ unit: "days" as const, value: 0 }] },
+            inclusive: true,
+          },
+          maximum: {
+            expression: { components: [{ unit: "days" as const, value: 0 }] },
+            inclusive: true,
+          },
+        },
+        provenance: authored,
+      },
+    });
+
+    expect(resultFor(resolve([bounded(false)], [], []), "boundary").duration)
+      .toMatchObject({ kind: "bounded", precision: "exact" });
+    expect(resultFor(resolve([bounded(true)], [], []), "boundary").duration)
+      .toMatchObject({ kind: "bounded", precision: "unknown" });
+  });
+
   it("normalizes exclusive start endpoints before projecting a duration", () => {
     const position: TemporalSpecification<Temporal.PlainDate, "moment"> = {
       kind: "bounded", id: id("exclusive-position"), provenance: authored,

@@ -8,7 +8,10 @@ import type {
 } from "@temporize/persistence";
 import type { Id } from "../../../convex/_generated/dataModel.js";
 import { describe, expect, it } from "vitest";
-import { buildCanonicalTemporalModel } from "./index.js";
+import {
+  analyzeDurationConstraintDiagnosticEvidence,
+  buildCanonicalTemporalModel,
+} from "./index.js";
 
 const authored = (source: string) => ({ kind: "authored", source }) as const;
 const fakeId = <
@@ -326,6 +329,62 @@ describe("canonical builder edge contracts", () => {
       { kind: "constraint", id: parseEntityId("end-after-lower") },
       { kind: "constraint", id: parseEntityId("end-before-upper") },
     ]));
+  });
+
+  it("preserves an independently established calendar date when a bounded source shares its endpoint", () => {
+    const start = moment("start", {
+      specifications: [{
+        kind: "exact",
+        id: "start-date",
+        value: "2020-01-01",
+        provenance: authored("start"),
+      }],
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [start, moment("exact-end"), moment("bounded-end"), moment("next")],
+      durations: [
+        duration("day"),
+        duration("window", {
+          bounds: {
+            minimum: { expression: { components: [{ unit: "days", value: 0 }] }, inclusive: true },
+            maximum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true },
+          },
+        }),
+      ],
+      durationConstraints: [
+        durationConstraint("exact-edge", "start", "exact-end", "day"),
+        durationConstraint("bounded-edge", "start", "bounded-end", "window"),
+        durationConstraint("next-edge", "exact-end", "next", "day"),
+      ],
+      momentConstraints: [{
+        ...momentConstraint("order", "exact-end", "bounded-end"),
+        relation: "atOrBefore",
+      }],
+    }));
+    const exactEnd = model.lookup.get({ kind: "moment", id: parseEntityId("exact-end") });
+    const boundedEnd = model.lookup.get({ kind: "moment", id: parseEntityId("bounded-end") });
+    expect(exactEnd?.interpretation).toMatchObject({ status: "exact", origin: "derived" });
+    if (exactEnd?.interpretation.status !== "exact") throw new Error("Expected an exact date.");
+    expect(exactEnd.interpretation.value.toString()).toBe("2020-01-02");
+    expect(exactEnd.interpretation.provenance.flatMap((entry) =>
+      entry.kind === "derived" ? entry.inputs : [],
+    )).toEqual(expect.arrayContaining([
+      { kind: "constraint", id: parseEntityId("exact-edge") },
+      { kind: "constraint", id: parseEntityId("bounded-edge") },
+      { kind: "constraint", id: parseEntityId("order") },
+    ]));
+    expect(boundedEnd?.interpretation.status).toBe("bounded");
+    const nextEdge = model.durationConstraints.find((entry) => entry.id === parseEntityId("next-edge"));
+    if (nextEdge === undefined) throw new Error("Expected next relationship.");
+    const evidence = analyzeDurationConstraintDiagnosticEvidence(nextEdge).expectedEnd;
+    expect(evidence).toMatchObject({
+      kind: "calculated",
+      inputs: { start: { kind: "canonical-exact", origin: "derived" } },
+    });
+    if (evidence.kind !== "calculated" || !("expectedEnd" in evidence.evaluation)) {
+      throw new Error("Expected calculated end.");
+    }
+    expect(evidence.evaluation.expectedEnd.toString()).toBe("2020-01-03");
   });
 
   it("counts meaningful bounded values as resolved without requiring exact dates", () => {
