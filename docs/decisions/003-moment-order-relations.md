@@ -4,6 +4,11 @@
 
 Accepted for the first relational consistency slice; revisitable as richer constraints are introduced.
 
+This decision describes the initial order-only analysis. The current domain
+also supports optional calendar offsets on `before` and `after` relationships
+and on Moment reference bounds; those offsets require separate calendar
+evaluation and are not checked by the order-only projection.
+
 ## Decisions
 
 - The initial authored moment predicates are `before`, `after`, `atOrBefore`, `atOrAfter`, and `at`.

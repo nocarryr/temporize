@@ -212,14 +212,3 @@
   display: grid;
   gap: 0.5rem;
 }
-
-.workspace-diagnostics-details {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-}
-
-.workspace-diagnostics-details > summary {
-  cursor: pointer;
-  font-weight: 650;
-}

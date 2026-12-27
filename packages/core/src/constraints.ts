@@ -9,12 +9,23 @@ export type MomentRelation =
   | "atOrBefore"
   | "atOrAfter";
 
+/**
+ * A relationship between Moment positions, with the provenance of its source.
+ *
+ * @remarks
+ * An order relationship derived from a reference bound can reuse that
+ * assertion's ID; the relationship is not necessarily a separate authored
+ * record.
+ */
 export interface MomentConstraint {
   readonly id: EntityId;
   readonly subject: EntityReference<"moment">;
   readonly relation: MomentRelation;
   readonly reference: EntityReference<"moment">;
-  /** Optional positive calendar offset between subject and reference; only before/after use it. */
+  /**
+   * An optional non-negative calendar offset, supported only for before and
+   * after relationships.
+   */
   readonly offset?: MomentDurationOffset;
   readonly provenance: AuthoredProvenance;
 }

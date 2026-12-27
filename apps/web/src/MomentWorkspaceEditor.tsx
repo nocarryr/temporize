@@ -13,7 +13,9 @@ import type {
   CalendarDurationComponent,
   MomentDuration,
   MomentRelation,
+  TemporalSpecification,
 } from "@temporize/core";
+import { authoredMomentSpecifications } from "@temporize/persistence";
 import { api } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import {
@@ -52,7 +54,7 @@ const relationLabels: Record<MomentRelation, string> = {
   atOrAfter: "is at or after",
 };
 
-type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
+type Specification = TemporalSpecification<string, "moment">;
 type BoundSide = "minimum" | "maximum";
 type AssertionDraft = {
   kind: "exact" | "bounded" | "unresolved";
@@ -310,22 +312,6 @@ function mutationMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
 }
 
-function specifications(moment: Doc<"moments">): Specification[] {
-  if (moment.specifications !== undefined) return moment.specifications;
-  if (moment.assertionId === undefined || moment.date === undefined) return [];
-  return [{
-    kind: "exact",
-    id: moment.assertionId,
-    value: moment.date,
-    provenance: {
-      kind: "authored",
-      ...(moment.provenanceSource === undefined
-        ? {}
-        : { source: moment.provenanceSource }),
-    },
-  }];
-}
-
 function useDirtyNotification(
   dirty: boolean,
   onDirtyChange: (dirty: boolean) => void,
@@ -477,7 +463,23 @@ function MomentEditor({
   const durationBaseline = useRef(initialMomentDurationDraft(moment.duration));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const authored = specifications(moment);
+  const authoredResult = useMemo(() => {
+    try {
+      return {
+        authored: authoredMomentSpecifications(moment),
+        error: null,
+      };
+    } catch (cause) {
+      return {
+        authored: undefined,
+        error: mutationMessage(
+          cause,
+          "We couldn't read the authored Moment specification.",
+        ),
+      };
+    }
+  }, [moment]);
+  const authored = authoredResult.authored;
   const dirty = nameDirty || Object.keys(drafts).length > 0 || durationEdited;
   useDirtyNotification(dirty, onDirtyChange);
   usePendingNotification(pending, onPendingChange);
@@ -499,6 +501,12 @@ function MomentEditor({
     setError(null);
     setPending(true);
     try {
+      if (authored === undefined) {
+        throw new Error(
+          authoredResult.error ??
+            "We couldn't read the authored Moment specification.",
+        );
+      }
       if (Object.keys(drafts).some((id) => !authored.some((item) => item.id === id))) {
         throw new Error("An edited specification no longer exists. Reopen this Moment to continue.");
       }
@@ -601,7 +609,11 @@ function MomentEditor({
             }}
           />
         </label>
-        {authored.length === 0 ? (
+        {authored === undefined ? (
+          <p className="error-message" role="alert">
+            {authoredResult.error}
+          </p>
+        ) : authored.length === 0 ? (
           <p className="error-message" role="alert">
             This Moment has no editable authored specification.
           </p>
@@ -661,7 +673,7 @@ function MomentEditor({
         />
         {error ? <p className="error-message" role="alert">{error}</p> : null}
         <div className="workspace-editor-actions">
-          <Button type="submit" disabled={pending || !dirty}>
+          <Button type="submit" disabled={pending || !dirty || authored === undefined}>
             {pending ? "Saving..." : "Save"}
           </Button>
           <Button variant="destructive" type="button" disabled={pending} onClick={() => void remove()}>
@@ -670,7 +682,7 @@ function MomentEditor({
           {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
       </form>
-      {selection.kind === "bound" &&
+      {authored !== undefined && selection.kind === "bound" &&
       !authored.some((item) => item.id === selection.assertionId) ? (
         <p className="error-message" role="alert">
           The selected assertion is missing or no longer part of this Moment.

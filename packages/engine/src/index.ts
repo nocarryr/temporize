@@ -13,10 +13,18 @@ export type {
   CalendarDurationConstraintEvaluation,
   CalendarDurationEvaluation,
   CalendarDurationEvaluationStep,
+  CalendarDurationResolutionConstraint,
   InverseCalendarDurationConstraintEvaluation,
   InverseBoundedCalendarDurationEvaluation,
   InverseCalendarDurationRangeConstraintEvaluation,
 } from "./calendarDurations.js";
+export { analyzeDurationConstraintDiagnosticEvidence } from "./durationConstraintEvidence.js";
+export type {
+  DurationConstraintAnchorSelection,
+  DurationConstraintDiagnosticEvidence,
+  DurationConstraintElapsedDaysEvidence,
+  DurationConstraintExpectedEndEvidence,
+} from "./durationConstraintEvidence.js";
 export {
   deriveCalendarDuration,
   deriveIndependentCalendarDurationRange,
@@ -30,10 +38,11 @@ export type {
   CalendarResolution,
   CalendarResolutionIssue,
   CalendarResolutionMoment,
+  MomentDurationPrecision,
   MomentDurationResolution,
 } from "./calendarResolution.js";
 export { analyzeCalendarMomentModel } from "./calendarModel.js";
-export type { CalendarMomentModelAnalysis } from "./calendarModel.js";
+export type { CalendarMomentModelAnalysis, MomentModelStatus } from "./calendarModel.js";
 export { intersectRanges } from "./ranges.js";
 export type {
   LiteralRange,
@@ -43,11 +52,13 @@ export type {
 } from "./ranges.js";
 export {
   checkMomentConstraints,
+  deriveMomentReferenceConstraints,
   extractMomentReferenceConstraints,
 } from "./relations.js";
 export type {
   MomentConstraintConflict,
   MomentConstraintConsistency,
+  DerivedMomentReferenceConstraint,
 } from "./relations.js";
 export { analyzeMomentSpecifications } from "./specifications.js";
 export type {
@@ -59,8 +70,6 @@ export type {
   ExactMomentConstraintAnalysis,
   ExactMomentConstraintConflict,
 } from "./exactRelations.js";
-export { analyzeMomentModel } from "./model.js";
-export type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
 export { propagateMomentRanges } from "./rangePropagation.js";
 export type {
   DerivedMomentRangeSeed,
@@ -74,3 +83,29 @@ export type {
   CalculationDependencyCycle,
 } from "./dependencies.js";
 export { parseIsoPlainDate } from "./dates.js";
+export { buildCanonicalTemporalModel } from "./canonicalModel.js";
+export type {
+  AnalysisStatus,
+  CanonicalAnalysisStatus,
+  CanonicalDiagnostic,
+  CanonicalDuration,
+  CanonicalDurationConstraint,
+  CanonicalDurationConstraintInterpretation,
+  CanonicalDurationInterpretation,
+  CanonicalEntity,
+  CanonicalEntityKind,
+  CanonicalEntityLookup,
+  CanonicalMoment,
+  CanonicalMomentConstraint,
+  CanonicalMomentConstraintInterpretation,
+  CanonicalMomentInterpretation,
+  CanonicalMomentReferenceRelationship,
+  CanonicalRawAnalysis,
+  CanonicalTarget,
+  CanonicalTemporalModel,
+  CanonicalTemporalModelInput,
+  CanonicalWorkspaceScope,
+  DeepReadonly,
+  TemporalInterpretationOrigin,
+  TemporalRangePrecision,
+} from "./canonicalModel.js";

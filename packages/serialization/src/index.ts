@@ -5,6 +5,7 @@ export {
   stringifyProjectArchive,
 } from "./project.js";
 export type {
+  PortableCalendarDurationConstraint,
   PortableProject,
   PortableProjectArchive,
   PortableProjectV2,

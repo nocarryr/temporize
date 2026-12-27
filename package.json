@@ -25,6 +25,7 @@
     "@testing-library/user-event": "catalog:",
     "@temporize/core": "workspace:*",
     "@temporize/engine": "workspace:*",
+    "@temporize/persistence": "workspace:*",
     "@temporize/serialization": "workspace:*",
     "convex": "catalog:",
     "convex-test": "catalog:",

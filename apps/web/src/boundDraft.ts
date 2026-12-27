@@ -1,9 +1,19 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
-import type { CalendarDurationBounds, CalendarDurationComponent, MomentDurationOffset } from "@temporize/core";
+import type {
+  BoundEndpoint,
+  CalendarDurationBounds,
+  CalendarDurationComponent,
+  MomentDurationOffset,
+  TemporalSpecification,
+} from "@temporize/core";
 import type { BoundsDraft, DurationDraft } from "./durationFields";
 
-type Specification = NonNullable<Doc<"moments">["specifications"]>[number];
-type Endpoint = NonNullable<Extract<Specification, { kind: "bounded" }>["range"]["minimum"]>;
+type StoredSpecification = NonNullable<Doc<"moments">["specifications"]>[number];
+type Specification = TemporalSpecification<string, "moment"> | StoredSpecification;
+type StoredEndpoint = NonNullable<
+  Extract<StoredSpecification, { kind: "bounded" }>["range"]["minimum"]
+>;
+type Endpoint = BoundEndpoint<string, "moment"> | StoredEndpoint;
 type EndpointDraft = { kind: "none" | "value" | "reference"; value: string; inclusive: boolean; offset?: DurationDraft };
 export type BoundDraft = { minimum: EndpointDraft; maximum: EndpointDraft };
 
@@ -49,8 +59,8 @@ export function initialBoundDraft(specification: Specification): BoundDraft {
   return { minimum: endpointDraft(exact), maximum: endpointDraft(exact) };
 }
 
-export function boundEndpoints(draft: BoundDraft): { minimum?: Endpoint; maximum?: Endpoint } {
-  function endpoint(item: EndpointDraft): Endpoint | undefined {
+export function boundEndpoints(draft: BoundDraft): { minimum?: StoredEndpoint; maximum?: StoredEndpoint } {
+  function endpoint(item: EndpointDraft): StoredEndpoint | undefined {
     if (item.kind === "none") return undefined;
     if (!item.value) throw new Error("Choose a date or Moment for each endpoint.");
     return item.kind === "value"

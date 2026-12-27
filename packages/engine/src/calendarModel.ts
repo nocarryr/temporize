@@ -1,15 +1,14 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type {
-  BoundedCalendarDuration,
+  CalendarDuration,
   CalendarDurationExpression,
   CalendarDurationConstraint,
-  DefinedCalendarDuration,
   EntityId,
   MomentConstraint,
   MomentDurationOffset,
   MomentEntity,
-  UnresolvedCalendarDuration,
 } from "@temporize/core";
+import type { CalendarDurationResolutionConstraint } from "./calendarDurations.js";
 import {
   rangeHasDate,
   resolveCalendarDurations,
@@ -20,22 +19,29 @@ import {
 import type { CalendarOrderAnchor, CalendarResolution } from "./calendarResolution.js";
 import { checkMomentConstraintValueMap } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
-import type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
+import type { LiteralRange } from "./ranges.js";
 import {
   propagateMomentRanges,
   type DerivedMomentRangeSeed,
+  type MomentRangePropagation,
 } from "./rangePropagation.js";
 import {
   checkMomentConstraints,
   extractMomentReferenceConstraints,
+  type MomentConstraintConsistency,
 } from "./relations.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
+
+export type MomentModelStatus =
+  | "consistent"
+  | "unresolved"
+  | "contradiction";
 
 export interface CalendarMomentModelAnalysis {
   readonly status: MomentModelStatus;
   readonly calendar: CalendarResolution;
-  readonly orderConsistency: MomentModelAnalysis<Temporal.PlainDate>["relationConsistency"];
-  readonly orderRangePropagation: MomentModelAnalysis<Temporal.PlainDate>["rangePropagation"];
+  readonly orderConsistency: MomentConstraintConsistency;
+  readonly orderRangePropagation: MomentRangePropagation<Temporal.PlainDate>;
   readonly exactOrderChecks: ExactMomentConstraintAnalysis<Temporal.PlainDate>;
   /** Relationship offsets stay separate from durations that describe a Moment's span. */
   readonly offsets: readonly MomentOffsetResolution[];
@@ -79,13 +85,29 @@ function thresholdDuration(
   };
 }
 
+function sameDateRange(
+  left: LiteralRange<Temporal.PlainDate>,
+  right: LiteralRange<Temporal.PlainDate>,
+): boolean {
+  const sameEndpoint = (
+    a: LiteralRange<Temporal.PlainDate>["lower"],
+    b: LiteralRange<Temporal.PlainDate>["lower"],
+  ) => a === undefined
+    ? b === undefined
+    : b !== undefined && a.inclusive === b.inclusive && a.value.equals(b.value);
+  return sameEndpoint(left.lower, right.lower) && sameEndpoint(left.upper, right.upper);
+}
+
 /**
- * Combines exact calendar derivations with Moment ordering checks. Calendar
- * derivations are conditional until the combined model is consistent.
+ * Combines calendar derivations with Moment ordering checks.
+ *
+ * The legacy status summarizes this analysis; it is not a proof of global
+ * satisfiability. Derived results may depend on constraints that the
+ * analysis cannot fully resolve.
  */
 export function analyzeCalendarMomentModel(
   moments: ReadonlyMap<EntityId, MomentEntity<Temporal.PlainDate>>,
-  durations: ReadonlyMap<EntityId, DefinedCalendarDuration | BoundedCalendarDuration | UnresolvedCalendarDuration>,
+  durations: ReadonlyMap<EntityId, CalendarDuration>,
   calendarConstraints: readonly CalendarDurationConstraint[],
   momentConstraints: readonly MomentConstraint[],
 ): CalendarMomentModelAnalysis {
@@ -95,7 +117,7 @@ export function analyzeCalendarMomentModel(
     ...momentConstraints,
     ...[...moments.values()].flatMap(extractMomentReferenceConstraints),
   ];
-  const inlineRelationshipOffsets: CalendarDurationConstraint[] = momentConstraints.flatMap((constraint) => {
+  const inlineRelationshipOffsets: CalendarDurationResolutionConstraint[] = momentConstraints.flatMap((constraint) => {
     if (constraint.offset === undefined) return [];
     if (constraint.relation !== "before" && constraint.relation !== "after") {
       throw new Error("A duration offset requires a before or after Moment relationship.");
@@ -111,7 +133,7 @@ export function analyzeCalendarMomentModel(
       provenance: constraint.provenance,
     }];
   });
-  const inlineBoundOffsets: CalendarDurationConstraint[] = [...moments.values()].flatMap((moment) =>
+  const inlineBoundOffsets: CalendarDurationResolutionConstraint[] = [...moments.values()].flatMap((moment) =>
     moment.specifications.flatMap((specification) => {
       if (specification.kind !== "bounded") return [];
       return ([
@@ -267,6 +289,18 @@ export function analyzeCalendarMomentModel(
     if (duration.kind === "contradiction") {
       durationContradictions.push({ reason: "incompatible-specifications", momentId: result.moment.id, message: "Moment duration produces an empty end range." });
     }
+    const authored = analyzeMomentSpecifications(result.moment.specifications, compare);
+    const original = result.duration;
+    if (
+      authored.kind === "feasible" &&
+      original !== undefined &&
+      (original.kind === "exact" || original.kind === "bounded") &&
+      original.precision !== "unknown" &&
+      (duration.kind === "exact" || duration.kind === "bounded") &&
+      sameDateRange(authored.range, projected.range)
+    ) {
+      return { ...result, duration: { ...duration, precision: original.precision } };
+    }
     return { ...result, duration };
   });
   const unresolvedAfterOrderResolution = [
@@ -288,9 +322,23 @@ export function analyzeCalendarMomentModel(
         : unresolvedAfterOrderResolution.length > 0 ? "unresolved" : "consistent",
     };
   }
+
   const projectedSingletons = new Set<EntityId>();
+  const calendarExactIds = new Set(
+    calendar.moments.flatMap(({ moment, derived }) =>
+      derived === undefined ? [] : [moment.id]),
+  );
+  const calendarUnattainedIds = new Set(
+    calendar.moments.flatMap(({ moment, derived, bounded }) =>
+      bounded === undefined || derived !== undefined ? [] : [moment.id]),
+  );
   for (const result of orderRangePropagation.momentRanges) {
     if (result.kind !== "feasible" || values.has(result.moment.id)) continue;
+    if (calendarUnattainedIds.has(result.moment.id)) continue;
+    if ((result.derivedFrom ?? []).some((reference) =>
+      !calendarExactIds.has(reference.id))) {
+      continue;
+    }
     const value = singleDateInRange(result.range);
     if (value !== undefined) {
       values.set(result.moment.id, value);

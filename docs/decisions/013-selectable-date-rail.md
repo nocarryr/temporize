@@ -22,9 +22,10 @@ Accepted for the initial date-only timeline projection.
   allow relationship selection to be cleared.
 - Provide a direct link from the selected rail Moment to its existing editor.
 - Selection is transient UI state and is not persisted.
-- Show derived dates and feasible ranges from combined calendar and ordering
-  analysis without changing authored values. Mark calculated results as
-  conditional whenever the model is unresolved or contradictory.
+- Show derived dates and calculated bounds from combined calendar and ordering
+  analysis without changing authored values. Distinguish derived from
+  specified results without inferring model consistency from their origin;
+  dates within calculated bounds may not all be attainable.
 - Suppress calculated results until all relevant paginated Moments, Durations,
   and relationships are loaded. Further pages are loaded explicitly.
 

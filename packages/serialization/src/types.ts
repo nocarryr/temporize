@@ -1,11 +1,21 @@
 import type {
   CalendarDurationConstraint,
+  CalendarDuration,
   BoundedCalendarDuration,
   DefinedCalendarDuration,
-  UnresolvedCalendarDuration,
   MomentConstraint,
   MomentEntity,
 } from "@temporize/core";
+
+/**
+ * An authored archive relationship referencing a separate Duration entity.
+ *
+ * @remarks
+ * Engine-generated inline edges are not part of the archive format.
+ */
+export type PortableCalendarDurationConstraint = CalendarDurationConstraint & {
+  readonly durationSpecification?: never;
+};
 
 export interface PortableTimeline {
   readonly name: string;
@@ -15,7 +25,7 @@ export interface PortableTimeline {
 
 export interface PortableTimelineV2 extends PortableTimeline {
   readonly durations: readonly DefinedCalendarDuration[];
-  readonly durationConstraints: readonly CalendarDurationConstraint[];
+  readonly durationConstraints: readonly PortableCalendarDurationConstraint[];
 }
 
 export type PortableTimelineV3 = PortableTimelineV2;
@@ -25,16 +35,12 @@ export interface PortableTimelineV4 extends PortableTimeline {
     | DefinedCalendarDuration
     | BoundedCalendarDuration
   )[];
-  readonly durationConstraints: readonly CalendarDurationConstraint[];
+  readonly durationConstraints: readonly PortableCalendarDurationConstraint[];
 }
 
 export interface PortableTimelineV5 extends PortableTimeline {
-  readonly durations: readonly (
-    | DefinedCalendarDuration
-    | BoundedCalendarDuration
-    | UnresolvedCalendarDuration
-  )[];
-  readonly durationConstraints: readonly CalendarDurationConstraint[];
+  readonly durations: readonly CalendarDuration[];
+  readonly durationConstraints: readonly PortableCalendarDurationConstraint[];
 }
 
 /** Version 6 adds direct Moment duration specifications and relationship offsets. */

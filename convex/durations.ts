@@ -4,9 +4,10 @@ import {
   parseEntityId,
   type CalendarDurationComponent,
 } from "@temporize/core";
+import { validateStoredDuration } from "@temporize/persistence";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Id } from "./_generated/dataModel";
 import {
   mutation,
   query,
@@ -94,13 +95,6 @@ function validateComponents(components: readonly CalendarDurationComponent[]) {
 function validateBounds(bounds: Infer<typeof durationBounds>) {
   for (const bound of [bounds.minimum, bounds.maximum]) {
     if (bound !== undefined) validateComponents(bound.expression.components);
-  }
-}
-
-function validateStoredDuration(duration: Doc<"durations">) {
-  if (Number(duration.components !== undefined) + Number(duration.bounds !== undefined) +
-      Number(duration.unresolved === true) !== 1) {
-    throw new Error("Duration must have exactly one specification.");
   }
 }
 

@@ -5,6 +5,7 @@ import type {
   CalendarDurationExpression,
   DefinedCalendarDuration,
   DerivedProvenance,
+  MomentDurationOffset,
 } from "@temporize/core";
 import { Temporal } from "@js-temporal/polyfill";
 import type { LiteralRange } from "./ranges.js";
@@ -12,7 +13,20 @@ import type { LiteralRange } from "./ranges.js";
 const earliestDate = Temporal.PlainDate.from("-271821-04-19");
 const latestDate = Temporal.PlainDate.from("+275760-09-13");
 
-function durationReferenceInputs(constraint: CalendarDurationConstraint) {
+/**
+ * A calendar relationship supplied for evaluation.
+ *
+ * @remarks
+ * An inline specification represents an authored Moment offset projected
+ * into a calendar edge, not a separate Duration. The duration reference
+ * remains present for compatibility with evaluation.
+ */
+export interface CalendarDurationResolutionConstraint extends CalendarDurationConstraint {
+  /** The inline offset used by resolution instead of looking up a Duration. */
+  readonly durationSpecification?: MomentDurationOffset;
+}
+
+function durationReferenceInputs(constraint: CalendarDurationResolutionConstraint) {
   return constraint.durationSpecification === undefined ? [constraint.duration] : [];
 }
 
@@ -211,7 +225,7 @@ export type InverseBoundedCalendarDurationEvaluation =
 
 /** Inverts finite day/week bounds at an exact end without assuming overflow is impossible. */
 export function evaluateInverseBoundedCalendarDurationConstraint(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: BoundedCalendarDuration,
   end?: Temporal.PlainDate,
 ): InverseBoundedCalendarDurationEvaluation {
@@ -338,7 +352,7 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
 }
 
 export function evaluateInverseCalendarDurationConstraint(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: DefinedCalendarDuration,
   end?: Temporal.PlainDate,
   assertedStart?: Temporal.PlainDate,
@@ -417,7 +431,7 @@ export function evaluateInverseCalendarDurationConstraint(
 }
 
 export function evaluateInverseCalendarDurationRangeConstraint(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: DefinedCalendarDuration,
   endRange: LiteralRange<Temporal.PlainDate>,
   assertedStart?: Temporal.PlainDate,
@@ -671,7 +685,7 @@ function dateIsInRange(
 }
 
 function inverseRangeProvenance(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: DefinedCalendarDuration,
 ): DerivedProvenance {
   const dayWeekOnly = duration.expression.components.every((component) =>
@@ -691,7 +705,7 @@ function inverseRangeProvenance(
 }
 
 function inverseProvenance(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: DefinedCalendarDuration,
 ): DerivedProvenance {
   const dayWeekOnly = duration.expression.components.every((component) =>
@@ -711,7 +725,7 @@ function inverseProvenance(
 }
 
 export function evaluateBoundedCalendarDurationConstraint(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: BoundedCalendarDuration,
   anchor?: Temporal.PlainDate,
   assertedEnd?: Temporal.PlainDate,
@@ -816,7 +830,7 @@ export function evaluateCalendarDurationBounds(
 }
 
 export function evaluateCalendarDurationConstraint(
-  constraint: CalendarDurationConstraint,
+  constraint: CalendarDurationResolutionConstraint,
   duration: DefinedCalendarDuration,
   anchor?: Temporal.PlainDate,
   assertedEnd?: Temporal.PlainDate,

@@ -7,6 +7,7 @@ import {
   isValidMomentDurationOffset,
 } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
+import { authoredMomentSpecifications } from "@temporize/persistence";
 import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
@@ -18,7 +19,6 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import {
-  authoredMomentSpecifications,
   momentSpecificationsForStorage,
   momentBoundEndpoint,
   momentSpecification,

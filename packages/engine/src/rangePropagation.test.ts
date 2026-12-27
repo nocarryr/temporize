@@ -102,6 +102,79 @@ const constraint = (
 });
 
 describe("propagateMomentRanges", () => {
+  it("turns exact authored values into singleton ranges", () => {
+    const result = propagateMomentRanges(
+      momentMap(
+        moment("first", [exact("first-exact", 1)]),
+        moment("second", [exact("second-exact", 2)]),
+      ),
+      [],
+      compareNumbers,
+    );
+
+    expect(result).toMatchObject({
+      kind: "consistent",
+      momentRanges: [
+        {
+          moment: reference("first"),
+          range: {
+            lower: { value: 1, inclusive: true },
+            upper: { value: 1, inclusive: true },
+          },
+        },
+        {
+          moment: reference("second"),
+          range: {
+            lower: { value: 2, inclusive: true },
+            upper: { value: 2, inclusive: true },
+          },
+        },
+      ],
+      missingReferences: [],
+    });
+  });
+
+  it("retains unresolved relative bounds at missing references", () => {
+    const first = moment("first", [
+      {
+        kind: "bounded",
+        id: parseEntityId("first-relative-bound"),
+        range: {
+          minimum: {
+            kind: "reference",
+            reference: reference("missing"),
+            inclusive: false,
+          },
+          maximum: { kind: "value", value: 10, inclusive: true },
+        },
+        provenance: authored,
+      },
+    ]);
+
+    const result = propagateMomentRanges(
+      momentMap(first),
+      extractMomentReferenceConstraints(first),
+      compareNumbers,
+    );
+
+    expect(result).toMatchObject({
+      kind: "unresolved",
+      momentRanges: [
+        {
+          kind: "feasible",
+          moment: reference("first"),
+          range: { upper: { value: 10, inclusive: true } },
+        },
+        {
+          kind: "unresolved",
+          moment: reference("missing"),
+          range: { upper: { value: 10, inclusive: false } },
+        },
+      ],
+      missingReferences: [reference("missing")],
+    });
+  });
+
   it("propagates lower and upper bounds across multiple ordering edges", () => {
     const result = propagateMomentRanges(
       momentMap(

@@ -1,4 +1,5 @@
 import type {
+  BoundEndpoint,
   EntityId,
   EntityReference,
   MomentEntity,
@@ -26,6 +27,28 @@ export interface MomentOrderEdge {
   readonly to: EntityId;
   readonly strict: boolean;
   readonly constraintId: EntityId;
+}
+
+/**
+ * An order-only consequence of an authored reference bound.
+ *
+ * @remarks
+ * This is not a separately authored relationship. Both sides of an assertion
+ * share its ID, so the source side is needed to distinguish them.
+ */
+export interface DerivedMomentReferenceConstraint {
+  /** The order relationship, retaining the source assertion's provenance. */
+  readonly constraint: MomentConstraint;
+  /** The authored bound from which the order relationship was derived. */
+  readonly source: {
+    readonly moment: EntityReference<"moment">;
+    /** The source assertion's ID, shared by both endpoints if both are references. */
+    readonly assertionId: EntityId;
+    /** The endpoint's role in the source assertion. */
+    readonly side: "minimum" | "maximum";
+    /** Retains the authored reference, inclusivity, and any threshold offset. */
+    readonly endpoint: Extract<BoundEndpoint<unknown, "moment">, { kind: "reference" }>;
+  };
 }
 
 export function checkMomentConstraints(
@@ -102,11 +125,29 @@ export function checkMomentConstraints(
 export function extractMomentReferenceConstraints<Value>(
   moment: MomentEntity<Value>,
 ): MomentConstraint[] {
+  return deriveMomentReferenceConstraints(moment).map(({ constraint }) => constraint);
+}
+
+/**
+ * Derives order-only relationships from a Moment's reference bounds.
+ *
+ * @remarks
+ * Each result retains the source assertion and endpoint. Its order constraint
+ * does not include the endpoint's offset; the offset remains in the source.
+ *
+ * @typeParam Value - The value type used by literal Moment specifications.
+ * @param moment - The Moment whose authored reference bounds are inspected.
+ * @returns One relationship for each reference-bound endpoint; literal
+ * endpoints produce none.
+ */
+export function deriveMomentReferenceConstraints<Value>(
+  moment: MomentEntity<Value>,
+): DerivedMomentReferenceConstraint[] {
   const subject: EntityReference<"moment"> = {
     id: moment.id,
     kind: "moment",
   };
-  const constraints: MomentConstraint[] = [];
+  const constraints: DerivedMomentReferenceConstraint[] = [];
 
   for (const specification of moment.specifications) {
     if (specification.kind !== "bounded") {
@@ -116,22 +157,28 @@ export function extractMomentReferenceConstraints<Value>(
     const minimum = specification.range.minimum;
     if (minimum?.kind === "reference") {
       constraints.push({
-        id: specification.id,
-        subject,
-        relation: minimum.inclusive ? "atOrAfter" : "after",
-        reference: minimum.reference,
-        provenance: specification.provenance,
+        constraint: {
+          id: specification.id,
+          subject,
+          relation: minimum.inclusive ? "atOrAfter" : "after",
+          reference: minimum.reference,
+          provenance: specification.provenance,
+        },
+        source: { moment: subject, assertionId: specification.id, side: "minimum", endpoint: minimum },
       });
     }
 
     const maximum = specification.range.maximum;
     if (maximum?.kind === "reference") {
       constraints.push({
-        id: specification.id,
-        subject,
-        relation: maximum.inclusive ? "atOrBefore" : "before",
-        reference: maximum.reference,
-        provenance: specification.provenance,
+        constraint: {
+          id: specification.id,
+          subject,
+          relation: maximum.inclusive ? "atOrBefore" : "before",
+          reference: maximum.reference,
+          provenance: specification.provenance,
+        },
+        source: { moment: subject, assertionId: specification.id, side: "maximum", endpoint: maximum },
       });
     }
   }

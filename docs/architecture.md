@@ -28,7 +28,7 @@ flowchart TB
     subgraph P["Persistence Layer"]
         DB["Schema & Documents"]
         Q["Queries & Mutations"]
-        S["Serialization Adapters"]
+        S["Persistence Adapters"]
         DB --- Q
         Q --- S
     end
@@ -147,13 +147,14 @@ The representation should communicate:
 - Its chronological position, duration, or feasible range.
 - Whether its value is exact, bounded, or unresolved.
 - Whether the information was specified or derived.
-- Whether a derivation is conditional.
+- The precision and scope of an interpreted range, without implying global
+  attainability from a local calculation.
 - The provenance and relationships contributing to the result.
 - Whether a meaningful temporal value is available.
 
 Representations must preserve actual Temporal primitive types rather than reducing values to strings. Runtime type identifiers must also preserve the identity of Temporal values when different types appear in mixed collections.
 
-The representation must also preserve the identity and all non-temporal fields of its input entities from the Persistence Layer. The Temporal Domain Layer interprets temporal meaning; it must not cause unrelated authored entity information to be lost from the representation.
+The representation must also preserve the identity and all non-temporal fields of its input entities. The Temporal Domain Layer interprets temporal meaning; it must not cause unrelated authored entity information to be lost from the representation.
 
 The canonical builder must be a pure function. It must not perform database queries, depend on React state, or introduce side effects.
 
