@@ -231,7 +231,7 @@ describe("primary workspace", () => {
     expect(screen.getByRole("button", { name: "Graph Alpha + One day = Beta" })).toBeTruthy();
   });
 
-  it("qualifies partial analysis without obscuring independently derived dates or graph loading", () => {
+  it("hides incomplete-analysis alerts without obscuring independently derived dates or graph loading", () => {
     const exactAlpha = {
       ...alpha,
       specifications: [{
@@ -256,11 +256,51 @@ describe("primary workspace", () => {
     setData([exactAlpha, beta], [missing], [day], [edge]);
     render(workspace());
 
-    expect(screen.getByText("Temporal analysis is incomplete; some information could not be analyzed.")).toBeTruthy();
-    expect(screen.getByText("Overall temporal consistency could not be determined.")).toBeTruthy();
+    expect(screen.queryByText("Temporal analysis is incomplete; some information could not be analyzed."))
+      .toBeNull();
+    expect(screen.queryByText("Overall temporal consistency could not be determined.")).toBeNull();
     expect(screen.getByText("All graph data loaded.")).toBeTruthy();
     const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
     expect(within(inventory).getByRole("button", { name: /^Beta.*Derived: 2020-01-02/ })).toBeTruthy();
+  });
+
+  it("still alerts when complete analysis has undetermined consistency", () => {
+    const bounded = {
+      _id: "bounded", entityId: "bounded", name: "Calendar bounds",
+      bounds: {
+        minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
+        maximum: { expression: { components: [{ unit: "days", value: 1 }] }, inclusive: true },
+      },
+      createdAt: 1, provenance: { kind: "authored" },
+    } as Doc<"durations">;
+    setData([], [], [bounded]);
+    render(workspace());
+
+    expect(screen.getByText("Overall temporal consistency could not be determined.")
+      .closest('p.error-message[role="alert"]')).not.toBeNull();
+  });
+
+  it("still alerts for contradictions when unrelated analysis is incomplete", () => {
+    const exact = (item: Doc<"moments">, value: string) => ({
+      ...item,
+      specifications: [{
+        id: `${item.entityId}-exact`, kind: "exact" as const, value,
+        provenance: { kind: "authored" as const },
+      }],
+    });
+    const order = (constraintId: string, subjectEntityId: string, referenceEntityId: string) => ({
+      _id: constraintId, constraintId, subjectEntityId, referenceEntityId,
+      relation: "before", createdAt: 1, provenance: { kind: "authored" },
+    }) as Doc<"momentConstraints">;
+    setData(
+      [exact(alpha, "2020-01-02"), exact(beta, "2020-01-01")],
+      [order("contradiction", "a", "b"), order("missing", "a", "missing")],
+    );
+    render(workspace());
+
+    expect(screen.getByText("Temporal analysis found a contradiction.")
+      .closest('p.error-message[role="alert"]')).not.toBeNull();
+    expect(screen.queryByText("Overall temporal consistency could not be determined.")).toBeNull();
   });
 
   it("waits for every page before projecting a canonical graph", () => {

@@ -285,11 +285,11 @@ export function PrimaryWorkspace({
                   Temporal analysis found a contradiction.
                 </p>
               ) : null}
-              {analysis.result?.status.completeness === "partial" ? (
-                <p role="status">Temporal analysis is incomplete; some information could not be analyzed.</p>
-              ) : null}
-              {analysis.result?.status.consistency === "undetermined" ? (
-                <p role="status">Overall temporal consistency could not be determined.</p>
+              {analysis.result?.status.completeness === "complete" &&
+              analysis.result.status.consistency === "undetermined" ? (
+                <p className="error-message" role="alert">
+                  Overall temporal consistency could not be determined.
+                </p>
               ) : null}
               {editor}
             </div>
