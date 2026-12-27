@@ -113,7 +113,7 @@ function props(
     durationStatus: "Exhausted",
     durationConstraintStatus: "Exhausted",
     momentResolutions: new Map([
-      ["owner", { state: "derived", date: "2000-01-01", conditional: true }],
+      ["owner", { state: "derived", date: "2000-01-01" }],
       ["anchor", { state: "specified", date: "1999-12-31" }],
     ]),
     onSelect: vi.fn(),
@@ -163,7 +163,8 @@ describe("WorkspaceItemDetail", () => {
     const onSelect = vi.fn();
     render(<WorkspaceItemDetail {...props({ kind: "moment", id: moments[0]!._id }, { onSelect })} />);
 
-    expect(screen.getByText(/Conditionally derived, 2000-01-01/)).toBeTruthy();
+    expect(screen.getByText(/Derived, 2000-01-01/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Conditionally");
     expect(screen.getByText(/source: family record/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Anchor" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "View minimum reference bound" })).toBeTruthy();

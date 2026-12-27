@@ -207,9 +207,10 @@ describe("buildCanonicalTemporalModel", () => {
     expect(canonicalEnd?.interpretation).toMatchObject({
       status: "exact",
       origin: "derived",
-      conditional: true,
+      precision: "unknown",
       value: Temporal.PlainDate.from("2020-02-29"),
     });
+    expect(canonicalEnd?.interpretation).not.toHaveProperty("conditional");
 
     const startKey = { kind: "moment", id: parseEntityId("start") } as const;
     const durationKey = {

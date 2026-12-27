@@ -88,13 +88,3 @@ export type TemporalSpecification<Value, Kind extends string = string> =
       readonly range: TemporalRange<Value, Kind>;
       readonly provenance: AuthoredProvenance;
     };
-
-/**
- * A derived value together with the inputs that explain it.
- *
- * @typeParam Value - The type of the derived value.
- */
-export interface DerivedValue<Value> {
-  readonly value: Value;
-  readonly provenance: DerivedProvenance;
-}

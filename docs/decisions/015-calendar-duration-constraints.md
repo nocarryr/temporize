@@ -79,8 +79,8 @@ Accepted for the portable exact-date calculation slice.
   Moment ordering constraints and can verify relative bounds when both dates
   are exact, including singleton ranges established by ordering propagation,
   without rewriting authored assertions. Other missing or blocked inputs
-  remain unresolved. Derived values remain conditional while the combined
-  analysis is unresolved or contradictory.
+  remain unresolved. Derived origin is distinct from the model's resolution
+  and consistency assessments.
 - An independent order-only projection can anchor a calendar root when its
   feasible date range contains exactly one representable date. The projection
   uses authored Moment specifications and supplied order/reference constraints
@@ -107,15 +107,14 @@ Durations.
 Duration diagnostics and the elapsed calendar-day difference between two
 independently authored exact Moment dates are displayed per relationship.
 The elapsed value is a separate calculation, not a replacement for the
-authored Duration or a validation of the complete model. Finite, literal
-authored date ranges can also show an elapsed-day envelope computed by
-interpreting the two inputs independently; it explicitly ignores relationships
-and is not presented as the complete model's feasible range. Portable combined
-analysis projects derived calendar ranges through ordering constraints and
-uses independently order-projected singletons as conservative root anchors,
-but does not feed calendar-dependent projections back into resolution or fully
-resolve relative Moment bounds. Bounded and
-unresolved Moment assertions are persisted and editable, subject to the
-limitations in decision 014. Derived calendar-day values are not persisted
-or included in archives. Persisted derived Duration entities,
-mixed precision, and cross-timeline relationships remain future work.
+authored Duration or a validation of the complete model. The workspace no
+longer displays the independent authored-input elapsed-day envelope; the
+domain calculation remains available under its independence precondition.
+Portable combined analysis projects derived calendar ranges through ordering
+constraints and uses independently order-projected singletons as conservative
+root anchors, but does not feed calendar-dependent projections back into
+resolution or fully resolve relative Moment bounds. Bounded and unresolved
+Moment assertions are persisted and editable, subject to the limitations in
+decision 014. Derived calendar-day values are not persisted or included in
+archives. Persisted derived Duration entities, mixed precision, and
+cross-timeline relationships remain future work.

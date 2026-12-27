@@ -28,7 +28,6 @@ export type {
   AuthoredProvenance,
   BoundEndpoint,
   DerivedProvenance,
-  DerivedValue,
   TemporalRange,
   TemporalSpecification,
 } from "./specifications.js";

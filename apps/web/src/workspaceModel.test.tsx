@@ -8,11 +8,11 @@ import type {
 import type { Id } from "../../../convex/_generated/dataModel";
 import { describe, expect, it } from "vitest";
 import {
-  describeMoment,
   projectWorkspace,
   selectionKey,
   type WorkspaceSelection,
 } from "./workspaceModel";
+import { momentResolutionLabel } from "./momentDisplay";
 
 const authored = { kind: "authored" } as const;
 const fakeId = <
@@ -170,45 +170,48 @@ describe("workspace model", () => {
         date: "2020-01-01",
         durationEnd: {
           kind: "bounded",
-          range: "Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07",
+          range: "Calculated bounds: on or after 2020-01-02; on or before 2020-01-07 (dates within these bounds may not all be attainable)",
         },
       }]]),
     });
     expect(projected.items[0]?.summary).toBe(
-      "2020-01-01; Duration: At least 1 day; At most 6 days; End: Calculated feasible range: on or after 2020-01-02; on or before 2020-01-07",
+      "2020-01-01; Duration: At least 1 day; At most 6 days; End: Calculated bounds: on or after 2020-01-02; on or before 2020-01-07 (dates within these bounds may not all be attainable)",
     );
   });
 
-  it("describes authored, derived, conditional, unresolved, and contradictory Moment evidence", () => {
-    const exact = moment("exact", 1, "Exact", [{
-      id: "exact-assertion",
-      kind: "exact",
-      value: "2020-01-02",
-      provenance: authored,
-    }]);
+  it("projects unresolved, bounded, and contradictory Moment evidence", () => {
+    const canonical = model({ moments: [moment("unresolved")] });
+
+    expect(projectWorkspace({ model: canonical }).items[0]?.summary)
+      .toBe("Unresolved");
+    expect(projectWorkspace({
+      model: canonical,
+      momentResolutions: new Map([["unresolved", {
+        state: "derived",
+        range: "Calculated bounds: after 2020-01-01 (dates within these bounds may not all be attainable)",
+      }]]),
+    }).items[0]?.summary).toBe("Unresolved");
+    expect(projectWorkspace({
+      model: canonical,
+      momentResolutions: new Map([["unresolved", { state: "contradiction" }]]),
+    }).items[0]?.summary).toBe("Contradiction");
+  });
+
+  it("presents exact and ranged Moment resolution labels", () => {
     const unresolved = moment("unresolved");
 
-    expect(describeMoment(exact, {
+    expect(momentResolutionLabel(unresolved, {
       state: "derived",
       date: "2020-01-03",
-      conditional: true,
-    })).toBe("2020-01-02");
-    expect(describeMoment(unresolved, {
+    })).toBe("Derived, 2020-01-03");
+    expect(momentResolutionLabel(unresolved, {
       state: "derived",
+      range: "Calculated bounds: after 2020-01-01 (dates within these bounds may not all be attainable)",
+    })).toBe("Derived, Calculated bounds: after 2020-01-01 (dates within these bounds may not all be attainable)");
+    expect(momentResolutionLabel(unresolved, {
+      state: "specified",
       date: "2020-01-03",
-    })).toBe("Derived: 2020-01-03");
-    expect(describeMoment(unresolved, {
-      state: "derived",
-      date: "2020-01-03",
-      conditional: true,
-    })).toBe("Derived: 2020-01-03 (conditional)");
-    expect(describeMoment(unresolved)).toBe("Unresolved");
-    expect(describeMoment(unresolved, {
-      state: "derived",
-      range: "Calculated feasible range: after 2020-01-01",
-    })).toBe("Unresolved");
-    expect(describeMoment(unresolved, { state: "contradiction" }))
-      .toBe("Contradiction");
+    })).toBe("Specified, 2020-01-03");
   });
 
   it("projects Moment resolutions into sidebar and graph summaries", () => {

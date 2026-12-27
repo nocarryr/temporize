@@ -326,7 +326,7 @@ describe("canonical builder edge contracts", () => {
     expect(canonicalEnd?.interpretation).toMatchObject({
       status: "exact",
       origin: "specified",
-      conditional: false,
+      precision: "unknown",
       range: {
         lower: {
           inclusive: true,
@@ -435,7 +435,7 @@ describe("canonical builder edge contracts", () => {
     expect(canonical.interpretation).toMatchObject({
       status: "exact",
       origin: "specified",
-      conditional: false,
+      precision: "unknown",
       provenance: [],
     });
     if (canonical.interpretation.status !== "exact") {
@@ -468,7 +468,7 @@ describe("canonical builder edge contracts", () => {
     });
   });
 
-  it("marks a derived exact result conditional while the complete model is unresolved", () => {
+  it("retains a derived exact result while another Moment is unresolved", () => {
     const start = moment("start", {
       specifications: [{
         kind: "exact",
@@ -501,7 +501,7 @@ describe("canonical builder edge contracts", () => {
     expect(canonicalEnd?.interpretation).toMatchObject({
       status: "exact",
       origin: "derived",
-      conditional: true,
+      precision: "unknown",
     });
     if (canonicalEnd?.interpretation.status !== "exact") {
       throw new Error(`Expected exact end interpretation, got ${canonicalEnd?.interpretation.status}.`);
@@ -1208,7 +1208,7 @@ describe("canonical builder edge contracts", () => {
     expect(canonical.interpretation).toMatchObject({
       status: "exact",
       origin: "specified",
-      conditional: false,
+      precision: "unknown",
       diagnostics: [],
     });
     if (canonical.interpretation.status !== "exact") {

@@ -9,10 +9,10 @@ function rangeLabel(range: LiteralRange<DateValue>): string | undefined {
   if (lower && upper && lower.inclusive && upper.inclusive && lower.value.equals(upper.value)) {
     return `Calculated date: ${lower.value.toString()}`;
   }
-  return `Calculated feasible range: ${[
+  return `Calculated bounds: ${[
     ...(lower ? [`${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}`] : []),
     ...(upper ? [`${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}`] : []),
-  ].join("; ")}`;
+  ].join("; ")} (dates within these bounds may not all be attainable)`;
 }
 
 export function projectTimeline(model: CanonicalTemporalModel): ReadonlyMap<string, MomentResolution> {
@@ -40,7 +40,6 @@ export function projectTimeline(model: CanonicalTemporalModel): ReadonlyMap<stri
       resolution = {
         state: interpretation.origin,
         date: interpretation.value.toString(),
-        conditional: interpretation.conditional,
         ...common,
       };
     } else if (interpretation.status === "bounded") {
@@ -48,7 +47,6 @@ export function projectTimeline(model: CanonicalTemporalModel): ReadonlyMap<stri
       resolution = {
         state: interpretation.origin,
         ...(range === undefined ? {} : { range }),
-        conditional: interpretation.conditional,
         ...common,
       };
     } else {
