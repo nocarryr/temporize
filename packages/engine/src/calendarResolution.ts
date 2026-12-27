@@ -65,9 +65,31 @@ export interface CalendarResolutionMoment {
 
 export type MomentDurationResolution =
   | { readonly kind: "unresolved"; readonly reason: "unknown-duration" | "missing-anchor" | "unsupported-evaluation" }
-  | { readonly kind: "exact"; readonly range: LiteralRange<DateValue>; readonly provenance: DerivedProvenance }
-  | { readonly kind: "bounded"; readonly range: LiteralRange<DateValue>; readonly provenance: DerivedProvenance }
+  | {
+      readonly kind: "exact";
+      readonly range: LiteralRange<DateValue>;
+      /** Attainability within the local supplied start domain, not the whole model. */
+      readonly precision: MomentDurationPrecision;
+      readonly provenance: DerivedProvenance;
+    }
+  | {
+      readonly kind: "bounded";
+      readonly range: LiteralRange<DateValue>;
+      /** Attainability within the local supplied start domain, not the whole model. */
+      readonly precision: MomentDurationPrecision;
+      readonly provenance: DerivedProvenance;
+    }
   | { readonly kind: "contradiction"; readonly provenance: DerivedProvenance };
+
+/**
+ * Local attainability of every date in the result range:
+ * - `exact`: the envelope is fully attained by the supplied start domain and authored span.
+ * - `known-inexact`: finite proof found at least one excluded date in the sound envelope.
+ * - `unknown`: no sound conclusion was established.
+ *
+ * This never claims attainability under constraints elsewhere in the model.
+ */
+export type MomentDurationPrecision = "exact" | "known-inexact" | "unknown";
 
 export interface CalendarResolution {
   /** Status covers supplied calendar relationships, Moment specifications, and direct Moment durations. */
@@ -703,7 +725,16 @@ export function resolveCalendarDurationsWithOrderAnchors(
     const startRange = anchor === undefined
       ? ranges.get(moment.id) ?? states.get(moment.id)?.range
       : { lower: { value: anchor, inclusive: true }, upper: { value: anchor, inclusive: true } };
-    const resolved = resolveMomentDuration(moment.duration, startRange, moment.id);
+    const state = states.get(moment.id)!;
+    const authoredRange = state.range;
+    const rangeIsAuthored = startRange !== undefined && authoredRange !== undefined &&
+      !state.relative && sameRange(startRange, authoredRange);
+    const resolved = resolveMomentDurationInternal(
+      moment.duration,
+      startRange,
+      moment.id,
+      rangeIsAuthored,
+    );
     momentDurationResolutions.set(moment.id, resolved);
     if (resolved.kind === "unresolved") {
       unresolved.push({
@@ -734,6 +765,15 @@ export function resolveMomentDuration(
   startRange: LiteralRange<DateValue> | undefined,
   momentId: EntityId,
 ): MomentDurationResolution {
+  return resolveMomentDurationInternal(duration, startRange, momentId, false);
+}
+
+function resolveMomentDurationInternal(
+  duration: MomentDuration,
+  startRange: LiteralRange<DateValue> | undefined,
+  momentId: EntityId,
+  mayProvePrecision: boolean,
+): MomentDurationResolution {
   const provenance: DerivedProvenance = {
     kind: "derived", inputs: [{ id: momentId, kind: "moment" }], method: "moment-duration",
   };
@@ -758,8 +798,8 @@ export function resolveMomentDuration(
       const minimumDays = dayWeekTotal(minimum.expression);
       const maximumDays = dayWeekTotal(maximum.expression);
       if (minimumDays !== undefined && maximumDays !== undefined &&
-          (minimumDays > maximumDays ||
-            (minimumDays === maximumDays && (!minimum.inclusive || !maximum.inclusive)))) {
+          (minimumDays + (minimum.inclusive ? 0n : 1n) >
+            maximumDays - (maximum.inclusive ? 0n : 1n))) {
         return { kind: "contradiction", provenance };
       }
     }
@@ -821,7 +861,20 @@ export function resolveMomentDuration(
         ...(includedStartRange.lower === undefined ? {} : { lower: { value: shift(includedStartRange.lower.value, duration.expression), inclusive: true } }),
         ...(includedStartRange.upper === undefined ? {} : { upper: { value: shift(includedStartRange.upper.value, duration.expression), inclusive: true } }),
       };
-      return rangeHasDate(range) ? { kind: "exact", range, provenance } : { kind: "contradiction", provenance };
+      return rangeHasDate(range)
+        ? {
+            kind: "exact",
+            range,
+            precision: momentSpanPrecision(
+              [duration.expression],
+              includedStartRange,
+              range,
+              mayProvePrecision,
+              shift,
+            ),
+            provenance,
+          }
+        : { kind: "contradiction", provenance };
     }
     const range: LiteralRange<DateValue> = {
       ...(includedStartRange.lower === undefined || duration.bounds.minimum === undefined ? {} : {
@@ -831,11 +884,162 @@ export function resolveMomentDuration(
         upper: { value: shift(includedStartRange.upper.value, duration.bounds.maximum.expression), inclusive: duration.bounds.maximum.inclusive },
       }),
     };
-    return rangeHasDate(range) ? { kind: "bounded", range, provenance } : { kind: "contradiction", provenance };
+    return rangeHasDate(range)
+      ? {
+          kind: "bounded",
+          range,
+          precision: boundedMomentSpanPrecision(
+            duration.bounds,
+            includedStartRange,
+            range,
+            mayProvePrecision,
+          ),
+          provenance,
+        }
+      : { kind: "contradiction", provenance };
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return { kind: "unresolved", reason: "unsupported-evaluation" };
   }
+}
+
+const precisionEnumerationLimit = 512;
+
+function momentSpanPrecision(
+  expressions: readonly CalendarDurationExpression[],
+  includedStartRange: LiteralRange<DateValue>,
+  envelope: LiteralRange<DateValue>,
+  mayProvePrecision: boolean,
+  shift: (value: DateValue, expression: CalendarDurationExpression) => DateValue,
+): MomentDurationPrecision {
+  if (!mayProvePrecision || expressions.length === 0) return "unknown";
+  if (includedStartRange.lower === undefined || includedStartRange.upper === undefined ||
+      envelope.lower === undefined || envelope.upper === undefined) {
+    return "unknown";
+  }
+
+  const startDays = rangeDayCount(includedStartRange);
+  const endDays = rangeDayCount(envelope);
+  if (startDays === undefined || endDays === undefined ||
+      startDays > precisionEnumerationLimit || endDays > precisionEnumerationLimit) {
+    return "unknown";
+  }
+
+  const attainable = new Set<string>();
+  for (const expression of expressions) {
+    for (let offset = 0; offset < startDays; offset += 1) {
+      let end: DateValue;
+      try {
+        end = shift(includedStartRange.lower.value.add({ days: offset }), expression);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return "unknown";
+      }
+      if (!withinRange(end, envelope)) return "unknown";
+      attainable.add(end.toString());
+    }
+  }
+  for (let offset = 0; offset < endDays; offset += 1) {
+    if (!attainable.has(envelope.lower.value.add({ days: offset }).toString())) {
+      return "known-inexact";
+    }
+  }
+  return "exact";
+}
+
+function boundedMomentSpanPrecision(
+  bounds: Extract<MomentDuration, { readonly kind: "bounded" }>["bounds"],
+  includedStartRange: LiteralRange<DateValue>,
+  envelope: LiteralRange<DateValue>,
+  mayProvePrecision: boolean,
+): MomentDurationPrecision {
+  if (!mayProvePrecision ||
+      bounds.minimum === undefined || bounds.maximum === undefined ||
+      !isContinuousDayExpression(bounds.minimum.expression) ||
+      !isContinuousDayExpression(bounds.maximum.expression) ||
+      includedStartRange.lower === undefined || includedStartRange.upper === undefined ||
+      envelope.lower === undefined || envelope.upper === undefined) {
+    return "unknown";
+  }
+
+  const minimum = continuousDayTotal(bounds.minimum.expression);
+  const maximum = continuousDayTotal(bounds.maximum.expression);
+  const startDays = rangeDayCount(includedStartRange);
+  if (minimum === undefined || maximum === undefined) return "unknown";
+  const effectiveMinimum = bounds.minimum.inclusive ? minimum : minimum + 1n;
+  const effectiveMaximum = bounds.maximum.inclusive ? maximum : maximum - 1n;
+  const durationDays =
+    effectiveMaximum - effectiveMinimum + 1n;
+  if (startDays === undefined || durationDays <= 0n ||
+      effectiveMinimum < BigInt(Number.MIN_SAFE_INTEGER) ||
+      effectiveMaximum > BigInt(Number.MAX_SAFE_INTEGER) ||
+      BigInt(startDays) * durationDays > BigInt(precisionEnumerationLimit)) {
+    return "unknown";
+  }
+
+  const firstDay = Number(effectiveMinimum);
+  const durationCount = Number(durationDays);
+  const attainable = new Set<string>();
+  for (let startOffset = 0; startOffset < startDays; startOffset += 1) {
+    const start = includedStartRange.lower.value.add({ days: startOffset });
+    for (let durationOffset = 0; durationOffset < durationCount; durationOffset += 1) {
+      try {
+        const end = start.add({ days: firstDay + durationOffset });
+        if (!withinRange(end, envelope)) return "unknown";
+        attainable.add(end.toString());
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return "unknown";
+      }
+    }
+  }
+
+  const envelopeDays = rangeDayCount(envelope);
+  if (envelopeDays === undefined || envelopeDays > precisionEnumerationLimit) return "unknown";
+  for (let offset = 0; offset < envelopeDays; offset += 1) {
+    const date = envelope.lower.value.add({ days: offset });
+    if (withinRange(date, envelope) && !attainable.has(date.toString())) {
+      return "known-inexact";
+    }
+  }
+  return "exact";
+}
+
+function isContinuousDayExpression(expression: CalendarDurationExpression): boolean {
+  return expression.components.every(
+    (component) =>
+      Number.isSafeInteger(component.value) &&
+      (component.unit === "days" || component.unit === "weeks"),
+  );
+}
+
+function continuousDayTotal(expression: CalendarDurationExpression): bigint | undefined {
+  if (!isContinuousDayExpression(expression)) return undefined;
+  return expression.components.reduce(
+    (total, component) => total + BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n),
+    0n,
+  );
+}
+
+function rangeDayCount(range: LiteralRange<DateValue>): number | undefined {
+  if (range.lower === undefined || range.upper === undefined) return undefined;
+  const days = range.lower.value.until(range.upper.value, { largestUnit: "day" }).days + 1;
+  return Number.isSafeInteger(days) && days > 0 ? days : undefined;
+}
+
+function sameRange(left: LiteralRange<DateValue>, right: LiteralRange<DateValue>): boolean {
+  return sameEndpoint(left.lower, right.lower) && sameEndpoint(left.upper, right.upper);
+}
+
+function sameEndpoint(
+  left: { readonly value: DateValue; readonly inclusive: boolean } | undefined,
+  right: { readonly value: DateValue; readonly inclusive: boolean } | undefined,
+): boolean {
+  return left === undefined
+    ? right === undefined
+    : right !== undefined &&
+      left.inclusive === right.inclusive &&
+      Temporal.PlainDate.compare(left.value, right.value) === 0;
 }
 
 function durationForEdge(

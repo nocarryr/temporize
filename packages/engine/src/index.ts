@@ -31,6 +31,7 @@ export type {
   CalendarResolution,
   CalendarResolutionIssue,
   CalendarResolutionMoment,
+  MomentDurationPrecision,
   MomentDurationResolution,
 } from "./calendarResolution.js";
 export { analyzeCalendarMomentModel } from "./calendarModel.js";
@@ -102,4 +103,5 @@ export type {
   DeepReadonly,
   TemporalInterpretationOrigin,
   TemporalInterpretationStatus,
+  TemporalRangePrecision,
 } from "./canonicalModel.js";

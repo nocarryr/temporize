@@ -20,6 +20,7 @@ import type { CalendarOrderAnchor, CalendarResolution } from "./calendarResoluti
 import { checkMomentConstraintValueMap } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
 import type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
+import type { LiteralRange } from "./ranges.js";
 import {
   propagateMomentRanges,
   type DerivedMomentRangeSeed,
@@ -78,9 +79,25 @@ function thresholdDuration(
   };
 }
 
+function sameDateRange(
+  left: LiteralRange<Temporal.PlainDate>,
+  right: LiteralRange<Temporal.PlainDate>,
+): boolean {
+  const sameEndpoint = (
+    a: LiteralRange<Temporal.PlainDate>["lower"],
+    b: LiteralRange<Temporal.PlainDate>["lower"],
+  ) => a === undefined
+    ? b === undefined
+    : b !== undefined && a.inclusive === b.inclusive && a.value.equals(b.value);
+  return sameEndpoint(left.lower, right.lower) && sameEndpoint(left.upper, right.upper);
+}
+
 /**
- * Combines exact calendar derivations with Moment ordering checks. Calendar
- * derivations are conditional until the combined model is consistent.
+ * Combines calendar derivations with Moment ordering checks.
+ *
+ * The legacy status summarizes this analysis; it is not a proof of global
+ * satisfiability. Derived results may depend on constraints that the
+ * analysis cannot fully resolve.
  */
 export function analyzeCalendarMomentModel(
   moments: ReadonlyMap<EntityId, MomentEntity<Temporal.PlainDate>>,
@@ -266,6 +283,18 @@ export function analyzeCalendarMomentModel(
     if (duration.kind === "contradiction") {
       durationContradictions.push({ reason: "incompatible-specifications", momentId: result.moment.id, message: "Moment duration produces an empty end range." });
     }
+    const authored = analyzeMomentSpecifications(result.moment.specifications, compare);
+    const original = result.duration;
+    if (
+      authored.kind === "feasible" &&
+      original !== undefined &&
+      (original.kind === "exact" || original.kind === "bounded") &&
+      original.precision !== "unknown" &&
+      (duration.kind === "exact" || duration.kind === "bounded") &&
+      sameDateRange(authored.range, projected.range)
+    ) {
+      return { ...result, duration: { ...duration, precision: original.precision } };
+    }
     return { ...result, duration };
   });
   const unresolvedAfterOrderResolution = [
@@ -287,6 +316,7 @@ export function analyzeCalendarMomentModel(
         : unresolvedAfterOrderResolution.length > 0 ? "unresolved" : "consistent",
     };
   }
+
   const projectedSingletons = new Set<EntityId>();
   for (const result of orderRangePropagation.momentRanges) {
     if (result.kind !== "feasible" || values.has(result.moment.id)) continue;
