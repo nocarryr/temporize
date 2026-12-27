@@ -180,7 +180,7 @@ describe("canonical relationship evaluation", () => {
     expect(model.status).toMatchObject({
       completeness: "complete",
       consistency: "consistent",
-      resolution: "partially-resolved",
+      resolution: "resolved",
     });
   });
 

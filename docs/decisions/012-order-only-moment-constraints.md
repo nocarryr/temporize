@@ -4,6 +4,11 @@
 
 Accepted for the initial constraint-authoring slice.
 
+This document records the initial implementation, not the complete current
+constraint contract. Moment relationships can now carry optional calendar
+offsets for `before` and `after`, and Moment reference bounds can also carry
+offsets. Order-only analysis does not evaluate these offsets.
+
 ## Decisions
 
 - The first persisted Moment-to-Moment relationships use the existing

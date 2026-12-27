@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import {
   resolveCalendarDurations,
   resolveCalendarDurationsWithOrderAnchors,
+  resolveMomentDuration,
 } from "./calendarResolution.js";
 import type { CalendarDurationResolutionConstraint } from "./calendarDurations.js";
 
@@ -160,6 +161,134 @@ describe("resolveCalendarDurations", () => {
     expect(projected.range.upper?.value.toString()).toBe("2020-02-29");
   });
 
+  it("qualifies the attainable precision of public inline Moment spans", () => {
+    const position = (
+      name: string,
+      minimum: string,
+      maximum?: string,
+    ): Extract<
+      TemporalSpecification<Temporal.PlainDate, "moment">,
+      { readonly kind: "bounded" }
+    > => ({
+      kind: "bounded",
+      id: id(name),
+      provenance: authored,
+      range: {
+        minimum: { kind: "value", value: date(minimum), inclusive: true },
+        ...(maximum === undefined ? {} : {
+          maximum: { kind: "value", value: date(maximum), inclusive: true },
+        }),
+      },
+    });
+
+    const leapHole = {
+      ...moment("leap-hole", [position("leap-hole-start", "2019-02-28", "2019-03-01")]),
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "years" as const, value: 1 }] },
+        provenance: authored,
+      },
+    };
+    const leapResult = resultFor(resolve([leapHole], [], []), "leap-hole").duration;
+    expect(leapResult?.kind).toBe("exact");
+    if (leapResult?.kind !== "exact") throw new Error("Expected an exact duration kind.");
+    expect(leapResult.range.lower?.value.toString()).toBe("2020-02-28");
+    expect(leapResult.range.upper?.value.toString()).toBe("2020-03-01");
+    expect(leapResult.precision).toBe("known-inexact");
+
+    const continuousDays = {
+      ...moment("continuous-days", [position("continuous-start", "2020-01-01", "2020-01-03")]),
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 2 }] },
+        provenance: authored,
+      },
+    };
+    const dayResult = resultFor(resolve([continuousDays], [], []), "continuous-days").duration;
+    expect(dayResult?.kind).toBe("exact");
+    if (dayResult?.kind !== "exact") throw new Error("Expected an exact duration kind.");
+    expect(dayResult.precision).toBe("exact");
+
+    const unchecked = {
+      ...moment("unchecked", [position("unchecked-start", "2020-01-01")]),
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "years" as const, value: 1 }] },
+        provenance: authored,
+      },
+    };
+    const uncheckedResult = resultFor(resolve([unchecked], [], []), "unchecked").duration;
+    expect(uncheckedResult?.kind).toBe("exact");
+    if (uncheckedResult?.kind !== "exact") throw new Error("Expected an exact duration kind.");
+    expect(uncheckedResult.precision).toBe("unknown");
+
+    const unboundedDays = {
+      ...moment("unbounded-days", [position("unbounded-start", "2020-01-01")]),
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 1 }] },
+        provenance: authored,
+      },
+    };
+    const unboundedDayResult = resultFor(resolve([unboundedDays], [], []), "unbounded-days").duration;
+    expect(unboundedDayResult?.kind).toBe("exact");
+    if (unboundedDayResult?.kind !== "exact") throw new Error("Expected an exact duration kind.");
+    expect(unboundedDayResult.precision).toBe("unknown");
+
+    const boundedDays = {
+      ...moment("bounded-days", [position("bounded-start", "2020-01-01", "2020-01-03")]),
+      duration: {
+        kind: "bounded" as const,
+        bounds: {
+          minimum: {
+            expression: { components: [{ unit: "days" as const, value: 1 }] },
+            inclusive: false,
+          },
+          maximum: {
+            expression: { components: [{ unit: "weeks" as const, value: 1 }] },
+            inclusive: true,
+          },
+        },
+        provenance: authored,
+      },
+    };
+    const boundedDayResult = resultFor(resolve([boundedDays], [], []), "bounded-days").duration;
+    expect(boundedDayResult?.kind).toBe("bounded");
+    if (boundedDayResult?.kind !== "bounded") throw new Error("Expected a bounded duration kind.");
+    expect(boundedDayResult.range.lower?.value.toString()).toBe("2020-01-02");
+    expect(boundedDayResult.range.lower?.inclusive).toBe(false);
+    expect(boundedDayResult.precision).toBe("exact");
+
+    const narrowed = {
+      ...moment("narrowed", [position("narrowed-start", "2020-01-01", "2020-01-03")]),
+      duration: {
+        kind: "exact" as const,
+        expression: { components: [{ unit: "days" as const, value: 2 }] },
+        provenance: authored,
+      },
+    };
+    const narrowedResult = resultFor(resolve(
+      [moment("anchor", [exact("2020-01-01")]), narrowed],
+      [duration("one-day", 1)],
+      [edge("anchors-narrowed", "anchor", "narrowed", "one-day")],
+    ), "narrowed").duration;
+    expect(narrowedResult?.kind).toBe("exact");
+    if (narrowedResult?.kind !== "exact") throw new Error("Expected an exact duration kind.");
+    expect(narrowedResult.precision).toBe("unknown");
+
+    const callerSuppliedRange = resolveMomentDuration(
+      leapHole.duration,
+      {
+        lower: { value: date("2019-02-28"), inclusive: true },
+        upper: { value: date("2019-03-01"), inclusive: true },
+      },
+      id("caller-supplied"),
+    );
+    expect(callerSuppliedRange.kind).toBe("exact");
+    if (callerSuppliedRange.kind !== "exact") throw new Error("Expected an exact duration kind.");
+    expect(callerSuppliedRange.precision).toBe("unknown");
+  });
+
   it("normalizes exclusive start endpoints before projecting a duration", () => {
     const position: TemporalSpecification<Temporal.PlainDate, "moment"> = {
       kind: "bounded", id: id("exclusive-position"), provenance: authored,
@@ -227,6 +356,39 @@ describe("resolveCalendarDurations", () => {
       } },
     };
     expect(resolve([conflict], [], []).status).toBe("contradiction");
+
+    const emptyDiscreteBounds = {
+      ...direct,
+      duration: {
+        ...direct.duration,
+        bounds: {
+          minimum: {
+            expression: { components: [{ unit: "days" as const, value: 1 }] },
+            inclusive: false,
+          },
+          maximum: {
+            expression: { components: [{ unit: "days" as const, value: 2 }] },
+            inclusive: false,
+          },
+        },
+      },
+    };
+    expect(resultFor(resolve([emptyDiscreteBounds], [], []), "event").duration?.kind)
+      .toBe("contradiction");
+    const uncertainEmptyBounds: typeof emptyDiscreteBounds = {
+      ...emptyDiscreteBounds,
+      specifications: [{
+        kind: "bounded",
+        id: id("uncertain-empty-bounds-start"),
+        provenance: authored,
+        range: {
+          minimum: { kind: "value", value: date("2020-01-01"), inclusive: true },
+          maximum: { kind: "value", value: date("2020-01-10"), inclusive: true },
+        },
+      }],
+    };
+    expect(resultFor(resolve([uncertainEmptyBounds], [], []), "event").duration?.kind)
+      .toBe("contradiction");
 
     const uncertainStart: TemporalSpecification<Temporal.PlainDate, "moment"> = {
       kind: "bounded", id: id("uncertain-conflicting-duration"), provenance: authored,

@@ -147,7 +147,8 @@ The representation should communicate:
 - Its chronological position, duration, or feasible range.
 - Whether its value is exact, bounded, or unresolved.
 - Whether the information was specified or derived.
-- Whether a derivation is conditional.
+- The precision and scope of an interpreted range, without implying global
+  attainability from a local calculation.
 - The provenance and relationships contributing to the result.
 - Whether a meaningful temporal value is available.
 

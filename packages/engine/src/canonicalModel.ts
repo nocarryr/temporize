@@ -98,10 +98,11 @@ export type TemporalInterpretationStatus =
  * The four input arrays and their reference-bound relationships define this
  * assessment's scope; pagination completeness belongs to the caller.
  *
- * `consistency` is `contradictory` when a contradiction is found, `consistent`
- * only when the available complete Engine analysis finds no contradiction, and
- * `undetermined` when that conclusion is not established. This describes the
- * existing Engine's analysis, not a proof beyond its supported algorithms.
+ * `consistency` is `contradictory` when the Engine proves unsatisfiability,
+ * `consistent` when it establishes satisfiability, and `undetermined` when
+ * neither conclusion is established. It is independent of completeness:
+ * unrelated incomplete analysis does not erase an established conclusion,
+ * but incomplete evaluation is not itself evidence of satisfiability.
  * A standalone unresolved value does not itself establish inconsistency: an
  * explicitly unresolved Moment is treated like an explicitly unresolved
  * Duration when all supplied facts involving it could still be evaluated
@@ -109,15 +110,18 @@ export type TemporalInterpretationStatus =
  * Unevaluated relationships can hide contradictions and therefore make
  * consistency undetermined. A bounded relationship is evaluable without
  * requiring its endpoints to have exact dates.
+ * The analysis is conservative when a bounded Duration is shared or when
+ * correlated bounds and spans lack a common date witness. An exact checked
+ * relationship can establish otherwise anchor-dependent Duration bounds.
  *
  * `resolution` measures temporal results across Moments, Durations, authored
  * Moment and Duration relationships, and reference-bound relationships. Exact
- * values, consistent authored relationships, and resolved reference bounds
- * count as resolved; bounded values and bounded reference relationships count
- * as partial; unresolved or contradictory results count as unresolved.
+ * values and bounded ranges, consistent authored relationships, and evaluated
+ * reference bounds count as resolved; unresolved or contradictory results
+ * count as unresolved.
  * The whole result is `resolved`
  * only when every applicable item is resolved, `unresolved` when none is
- * resolved or bounded, and `partially-resolved` otherwise. An empty input has
+ * resolved, and `partially-resolved` otherwise. An empty input has
  * no applicable items: its dimensions are complete, consistent, and resolved,
  * but it has no inferred workspace scope.
  *
@@ -164,15 +168,18 @@ export interface CanonicalDiagnostic {
  * A Moment's interpreted date, independent of its authored specifications.
  *
  * @remarks
- * `origin` and `conditional` are intentionally independent: authored
- * information is specified, calculated information is derived, and a derived
- * result can be conditional when the complete model is not consistent.
+ * `origin` distinguishes authored from derived information. Range precision
+ * describes attainability, not resolution or model satisfiability. Moment
+ * ranges currently have unknown attainability: the range is an envelope, and
+ * no claim is made that its dates occur in solutions of the complete model.
  */
 export type CanonicalMomentInterpretation =
   | {
       readonly status: "exact";
       readonly origin: TemporalInterpretationOrigin;
+      /** @deprecated Use `origin`; this flag does not describe dependency or certainty. */
       readonly conditional: boolean;
+      readonly precision: TemporalRangePrecision;
       readonly value: Temporal.PlainDate;
       readonly range: LiteralRange<Temporal.PlainDate>;
       readonly provenance: readonly DerivedProvenance[];
@@ -181,7 +188,9 @@ export type CanonicalMomentInterpretation =
   | {
       readonly status: "bounded";
       readonly origin: TemporalInterpretationOrigin;
+      /** @deprecated Use `origin`; this flag does not describe dependency or certainty. */
       readonly conditional: boolean;
+      readonly precision: TemporalRangePrecision;
       readonly range: LiteralRange<Temporal.PlainDate>;
       readonly provenance: readonly DerivedProvenance[];
       readonly diagnostics: readonly CanonicalDiagnostic[];
@@ -189,10 +198,18 @@ export type CanonicalMomentInterpretation =
   | {
       readonly status: "unresolved" | "contradiction";
       readonly origin: TemporalInterpretationOrigin;
+      /** @deprecated Use `origin`; this flag does not describe dependency or certainty. */
       readonly conditional: boolean;
       readonly provenance: readonly DerivedProvenance[];
       readonly diagnostics: readonly CanonicalDiagnostic[];
     };
+
+/**
+ * Attainability within the documented scope of the calculation. `exact` means
+ * the range includes exactly the attainable dates; `known-inexact` establishes
+ * a gap; `unknown` is a sound envelope without either guarantee.
+ */
+export type TemporalRangePrecision = "exact" | "known-inexact" | "unknown";
 
 /**
  * A reference endpoint with an explicit missing-target state.
@@ -732,17 +749,23 @@ function canonicalAnalysisStatus(
   ambiguousAnalysisIds: ReadonlySet<EntityId>,
 ): AnalysisStatus {
   const contributions: ResolutionContribution[] = [
-    ...moments.map(momentResolution),
+    ...moments.map((moment): ResolutionContribution =>
+      moment.interpretation.status === "exact" ||
+      moment.interpretation.status === "bounded"
+        ? "resolved"
+        : "unresolved",
+    ),
     ...durations.map((duration): ResolutionContribution => {
-      if (duration.interpretation.status === "exact") return "resolved";
-      return duration.interpretation.status === "bounded"
-        ? "partial"
+      return duration.interpretation.status === "exact" ||
+        duration.interpretation.status === "bounded"
+        ? "resolved"
         : "unresolved";
     }),
     ...moments.flatMap((moment): ResolutionContribution[] => {
       if (moment.span === undefined) return [];
-      if (moment.span.kind === "exact") return ["resolved"];
-      return moment.span.kind === "bounded" ? ["partial"] : ["unresolved"];
+      return moment.span.kind === "exact" || moment.span.kind === "bounded"
+        ? ["resolved"]
+        : ["unresolved"];
     }),
     ...momentConstraints.map(
       (constraint): ResolutionContribution =>
@@ -758,9 +781,8 @@ function canonicalAnalysisStatus(
     ),
     ...referenceRelationships.map(
       (relationship): ResolutionContribution =>
-        relationship.interpretation.state === "bounded"
-          ? "partial"
-          : relationship.interpretation.state === "resolved"
+        relationship.interpretation.state === "bounded" ||
+        relationship.interpretation.state === "resolved"
             ? "resolved"
             : "unresolved",
     ),
@@ -787,6 +809,7 @@ function canonicalAnalysisStatus(
     durationConstraints.some((constraint) =>
       hasIncompleteDiagnostic(constraint.interpretation.diagnostics),
     );
+  const durationBoundStates = durations.map(durationBoundSatisfiability);
   const canonicalContradiction =
     momentConstraints.some(
       (constraint) => constraint.interpretation.state === "contradiction",
@@ -817,6 +840,7 @@ function canonicalAnalysisStatus(
           conflict.constraintIds.every((id) => !ambiguousAnalysisIds.has(id)) &&
           conflict.assertionIds.every((id) => !ambiguousAnalysisIds.has(id)),
       )) ||
+    durationBoundStates.some((state) => state === "contradictory") ||
     (analysis.exactOrderChecks.kind === "contradiction" &&
       analysis.exactOrderChecks.conflicts.some(
         (conflict) => !ambiguousAnalysisIds.has(conflict.constraintId),
@@ -824,17 +848,16 @@ function canonicalAnalysisStatus(
   const contradictory =
     canonicalContradiction ||
     !incomplete && legacyStatus === "contradiction";
-  const consistencyUndetermined =
-    incomplete ||
-    moments.some((moment) => moment.span?.kind === "unresolved") ||
-    momentConstraints.some(
-      (constraint) => constraint.interpretation.state === "unresolved",
-    ) ||
-    durationConstraints.some(
-      (constraint) => constraint.interpretation.state === "unresolved",
-    ) ||
-    referenceRelationships.some(
-      (relationship) => relationship.interpretation.state === "unresolved",
+  const consistent =
+    !contradictory &&
+    modelSatisfiabilityEstablished(
+      analysis,
+      moments,
+      durations,
+      durationBoundStates,
+      momentConstraints,
+      durationConstraints,
+      referenceRelationships,
     );
   const resolvedCount = contributions.filter(
     (contribution) => contribution === "resolved",
@@ -843,17 +866,328 @@ function canonicalAnalysisStatus(
     completeness: incomplete ? "partial" : "complete",
     consistency: contradictory
       ? "contradictory"
-      : consistencyUndetermined
-        ? "undetermined"
-        : "consistent",
+      : consistent
+        ? "consistent"
+        : "undetermined",
     resolution:
       contributions.length === 0 || resolvedCount === contributions.length
         ? "resolved"
-        : resolvedCount > 0 ||
-            contributions.some((contribution) => contribution === "partial")
+        : resolvedCount > 0
           ? "partially-resolved"
           : "unresolved",
   };
+}
+
+function modelSatisfiabilityEstablished(
+  analysis: CanonicalRawAnalysis,
+  moments: readonly CanonicalMoment[],
+  durations: readonly CanonicalDuration[],
+  durationBoundStates: readonly ReturnType<typeof durationBoundSatisfiability>[],
+  momentConstraints: readonly CanonicalMomentConstraint[],
+  durationConstraints: readonly CanonicalDurationConstraint[],
+  referenceRelationships: readonly CanonicalMomentReferenceRelationship[],
+): boolean {
+  const referencedMoments = new Set<EntityId>([
+    ...momentConstraints.flatMap((constraint) => [
+      constraint.subject.key.id,
+      constraint.reference.key.id,
+    ]),
+    ...durationConstraints.flatMap((constraint) => [
+      constraint.start.key.id,
+      constraint.end.key.id,
+    ]),
+    ...referenceRelationships.flatMap((relationship) => [
+      relationship.subject.key.id,
+      relationship.reference.key.id,
+    ]),
+  ]);
+  if (
+    momentConstraints.some(
+      (constraint) =>
+        hasMissingTarget(constraint) ||
+        constraint.interpretation.state !== "consistent",
+    ) ||
+    durationConstraints.some(
+      (constraint) =>
+        hasMissingTarget(constraint) ||
+        constraint.interpretation.state !== "consistent",
+    ) ||
+    referenceRelationships.some(
+      (relationship) =>
+        relationship.subject.status === "missing" ||
+        relationship.reference.status === "missing" ||
+        relationship.interpretation.state === "unresolved" ||
+        relationship.interpretation.state === "contradiction",
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    moments.some((moment) =>
+      hasIncompleteDiagnostic(moment.interpretation.diagnostics)) ||
+    momentConstraints.some((constraint) =>
+      hasIncompleteDiagnostic(constraint.interpretation.diagnostics)) ||
+    durationConstraints.some((constraint) =>
+      hasIncompleteDiagnostic(constraint.interpretation.diagnostics)) ||
+    analysis.calendar.unresolved.some(
+      (issue) => issue.reason === "unsupported-evaluation",
+    ) ||
+    durationConstraints.some((constraint) =>
+      constraint.duration.status === "resolved" &&
+      constraint.duration.entity.interpretation.status === "unresolved") ||
+    moments.some((moment) =>
+      moment.span?.kind === "unresolved" &&
+      !(!referencedMoments.has(moment.id) &&
+        floatingSpanSatisfiabilityEstablished(moment)),
+    )
+  ) {
+    return false;
+  }
+
+  const hasExactWitness = createMomentWitnessChecker(analysis);
+  const durationUses = new Map<EntityId, CanonicalDurationConstraint[]>();
+  for (const constraint of durationConstraints) {
+    const uses = durationUses.get(constraint.duration.key.id) ?? [];
+    uses.push(constraint);
+    durationUses.set(constraint.duration.key.id, uses);
+  }
+  for (const [index, duration] of durations.entries()) {
+    const uses = durationUses.get(duration.id) ?? [];
+    if (duration.interpretation.status === "bounded" && uses.length > 1) {
+      return false;
+    }
+    if (durationBoundStates[index] === "undetermined") {
+      const constraint = uses[0];
+      if (
+        uses.length !== 1 ||
+        constraint === undefined ||
+        constraint.interpretation.state !== "consistent" ||
+        constraint.start.status !== "resolved" ||
+        constraint.end.status !== "resolved" ||
+        !hasExactWitness(constraint.start.entity) ||
+        !hasExactWitness(constraint.end.entity)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  const hasConcreteRelationshipWitness =
+    momentConstraints.every((constraint) =>
+      constraint.subject.status === "resolved" &&
+      constraint.reference.status === "resolved" &&
+      hasExactWitness(constraint.subject.entity) &&
+      hasExactWitness(constraint.reference.entity),
+    ) &&
+    durationConstraints.every((constraint) =>
+      constraint.start.status === "resolved" &&
+      constraint.end.status === "resolved" &&
+      hasExactWitness(constraint.start.entity) &&
+      hasExactWitness(constraint.end.entity),
+    ) &&
+    referenceRelationships.every((relationship) =>
+      relationship.subject.status === "resolved" &&
+      relationship.reference.status === "resolved" &&
+      hasExactWitness(relationship.subject.entity) &&
+      hasExactWitness(relationship.reference.entity),
+    );
+  if (hasConcreteRelationshipWitness) {
+    return true;
+  }
+
+  if (moments.some((moment) =>
+    moment.span !== undefined &&
+    referencedMoments.has(moment.id) &&
+    !hasExactWitness(moment),
+  )) {
+    return false;
+  }
+
+  if (
+    momentConstraints.length === 0 &&
+    durationConstraints.length === 0 &&
+    referenceRelationships.length === 1
+  ) {
+    const [relationship] = referenceRelationships;
+    if (
+      relationship !== undefined &&
+      relationship.interpretation.state === "bounded" &&
+      relationship.subject.status === "resolved" &&
+      relationship.reference.status === "resolved" &&
+      hasExactWitness(relationship.reference.entity)
+    ) {
+      const subject = relationship.subject.entity;
+      if (analysis.calendar.moments.some((entry) =>
+        entry.moment.id === subject.id &&
+        entry.bounded !== undefined &&
+        (entry.bounded.range.lower !== undefined ||
+          entry.bounded.range.upper !== undefined),
+      )) {
+        return true;
+      }
+    }
+  }
+
+  if (durationConstraints.length === 0) {
+    const hasOffset =
+      momentConstraints.some((constraint) => constraint.authored.offset !== undefined) ||
+      referenceRelationships.some(
+        (relationship) => relationship.source.endpoint.offset !== undefined,
+      );
+    const uncheckedStrictReference = referenceRelationships.some((relationship) =>
+      (relationship.relationship.relation === "before" ||
+        relationship.relationship.relation === "after") &&
+      (relationship.subject.status !== "resolved" ||
+        relationship.reference.status !== "resolved" ||
+        !hasExactWitness(relationship.subject.entity) ||
+        !hasExactWitness(relationship.reference.entity)),
+    );
+    return !hasOffset && !uncheckedStrictReference &&
+      analysis.orderConsistency.kind === "consistent" &&
+      analysis.orderRangePropagation.kind === "consistent";
+  }
+  return false;
+}
+
+function floatingSpanSatisfiabilityEstablished(moment: CanonicalMoment): boolean {
+  const duration = moment.authored.duration;
+  if (duration === undefined || duration.kind === "unresolved") return true;
+  if (duration.kind === "exact") {
+    try {
+      let end = Temporal.PlainDate.from("2000-01-01");
+      for (const component of duration.expression.components) {
+        end = end.add({ [component.unit]: component.value });
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof RangeError) return false;
+      throw error;
+    }
+  }
+  const finiteWitness = (
+    expression: CalendarDurationExpression,
+    inclusive: boolean,
+    direction: "minimum" | "maximum",
+  ): Temporal.PlainDate | undefined => {
+    if (expression.components.some((component) =>
+      !Number.isSafeInteger(component.value) ||
+      (component.unit !== "days" && component.unit !== "weeks"),
+    )) {
+      return undefined;
+    }
+    try {
+      let start = Temporal.PlainDate.from("2000-01-01");
+      for (const component of expression.components) {
+        start = start.add({ [component.unit]: component.value });
+      }
+      return inclusive ? start : start.add({ days: direction === "minimum" ? 1 : -1 });
+    } catch (error) {
+      if (error instanceof RangeError) return undefined;
+      throw error;
+    }
+  };
+  const { minimum, maximum } = duration.bounds;
+  if (minimum === undefined || maximum === undefined) {
+    const bound = minimum ?? maximum;
+    return bound !== undefined &&
+      finiteWitness(
+        bound.expression,
+        bound.inclusive,
+        minimum === undefined ? "maximum" : "minimum",
+      ) !== undefined;
+  }
+  const min = finiteWitness(minimum.expression, minimum.inclusive, "minimum");
+  const max = finiteWitness(maximum.expression, maximum.inclusive, "maximum");
+  return min !== undefined && max !== undefined &&
+    Temporal.PlainDate.compare(min, max) <= 0;
+}
+
+function createMomentWitnessChecker(
+  analysis: CanonicalRawAnalysis,
+): (moment: CanonicalMoment) => boolean {
+  const entries = new Map(
+    analysis.calendar.moments.map((entry) => [entry.moment.id, entry]),
+  );
+  const witnessed = new Set<EntityId>();
+  const visiting = new Set<EntityId>();
+  const hasWitness = (id: EntityId): boolean => {
+    if (witnessed.has(id)) return true;
+    if (visiting.has(id)) return false;
+    const entry = entries.get(id);
+    if (entry === undefined) return false;
+    const authored = analyzeMomentSpecifications(
+      entry.moment.specifications,
+      (left, right) => Temporal.PlainDate.compare(left, right),
+    );
+    if (authored.kind === "feasible" && singleDateInRange(authored.range) !== undefined) {
+      witnessed.add(id);
+      return true;
+    }
+    visiting.add(id);
+    const derived = entry.derived?.provenance.some((source) => {
+      if (source.kind !== "derived" || source.method !== "calendar-duration-constraint") {
+        return false;
+      }
+      const inputs = source.inputs.filter((input) => input.kind === "moment");
+      return inputs.length > 0 && inputs.every((input) => hasWitness(input.id));
+    }) ?? false;
+    visiting.delete(id);
+    if (derived) witnessed.add(id);
+    return derived;
+  };
+  return (moment) => authoredMomentIsExact(moment) || hasWitness(moment.id);
+}
+
+function authoredMomentIsExact(moment: CanonicalMoment): boolean {
+  const authored = analyzeMomentSpecifications(
+    moment.authored.specifications,
+    (left, right) => Temporal.PlainDate.compare(left, right),
+  );
+  const range = authored.kind === "feasible"
+    ? authored.range
+    : authored.kind === "unresolved"
+      ? authored.knownRange
+      : undefined;
+  if (range?.lower === undefined || range.upper === undefined) return false;
+  const lower = range.lower.inclusive
+    ? range.lower.value
+    : range.lower.value.add({ days: 1 });
+  const upper = range.upper.inclusive
+    ? range.upper.value
+    : range.upper.value.subtract({ days: 1 });
+  return lower.equals(upper);
+}
+
+function durationBoundSatisfiability(
+  duration: CanonicalDuration,
+): "satisfiable" | "contradictory" | "undetermined" {
+  if (duration.interpretation.status !== "bounded") return "satisfiable";
+  const { minimum, maximum } = duration.interpretation.bounds;
+  if (minimum === undefined || maximum === undefined) return "satisfiable";
+  const dayWeekTotal = (expression: CalendarDurationExpression): bigint | undefined => {
+    if (expression.components.some(
+      (component) =>
+        !Number.isSafeInteger(component.value) ||
+        (component.unit !== "days" && component.unit !== "weeks"),
+    )) {
+      return undefined;
+    }
+    return expression.components.reduce(
+      (total, component) =>
+        total +
+        BigInt(component.value) * (component.unit === "weeks" ? 7n : 1n),
+      0n,
+    );
+  };
+  const minimumDays = dayWeekTotal(minimum.expression);
+  const maximumDays = dayWeekTotal(maximum.expression);
+  if (minimumDays === undefined || maximumDays === undefined) {
+    return "undetermined";
+  }
+  const earliest = minimumDays + (minimum.inclusive ? 0n : 1n);
+  const latest = maximumDays - (maximum.inclusive ? 0n : 1n);
+  return earliest <= latest ? "satisfiable" : "contradictory";
 }
 
 function hasIncompleteDiagnostic(
@@ -1110,6 +1444,7 @@ function interpretMoment(
       status: "exact",
       origin: "specified",
       conditional: false,
+      precision: "unknown",
       value: authoredExact,
       range: authoredRange!,
       provenance: [],
@@ -1133,6 +1468,7 @@ function interpretMoment(
           status: "bounded",
           origin: "derived",
           conditional: model.status !== "consistent",
+          precision: "unknown",
           range: derivedRange,
           provenance,
           diagnostics,
@@ -1141,6 +1477,7 @@ function interpretMoment(
           status: "exact",
           origin: "derived",
           conditional: model.status !== "consistent",
+          precision: "unknown",
           value: exact,
           range: derivedRange,
           provenance,
@@ -1163,6 +1500,7 @@ function interpretMoment(
         status: "bounded",
         origin: "specified",
         conditional: false,
+        precision: "unknown",
         range: authoredRange,
         provenance: [],
         diagnostics,
@@ -1171,6 +1509,7 @@ function interpretMoment(
         status: "exact",
         origin: "specified",
         conditional: false,
+        precision: "unknown",
         value: exact,
         range: authoredRange,
         provenance: [],

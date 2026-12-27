@@ -114,6 +114,91 @@ function documents(
 }
 
 describe("canonical builder edge contracts", () => {
+  it("counts meaningful bounded values as resolved without requiring exact dates", () => {
+    const boundedMoment = moment("bounded", {
+      specifications: [{
+        kind: "bounded",
+        id: "bounded-position",
+        range: {
+          minimum: { kind: "value", value: "2020-01-01", inclusive: true },
+          maximum: { kind: "value", value: "2020-01-03", inclusive: true },
+        },
+        provenance: authored("position"),
+      }],
+    });
+    const boundedDuration = duration("bounded-duration", {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "days", value: 1 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "days", value: 3 }] },
+          inclusive: true,
+        },
+      },
+    });
+
+    const resolved = buildCanonicalTemporalModel(documents({
+      moments: [boundedMoment],
+      durations: [boundedDuration],
+    }));
+    expect(resolved.moments[0]?.interpretation.status).toBe("bounded");
+    expect(resolved.moments[0]?.interpretation).toMatchObject({
+      precision: "unknown",
+    });
+    expect(resolved.durations[0]?.interpretation.status).toBe("bounded");
+    expect(resolved.status.resolution).toBe("resolved");
+
+    const partial = buildCanonicalTemporalModel(documents({
+      moments: [boundedMoment, moment("unknown")],
+      durations: [boundedDuration],
+    }));
+    expect(partial.status.resolution).toBe("partially-resolved");
+  });
+
+  it("retains local span gap evidence without claiming global attainability", () => {
+    const start = moment("leap-start", {
+      specifications: [{
+        kind: "bounded",
+        id: "leap-window",
+        range: {
+          minimum: { kind: "value", value: "2019-02-28", inclusive: true },
+          maximum: { kind: "value", value: "2019-03-01", inclusive: true },
+        },
+        provenance: authored("leap-window"),
+      }],
+      duration: {
+        kind: "exact",
+        expression: { components: [{ unit: "years", value: 1 }] },
+        provenance: authored("one-year"),
+      },
+    });
+    const model = buildCanonicalTemporalModel(documents({ moments: [start] }));
+    expect(model.moments[0]?.span).toMatchObject({
+      kind: "exact",
+      precision: "known-inexact",
+    });
+    expect(model.status.resolution).toBe("resolved");
+
+    const cutoff = moment("leap-cutoff", {
+      specifications: [{
+        kind: "exact",
+        id: "cutoff-date",
+        value: "2019-03-01",
+        provenance: authored("cutoff"),
+      }],
+    });
+    const narrowed = buildCanonicalTemporalModel(documents({
+      moments: [start, cutoff],
+      momentConstraints: [momentConstraint("before-cutoff", "leap-start", "leap-cutoff")],
+    }));
+    expect(narrowed.moments[0]?.span).toMatchObject({
+      kind: "exact",
+      precision: "unknown",
+    });
+  });
+
   it("uses the final propagated Moment range and retains narrowing inputs", () => {
     const start = moment("start", {
       specifications: [{
@@ -171,6 +256,7 @@ describe("canonical builder edge contracts", () => {
     expect(interpretation).toMatchObject({
       status: "bounded",
       origin: "derived",
+      precision: "unknown",
       range: {
         lower: {
           inclusive: true,
@@ -505,7 +591,7 @@ describe("canonical builder edge contracts", () => {
     expect(bounded.status).toEqual({
       completeness: "complete",
       consistency: "consistent",
-      resolution: "partially-resolved",
+      resolution: "resolved",
     });
 
     const unknownOffset = moment("subject", {
