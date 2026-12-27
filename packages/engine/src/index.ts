@@ -18,6 +18,13 @@ export type {
   InverseBoundedCalendarDurationEvaluation,
   InverseCalendarDurationRangeConstraintEvaluation,
 } from "./calendarDurations.js";
+export { analyzeDurationConstraintDiagnosticEvidence } from "./durationConstraintEvidence.js";
+export type {
+  DurationConstraintAnchorSelection,
+  DurationConstraintDiagnosticEvidence,
+  DurationConstraintElapsedDaysEvidence,
+  DurationConstraintExpectedEndEvidence,
+} from "./durationConstraintEvidence.js";
 export {
   deriveCalendarDuration,
   deriveIndependentCalendarDurationRange,
