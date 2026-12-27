@@ -324,8 +324,21 @@ export function analyzeCalendarMomentModel(
   }
 
   const projectedSingletons = new Set<EntityId>();
+  const calendarExactIds = new Set(
+    calendar.moments.flatMap(({ moment, derived }) =>
+      derived === undefined ? [] : [moment.id]),
+  );
+  const calendarUnattainedIds = new Set(
+    calendar.moments.flatMap(({ moment, derived, bounded }) =>
+      bounded === undefined || derived !== undefined ? [] : [moment.id]),
+  );
   for (const result of orderRangePropagation.momentRanges) {
     if (result.kind !== "feasible" || values.has(result.moment.id)) continue;
+    if (calendarUnattainedIds.has(result.moment.id)) continue;
+    if ((result.derivedFrom ?? []).some((reference) =>
+      !calendarExactIds.has(reference.id))) {
+      continue;
+    }
     const value = singleDateInRange(result.range);
     if (value !== undefined) {
       values.set(result.moment.id, value);

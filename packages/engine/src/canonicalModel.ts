@@ -1424,7 +1424,7 @@ function interpretMoment(
       : undefined;
   const authoredExact = authoredRange === undefined
     ? undefined
-    : singleDate(authoredRange);
+    : singleDateInRange(authoredRange);
   if (authoredExact !== undefined) {
     return {
       status: "exact",
@@ -1446,7 +1446,22 @@ function interpretMoment(
       ? singletonRange(calendar.derived.value)
       : calendar?.bounded?.range;
   if (derivedRange !== undefined) {
-    const exact = singleDate(derivedRange);
+    const propagatedAttainabilityIsEstablished =
+      propagated?.kind !== "feasible" ||
+      (calendar?.bounded === undefined || calendar.derived !== undefined) &&
+      (propagated.derivedFrom ?? []).every((reference) =>
+        model.calendar.moments.some(
+          (result) =>
+            result.moment.id === reference.id && result.derived !== undefined,
+        ),
+      );
+    const exact = hasPropagatedRange
+      ? propagatedAttainabilityIsEstablished
+        ? singleDateInRange(derivedRange)
+        : undefined
+      : calendar?.derived !== undefined
+        ? singleDateInRange(derivedRange)
+        : undefined;
     const provenance = interpretationProvenance(calendar, propagated);
     return exact === undefined
       ? {
@@ -1476,7 +1491,7 @@ function interpretMoment(
       diagnostics,
     };
   }
-  const exact = singleDate(authoredRange);
+  const exact = singleDateInRange(authoredRange);
   return exact === undefined
     ? {
         status: "bounded",
@@ -1774,8 +1789,8 @@ function authoredRangesProveRelation(
     case "atOrAfter":
       return before(referenceRange.upper, subjectRange.lower, false);
     case "at": {
-      const subjectDate = singleDate(subjectRange);
-      const referenceDate = singleDate(referenceRange);
+      const subjectDate = singleDateInRange(subjectRange);
+      const referenceDate = singleDateInRange(referenceRange);
       return subjectDate !== undefined && referenceDate !== undefined &&
         subjectDate.equals(referenceDate);
     }
@@ -1942,16 +1957,6 @@ function singletonRange(
     lower: { value, inclusive: true },
     upper: { value, inclusive: true },
   };
-}
-
-function singleDate(
-  range: LiteralRange<Temporal.PlainDate>,
-): Temporal.PlainDate | undefined {
-  return range.lower?.inclusive === true &&
-    range.upper?.inclusive === true &&
-    range.lower.value.equals(range.upper.value)
-    ? range.lower.value
-    : undefined;
 }
 
 function snapshot<Value>(value: Value): DeepReadonly<Value> {

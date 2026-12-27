@@ -114,6 +114,220 @@ function documents(
 }
 
 describe("canonical builder edge contracts", () => {
+  it("canonicalizes a strict authored interval without rewriting its endpoints", () => {
+    const boundedMoment = moment("strict-day", {
+      specifications: [{
+        kind: "bounded",
+        id: "strict-day-range",
+        range: {
+          minimum: {
+            kind: "value",
+            value: "2020-01-01",
+            inclusive: false,
+          },
+          maximum: {
+            kind: "value",
+            value: "2020-01-03",
+            inclusive: false,
+          },
+        },
+        provenance: authored("calendar-entry"),
+      }],
+    });
+
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [boundedMoment],
+    }));
+    const canonical = model.moments[0]!;
+    expect(canonical.interpretation).toMatchObject({
+      status: "exact",
+      origin: "specified",
+      precision: "unknown",
+      provenance: [],
+      diagnostics: [],
+    });
+    if (canonical.interpretation.status !== "exact") {
+      throw new Error("Expected exact interpretation.");
+    }
+    expect(canonical.interpretation.value.toString()).toBe("2020-01-02");
+    expect(canonical.interpretation.range.lower?.inclusive).toBe(false);
+    expect(canonical.interpretation.range.lower?.value.toString()).toBe("2020-01-01");
+    expect(canonical.interpretation.range.upper?.inclusive).toBe(false);
+    expect(canonical.interpretation.range.upper?.value.toString()).toBe("2020-01-03");
+    expect(canonical.source).toEqual(boundedMoment);
+    const authoredSpecification = canonical.authored.specifications[0];
+    expect(authoredSpecification).toMatchObject({
+      kind: "bounded",
+      provenance: authored("calendar-entry"),
+    });
+    if (authoredSpecification?.kind !== "bounded") {
+      throw new Error("Expected bounded authored specification.");
+    }
+    expect(authoredSpecification.range.minimum).toMatchObject({
+      kind: "value",
+      inclusive: false,
+    });
+    expect(authoredSpecification.range.maximum).toMatchObject({
+      kind: "value",
+      inclusive: false,
+    });
+    if (
+      authoredSpecification.range.minimum?.kind !== "value" ||
+      authoredSpecification.range.maximum?.kind !== "value"
+    ) {
+      throw new Error("Expected literal authored endpoints.");
+    }
+    expect(authoredSpecification.range.minimum.value.toString()).toBe("2020-01-01");
+    expect(authoredSpecification.range.maximum.value.toString()).toBe("2020-01-03");
+  });
+
+  it("canonicalizes an established derived strict singleton", () => {
+    const lower = moment("derived-lower", {
+      specifications: [{
+        kind: "exact",
+        id: "derived-lower-date",
+        value: "2020-01-01",
+        provenance: authored("lower-entry"),
+      }],
+    });
+    const upper = moment("derived-upper", {
+      specifications: [{
+        kind: "exact",
+        id: "derived-upper-date",
+        value: "2020-01-03",
+        provenance: authored("upper-entry"),
+      }],
+    });
+    const target = moment("derived-target");
+    const afterLower = {
+      ...momentConstraint(
+        "derived-after-lower",
+        "derived-target",
+        "derived-lower",
+      ),
+      relation: "after" as const,
+    };
+    const beforeUpper = momentConstraint(
+      "derived-before-upper",
+      "derived-target",
+      "derived-upper",
+    );
+
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [lower, target, upper],
+      momentConstraints: [afterLower, beforeUpper],
+    }));
+    const canonical = model.lookup.get({
+      kind: "moment",
+      id: parseEntityId("derived-target"),
+    });
+
+    expect(canonical?.interpretation).toMatchObject({
+      status: "exact",
+      origin: "derived",
+      precision: "unknown",
+    });
+    if (canonical?.interpretation.status !== "exact") {
+      throw new Error("Expected exact interpretation.");
+    }
+    expect(canonical.interpretation.value.toString()).toBe("2020-01-02");
+    expect(canonical.interpretation.range.lower?.value.toString()).toBe("2020-01-01");
+    expect(canonical.interpretation.range.lower?.inclusive).toBe(false);
+    expect(canonical.interpretation.range.upper?.value.toString()).toBe("2020-01-03");
+    expect(canonical.interpretation.range.upper?.inclusive).toBe(false);
+    expect(canonical.interpretation.provenance.flatMap((entry) =>
+      entry.kind === "derived" ? entry.inputs : [],
+    )).toEqual(expect.arrayContaining([
+      { kind: "assertion", id: parseEntityId("derived-lower-date") },
+      { kind: "assertion", id: parseEntityId("derived-upper-date") },
+      { kind: "constraint", id: parseEntityId("derived-after-lower") },
+      { kind: "constraint", id: parseEntityId("derived-before-upper") },
+    ]));
+    expect(canonical.source).toEqual(target);
+    expect(canonical.authored.specifications).toEqual([]);
+  });
+
+  it("does not promote a propagated singleton from an unattained calendar envelope", () => {
+    const start = moment("month-start", {
+      specifications: [{
+        kind: "exact",
+        id: "month-start-date",
+        value: "2020-01-31",
+        provenance: authored("start-entry"),
+      }],
+    });
+    const lower = moment("month-lower", {
+      specifications: [{
+        kind: "exact",
+        id: "month-lower-date",
+        value: "2020-02-29",
+        provenance: authored("lower-entry"),
+      }],
+    });
+    const upper = moment("month-upper", {
+      specifications: [{
+        kind: "exact",
+        id: "month-upper-date",
+        value: "2020-03-02",
+        provenance: authored("upper-entry"),
+      }],
+    });
+    const end = moment("month-end");
+    const months = duration("month-window", {
+      bounds: {
+        minimum: {
+          expression: { components: [{ unit: "months", value: 1 }] },
+          inclusive: true,
+        },
+        maximum: {
+          expression: { components: [{ unit: "months", value: 2 }] },
+          inclusive: true,
+        },
+      },
+    });
+    const model = buildCanonicalTemporalModel(documents({
+      moments: [start, lower, upper, end],
+      durations: [months],
+      momentConstraints: [
+        {
+          ...momentConstraint("end-after-lower", "month-end", "month-lower"),
+          relation: "after",
+        },
+        momentConstraint("end-before-upper", "month-end", "month-upper"),
+      ],
+      durationConstraints: [
+        durationConstraint(
+          "month-span",
+          "month-start",
+          "month-end",
+          "month-window",
+        ),
+      ],
+    }));
+    const canonical = model.lookup.get({
+      kind: "moment",
+      id: parseEntityId("month-end"),
+    });
+
+    expect(canonical?.interpretation).toMatchObject({
+      status: "bounded",
+      origin: "derived",
+      precision: "unknown",
+    });
+    if (canonical?.interpretation.status !== "bounded") {
+      throw new Error("Expected bounded interpretation.");
+    }
+    expect(canonical.interpretation.range.lower?.value.toString()).toBe("2020-02-29");
+    expect(canonical.interpretation.range.upper?.value.toString()).toBe("2020-03-02");
+    expect(canonical.interpretation.provenance.flatMap((entry) =>
+      entry.kind === "derived" ? entry.inputs : [],
+    )).toEqual(expect.arrayContaining([
+      { kind: "constraint", id: parseEntityId("month-span") },
+      { kind: "constraint", id: parseEntityId("end-after-lower") },
+      { kind: "constraint", id: parseEntityId("end-before-upper") },
+    ]));
+  });
+
   it("counts meaningful bounded values as resolved without requiring exact dates", () => {
     const boundedMoment = moment("bounded", {
       specifications: [{
