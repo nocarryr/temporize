@@ -23,9 +23,9 @@ vi.mock("./WorkspaceFrame", () => ({
   }) => <div>{sidebar}{editor}{graph}</div>,
 }));
 vi.mock("./WorkspaceGraph", () => ({
-  WorkspaceGraph: ({ nodes, onSelect }: {
-    nodes: GraphNode[]; onSelect: (selection: WorkspaceSelection) => void;
-  }) => <div>{nodes.map((node) => node.selection ? (
+  WorkspaceGraph: ({ nodes, onSelect, incomplete }: {
+    nodes: GraphNode[]; onSelect: (selection: WorkspaceSelection) => void; incomplete: boolean;
+  }) => <div><span>{incomplete ? "Graph pages incomplete" : "All graph data loaded."}</span>{nodes.map((node) => node.selection ? (
     <button key={node.id} type="button" onClick={() => {
       if (node.selection) onSelect(node.selection);
     }}>Graph {node.label}</button>
@@ -229,6 +229,38 @@ describe("primary workspace", () => {
       name: /^Beta.*Derived: 2020-01-02/,
     })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Graph Alpha + One day = Beta" })).toBeTruthy();
+  });
+
+  it("qualifies partial analysis without obscuring independently derived dates or graph loading", () => {
+    const exactAlpha = {
+      ...alpha,
+      specifications: [{
+        id: "a-assertion", kind: "exact", value: "2020-01-01",
+        provenance: { kind: "authored" },
+      }],
+    } as Doc<"moments">;
+    const day = {
+      _id: "day", entityId: "day", name: "One day",
+      components: [{ value: 1, unit: "days" }], createdAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"durations">;
+    const edge = {
+      _id: "edge", constraintId: "edge", startEntityId: "a", endEntityId: "b",
+      durationEntityId: "day", createdAt: 4, provenance: { kind: "authored" },
+    } as Doc<"durationConstraints">;
+    const missing = {
+      _id: "missing-order", constraintId: "missing-order", subjectEntityId: "a",
+      referenceEntityId: "missing", relation: "before", createdAt: 5,
+      provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([exactAlpha, beta], [missing], [day], [edge]);
+    render(workspace());
+
+    expect(screen.getByText("Temporal analysis is incomplete; some information could not be analyzed.")).toBeTruthy();
+    expect(screen.getByText("Overall temporal consistency could not be determined.")).toBeTruthy();
+    expect(screen.getByText("All graph data loaded.")).toBeTruthy();
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).getByRole("button", { name: /^Beta.*Derived: 2020-01-02/ })).toBeTruthy();
   });
 
   it("waits for every page before projecting a canonical graph", () => {
