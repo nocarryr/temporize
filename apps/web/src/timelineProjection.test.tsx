@@ -159,6 +159,52 @@ describe("canonical timeline presentation", () => {
     expect(result.get("end")).toMatchObject({ state: "derived", date: "2020-02-29" });
   });
 
+  it("keeps singleton envelopes bounded for Moments and inline spans", () => {
+    const event = {
+      ...moment("event", "2020-01-31"),
+      duration: {
+        kind: "bounded",
+        bounds: {
+          minimum: { expression: { components: [{ unit: "days", value: 0 }] }, inclusive: true },
+          maximum: { expression: { components: [{ unit: "days", value: 0 }] }, inclusive: true },
+        },
+        provenance: { kind: "authored" },
+      },
+    } as Doc<"moments">;
+    const window = {
+      ...scope,
+      _id: "duration",
+      entityId: "duration",
+      name: "Month window",
+      provenance: { kind: "authored" },
+      bounds: {
+        minimum: { expression: { components: [{ unit: "months", value: 1 }] }, inclusive: true },
+        maximum: { expression: { components: [{ unit: "months", value: 2 }] }, inclusive: true },
+      },
+    } as Doc<"durations">;
+    const model = buildCanonicalTemporalModel({
+      moments: [event, moment("end"), moment("anchor", "2020-03-01")],
+      durations: [window],
+      durationConstraints: [durationEdge("edge", "event", "end")],
+      momentConstraints: [{
+        ...scope, _id: "order", constraintId: "order", subjectEntityId: "end",
+        referenceEntityId: "anchor", relation: "at", provenance: { kind: "authored" },
+      } as Doc<"momentConstraints">],
+    });
+    const projection = projectTimeline(model);
+    expect(model.moments.find((entry) => entry.id === "end")?.interpretation.status).toBe("bounded");
+    expect(projection.get("end")).toEqual({
+      state: "derived",
+      range: "Calculated bounds: on or after 2020-03-01; on or before 2020-03-01 " +
+        "(dates within these bounds may not all be attainable)",
+    });
+    expect(projection.get("event")?.durationEnd).toEqual({
+      kind: "bounded",
+      range: "Calculated bounds: on or after 2020-01-31; on or before 2020-01-31 " +
+        "(dates within these bounds may not all be attainable)",
+    });
+  });
+
   it("does not invent an anchor for an unresolved Duration relationship", () => {
     const unresolvedDuration = {
       ...scope,

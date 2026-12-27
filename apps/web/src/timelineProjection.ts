@@ -6,9 +6,6 @@ type DateValue = Extract<CanonicalMomentInterpretation, { status: "exact" }>["va
 function rangeLabel(range: LiteralRange<DateValue>): string | undefined {
   const { lower, upper } = range;
   if (lower === undefined && upper === undefined) return undefined;
-  if (lower && upper && lower.inclusive && upper.inclusive && lower.value.equals(upper.value)) {
-    return `Calculated date: ${lower.value.toString()}`;
-  }
   return `Calculated bounds: ${[
     ...(lower ? [`${lower.inclusive ? "on or after" : "after"} ${lower.value.toString()}`] : []),
     ...(upper ? [`${upper.inclusive ? "on or before" : "before"} ${upper.value.toString()}`] : []),
