@@ -19,23 +19,29 @@ import {
 import type { CalendarOrderAnchor, CalendarResolution } from "./calendarResolution.js";
 import { checkMomentConstraintValueMap } from "./exactRelations.js";
 import type { ExactMomentConstraintAnalysis } from "./exactRelations.js";
-import type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
 import type { LiteralRange } from "./ranges.js";
 import {
   propagateMomentRanges,
   type DerivedMomentRangeSeed,
+  type MomentRangePropagation,
 } from "./rangePropagation.js";
 import {
   checkMomentConstraints,
   extractMomentReferenceConstraints,
+  type MomentConstraintConsistency,
 } from "./relations.js";
 import { analyzeMomentSpecifications } from "./specifications.js";
+
+export type MomentModelStatus =
+  | "consistent"
+  | "unresolved"
+  | "contradiction";
 
 export interface CalendarMomentModelAnalysis {
   readonly status: MomentModelStatus;
   readonly calendar: CalendarResolution;
-  readonly orderConsistency: MomentModelAnalysis<Temporal.PlainDate>["relationConsistency"];
-  readonly orderRangePropagation: MomentModelAnalysis<Temporal.PlainDate>["rangePropagation"];
+  readonly orderConsistency: MomentConstraintConsistency;
+  readonly orderRangePropagation: MomentRangePropagation<Temporal.PlainDate>;
   readonly exactOrderChecks: ExactMomentConstraintAnalysis<Temporal.PlainDate>;
   /** Relationship offsets stay separate from durations that describe a Moment's span. */
   readonly offsets: readonly MomentOffsetResolution[];

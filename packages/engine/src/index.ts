@@ -35,7 +35,7 @@ export type {
   MomentDurationResolution,
 } from "./calendarResolution.js";
 export { analyzeCalendarMomentModel } from "./calendarModel.js";
-export type { CalendarMomentModelAnalysis } from "./calendarModel.js";
+export type { CalendarMomentModelAnalysis, MomentModelStatus } from "./calendarModel.js";
 export { intersectRanges } from "./ranges.js";
 export type {
   LiteralRange,
@@ -63,8 +63,6 @@ export type {
   ExactMomentConstraintAnalysis,
   ExactMomentConstraintConflict,
 } from "./exactRelations.js";
-export { analyzeMomentModel } from "./model.js";
-export type { MomentModelAnalysis, MomentModelStatus } from "./model.js";
 export { propagateMomentRanges } from "./rangePropagation.js";
 export type {
   DerivedMomentRangeSeed,

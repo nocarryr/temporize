@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted for the initial integrated analysis API; revisitable as range propagation develops.
+Superseded: the initial integrated analysis API was removed after the canonical
+temporal model replaced its consumers. The decisions below describe that
+historical API.
 
 ## Decisions
 
