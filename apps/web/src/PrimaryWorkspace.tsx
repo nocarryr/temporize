@@ -280,6 +280,11 @@ export function PrimaryWorkspace({
                   Temporal analysis could not be calculated: {analysis.error}
                 </p>
               ) : null}
+              {analysis.result?.status.consistency === "contradictory" ? (
+                <p className="error-message" role="alert">
+                  Temporal analysis found a contradiction.
+                </p>
+              ) : null}
               {editor}
             </div>
           </section>
