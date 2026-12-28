@@ -21,6 +21,8 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Enforce engine compatibility
+      - run: pnpm audit engines
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
