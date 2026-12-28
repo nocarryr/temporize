@@ -41,6 +41,8 @@ catalog:
   "@edge-runtime/vm": ^5.0.0
   convex-test: ^0.0.76
 
+engineStrict: true
+
 minimumReleaseAgeExclude:
   - vite@8.4.4
   - "@turbo/darwin-64@2.11.16"
