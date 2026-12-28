@@ -348,7 +348,7 @@ importers:
         specifier: 'catalog:'
         version: 31.3.0
       turbo:
-        specifier: ^2.11.16
+        specifier: 2.11.17
         version: 2.11.17
       typescript:
         specifier: 'catalog:'
