@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.31.0",
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^22.13.0 || >=24"
   },
   "scripts": {
     "dev": "pnpm --filter @temporize/web dev",
@@ -30,9 +30,11 @@
     "convex": "catalog:",
     "convex-test": "catalog:",
     "eslint": "catalog:",
-    "eslint-plugin-jsx-a11y": "catalog:",
-    "eslint-plugin-react": "catalog:",
+    "eslint-plugin-jsx-a11y-x": "catalog:",
+    "eslint-plugin-react-dom": "catalog:",
     "eslint-plugin-react-hooks": "catalog:",
+    "eslint-plugin-react-jsx": "catalog:",
+    "eslint-plugin-react-x": "catalog:",
     "globals": "catalog:",
     "jsdom": "catalog:",
     "turbo": "2.11.17",
