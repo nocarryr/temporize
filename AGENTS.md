@@ -1,3 +1,12 @@
+## Project-wide guidance
+
+Before any work, make sure you have read CONTRIBUTING.md first. Ensure you understand the expectations surrounding linting/testing and most importantly, the rules surrounding the architecture guide.
+
+Edits of CONTRIBUTING.md are not recommended. If you feel changes are needed, discuss them **before** attempting to make changes.
+
+Edits of the [architecture guide](docs/ARCHITECTURE.md) are discussed in the "Architecture Guide Governance" section of `CONTRIBUTING.md`.  It is important to follow those rules.
+
+
 <!-- BEGIN:convex-agent-rules -->
 
 ## This is NOT the Convex you know
