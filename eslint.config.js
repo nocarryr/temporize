@@ -1,7 +1,9 @@
 import js from "@eslint/js";
-import jsxA11y from "eslint-plugin-jsx-a11y";
-import react from "eslint-plugin-react";
+import jsxA11y from "eslint-plugin-jsx-a11y-x";
+import reactDom from "eslint-plugin-react-dom";
 import reactHooks from "eslint-plugin-react-hooks";
+import reactJsx from "eslint-plugin-react-jsx";
+import reactX from "eslint-plugin-react-x";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
@@ -41,27 +43,32 @@ export default tseslint.config(
   {
     files: ["apps/web/src/**/*.{ts,tsx}"],
     plugins: {
-      react,
+      "react-dom": reactDom,
       "react-hooks": reactHooks,
-      "jsx-a11y": jsxA11y,
-    },
-    settings: {
-      react: {
-        version: "detect",
-      },
+      "react-jsx": reactJsx,
+      "react-x": reactX,
+      "jsx-a11y-x": jsxA11y,
     },
     rules: {
-      ...react.configs.recommended.rules,
-      ...react.configs["jsx-runtime"].rules,
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-floating-promises": "error",
+      "react-dom/no-dangerously-set-innerhtml-with-children": "error",
+      "react-dom/no-find-dom-node": "error",
+      "react-dom/no-render-return-value": "error",
+      "react-dom/no-unknown-property": "error",
+      "react-dom/no-unsafe-target-blank": "error",
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
-      "jsx-a11y/alt-text": "error",
-      "jsx-a11y/anchor-has-content": "error",
-      "jsx-a11y/aria-props": "error",
-      "jsx-a11y/aria-proptypes": "error",
-      "jsx-a11y/aria-unsupported-elements": "error",
+      "react-jsx/no-children-prop": "error",
+      "react-jsx/no-comment-textnodes": "error",
+      "react-x/no-direct-mutation-state": "error",
+      "react-x/no-missing-component-display-name": "error",
+      "react-x/no-missing-key": "error",
+      "jsx-a11y-x/alt-text": "error",
+      "jsx-a11y-x/anchor-has-content": "error",
+      "jsx-a11y-x/aria-props": "error",
+      "jsx-a11y-x/aria-proptypes": "error",
+      "jsx-a11y-x/aria-unsupported-elements": "error",
     },
   },
 );
