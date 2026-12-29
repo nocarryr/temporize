@@ -128,7 +128,7 @@ function normalizeDate(date: string) {
     return parseIsoPlainDate(date).toString();
   } catch (cause) {
     if (cause instanceof RangeError) {
-      throw new Error(`Invalid moment date: ${cause.message}`);
+      throw new Error(`Invalid moment date: ${cause.message}`, { cause });
     }
     throw cause;
   }
