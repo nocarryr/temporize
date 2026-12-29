@@ -244,8 +244,7 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
       inputs: [constraint.end, ...durationReferenceInputs(constraint), { id: constraint.id, kind: "constraint" }],
       method: "inverse-threshold-duration-constraint",
     };
-    let minOrdinal = 0;
-    let maxOrdinal = Number(earliestDate.until(latestDate, { largestUnit: "day" }).days);
+    const maxDateOrdinal = Number(earliestDate.until(latestDate, { largestUnit: "day" }).days);
     const compareAt = (ordinal: number) => {
       try {
         const shifted = evaluateCalendarDurationExpressions([bound.expression], dateAtOrdinal(ordinal));
@@ -256,10 +255,10 @@ export function evaluateInverseBoundedCalendarDurationConstraint(
         return undefined;
       }
     };
-    const validDomain = validOrdinalInterval(bound.expression, maxOrdinal);
+    const validDomain = validOrdinalInterval(bound.expression, maxDateOrdinal);
     if (validDomain === undefined) return { kind: "unresolved", reason: "date-limit" };
-    minOrdinal = validDomain.minimum;
-    maxOrdinal = validDomain.maximum;
+    const minOrdinal = validDomain.minimum;
+    const maxOrdinal = validDomain.maximum;
     let first: number;
     let last: number;
     if (minimum !== undefined) {

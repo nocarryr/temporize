@@ -123,6 +123,14 @@ describe("moments", () => {
         client.mutation(api.moments.create, { ...base, date }),
       ).rejects.toThrow("Invalid moment date");
     }
+
+    const error: unknown = await client
+      .mutation(api.moments.create, { ...base, date: "2023-02-29" })
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(Error);
+    if (!(error instanceof Error)) throw new Error("Expected an error.");
+    expect(error.message).toContain("Invalid moment date");
+    expect(error.cause).toBeInstanceOf(RangeError);
   });
 
   it("performs chronological CRUD while preserving domain IDs", async () => {
