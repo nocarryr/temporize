@@ -2,7 +2,6 @@
 
 ## Quick Start
 
-Use Node.js 22.13 or later in the 22.x series, or Node.js 24 or later.
 Install dependencies with `pnpm install`, then run the following checks:
 
 ```sh
@@ -13,12 +12,6 @@ pnpm build
 ```
 
 All of the above checks should pass after installation. The same checks should pass before committing changes.
-
-The React lint configuration uses the React X, React JSX, and React DOM plugins
-instead of the legacy React plugin. Their rules are not a complete replacement:
-for example, lint no longer checks unescaped JSX entities or undefined JSX
-component names. TypeScript still checks undefined JSX components and duplicate
-JSX properties during typechecking.
 
 
 ## TypeScript and Type Safety
