@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/node_modules/**",
       "**/.turbo/**",
+      ".agents/**",
       "coverage/**",
       "convex/_generated/**",
     ],
