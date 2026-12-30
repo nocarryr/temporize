@@ -2,7 +2,11 @@
 
 Configuration is read from `components.json`.
 
-> **IMPORTANT:** Always run commands using the project's package runner: `npx shadcn@latest`, `pnpm dlx shadcn@latest`, or `bunx --bun shadcn@latest`. Check `packageManager` from project context to choose the right one. Examples below use `npx shadcn@latest` but substitute the correct runner for the project.
+> **IMPORTANT — Temporize project conventions**
+>
+> - Use `pnpm` for package and CLI invocation. Do not use `npx`.
+> - Do not use `@latest` or otherwise fetch an independent CLI version. The shadcn CLI is installed as a root dev dependency; use the project-pinned version.
+> - This repository is a monorepo. The shadcn workspace is `apps/web`; specify it with `-c apps/web/` when running commands from the repository root.
 
 > **IMPORTANT:** Only use the flags documented below. Do not invent or guess flags — if a flag isn't listed here, it doesn't exist. The CLI auto-detects the package manager from the project's lockfile; there is no `--package-manager` flag.
 
