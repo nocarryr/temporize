@@ -2,22 +2,34 @@
 name: shadcn
 description: Manages shadcn components and projects — adding, searching, fixing, debugging, styling, and composing UI, including chat interfaces. Provides project context, component docs, and usage examples. Applies when working with shadcn/ui, component registries, presets, --preset codes, or any project with a components.json file. Also triggers for "shadcn init", "create an app with --preset", "switch to --preset", and for building a design system or applying a DESIGN.md or brand spec to shadcn/ui, including with UI SDK (`--base ui-sdk`).
 user-invocable: false
-allowed-tools: Bash(npx shadcn@latest *), Bash(pnpm dlx shadcn@latest *), Bash(bunx --bun shadcn@latest *)
+allowed-tools: Bash(pnpm shadcn *)
 ---
 
 # shadcn/ui
 
 A framework for building ui, components and design systems. Components are added as source code to the user's project via the CLI.
 
-> **IMPORTANT:** Run all CLI commands using the project's package runner: `npx shadcn@latest`, `pnpm dlx shadcn@latest`, or `bunx --bun shadcn@latest` — based on the project's `packageManager`. Examples below use `npx shadcn@latest` but substitute the correct runner for the project.
 
-## Current Project Context
+> **IMPORTANT — Temporize project conventions**
+>
+> - Use `pnpm` for package and CLI invocation. Do not use `npx`.
+> - Do not use `@latest` or otherwise fetch an independent CLI version. The shadcn CLI is installed as a root dev dependency; use the project-pinned version.
+> - This repository is a monorepo. The shadcn workspace is `apps/web`; specify it with `-c apps/web/` when running commands from the repository root.
 
-```json
-!`npx shadcn@latest info --json`
+## Temporize Project Context
+
+> Note: these commands are formatted for the current project's structure.
+> CLI examples throughout this skill must follow the Temporize project conventions listed above.
+
+When working on shadcn components, retrieve the current project configuration with:
+
+```bash
+pnpm shadcn info -c apps/web/ --json
 ```
 
-The JSON above contains the project config and installed components. Use `npx shadcn@latest docs <component>` to get documentation and example URLs for any component.
+Use the returned configuration to understand the project's setup and installed components.
+
+Use `pnpm shadcn docs <component>` to retrieve documentation and example URLs for individual components.
 
 ## Principles
 
