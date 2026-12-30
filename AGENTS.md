@@ -4,7 +4,7 @@ Before any work, make sure you have read CONTRIBUTING.md first. Ensure you under
 
 Edits of CONTRIBUTING.md are not recommended. If you feel changes are needed, discuss them **before** attempting to make changes.
 
-Edits of the [architecture guide](docs/ARCHITECTURE.md) are discussed in the "Architecture Guide Governance" section of `CONTRIBUTING.md`.  It is important to follow those rules.
+Edits of the [architecture guide](docs/architecture.md) are discussed in the "Architecture Guide Governance" section of `CONTRIBUTING.md`.  It is important to follow those rules.
 
 
 <!-- BEGIN:convex-agent-rules -->
