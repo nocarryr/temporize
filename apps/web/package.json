@@ -20,6 +20,7 @@
     "clsx": "catalog:",
     "convex": "catalog:",
     "lucide-react": "catalog:",
+    "radix-ui": "^1.10.1",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-resizable-panels": "catalog:",

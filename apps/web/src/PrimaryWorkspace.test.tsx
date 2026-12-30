@@ -102,6 +102,11 @@ function workspace(
   return <PrimaryWorkspace project={workspaceProject} timeline={workspaceTimeline} onBack={vi.fn()} />;
 }
 
+function expandWorkspaceControls() {
+  const trigger = screen.getByRole("button", { name: "Search and sort options" });
+  if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
+}
+
 beforeEach(() => {
   setData([alpha, beta]);
   mocks.mutations = {};
@@ -525,6 +530,7 @@ describe("primary workspace", () => {
 
   it("synchronizes graph selection and clears a search hiding the selected item", () => {
     render(workspace());
+    expandWorkspaceControls();
     fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Alpha" } });
     const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
     expect(within(inventory).queryByRole("button", { name: /Beta/ })).toBeNull();
@@ -681,6 +687,7 @@ describe("primary workspace", () => {
   it("reveals an already selected item when it is chosen again from the graph", () => {
     render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    expandWorkspaceControls();
     fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Beta" } });
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
     expect(screen.getByLabelText("Search items")).toHaveProperty("value", "");
@@ -696,6 +703,7 @@ describe("primary workspace", () => {
     setData([alpha, beta], [order]);
     render(workspace());
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha is before Beta" }));
+    expandWorkspaceControls();
     fireEvent.change(screen.getByLabelText("Search items"), { target: { value: "Alpha" } });
     const detail = screen.getByRole("region", { name: "Item detail" });
     fireEvent.click(within(detail).getByRole("button", { name: "Beta" }));

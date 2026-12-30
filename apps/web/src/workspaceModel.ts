@@ -11,6 +11,7 @@ import {
   describeMomentDuration,
   type MomentResolution,
 } from "./momentDisplay";
+import { compareSidebarChronologicalDates } from "./workspaceOrdering";
 
 export type WorkspaceSelection =
   | { kind: "moment"; id: Doc<"moments">["_id"] }
@@ -38,6 +39,7 @@ export type WorkspaceItem = {
   summary: string;
   createdAt: number;
   chronologicalDate?: string | undefined;
+  sidebarChronologicalDate?: SidebarChronologicalDate | undefined;
 };
 
 export type GraphNode = {
@@ -55,6 +57,11 @@ export type GraphLink = {
   target: string;
   label: string;
 };
+
+export type SidebarChronologicalDate = Extract<
+  CanonicalMoment["interpretation"],
+  { readonly status: "exact" }
+>["value"];
 
 const relationLabels = {
   before: "is before",
@@ -99,6 +106,31 @@ function canonicalExactDate(moment: CanonicalMoment): string | undefined {
   return specifications.length === 1 && specifications[0]?.kind === "exact"
     ? specifications[0].value.toString()
     : undefined;
+}
+
+function canonicalSidebarExactDate(
+  moment: CanonicalMoment,
+): SidebarChronologicalDate | undefined {
+  return moment.interpretation.status === "exact"
+    ? moment.interpretation.value
+    : undefined;
+}
+
+function canonicalTargetSidebarDate(
+  target: CanonicalTarget<"moment", CanonicalMoment>,
+): SidebarChronologicalDate | undefined {
+  return target.status === "resolved"
+    ? canonicalSidebarExactDate(target.entity)
+    : undefined;
+}
+
+function earliestCanonicalTargetDate(
+  ...targets: CanonicalTarget<"moment", CanonicalMoment>[]
+): SidebarChronologicalDate | undefined {
+  return targets
+    .map(canonicalTargetSidebarDate)
+    .filter((date): date is SidebarChronologicalDate => date !== undefined)
+    .sort(compareSidebarChronologicalDates)[0];
 }
 
 function describeCanonicalMoment(
@@ -234,6 +266,7 @@ export function projectWorkspace(input: {
         ),
         createdAt: moment.source.createdAt,
         chronologicalDate: momentDate(String(moment.id)),
+        sidebarChronologicalDate: canonicalSidebarExactDate(moment),
       };
     }),
     ...durations.map((duration) => {
@@ -269,6 +302,10 @@ export function projectWorkspace(input: {
         chronologicalDate: earliestMomentDate(
           String(order.authored.subject.id), String(order.authored.reference.id),
         ),
+        sidebarChronologicalDate: earliestCanonicalTargetDate(
+          order.subject,
+          order.reference,
+        ),
       };
     }),
     ...durationConstraints.map((constraint) => {
@@ -291,6 +328,10 @@ export function projectWorkspace(input: {
         createdAt: constraint.source.createdAt,
         chronologicalDate: earliestMomentDate(
           String(constraint.authored.start.id), String(constraint.authored.end.id),
+        ),
+        sidebarChronologicalDate: earliestCanonicalTargetDate(
+          constraint.start,
+          constraint.end,
         ),
       };
     }),
@@ -327,6 +368,7 @@ export function projectWorkspace(input: {
           (endpoint.offset === undefined ? "" : ` by ${describeMomentOffset(endpoint.offset)}`),
         createdAt: moment.source.createdAt,
         chronologicalDate: momentDate(String(moment.id)),
+        sidebarChronologicalDate: canonicalSidebarExactDate(moment),
       };
     }),
   ].sort((left, right) =>
