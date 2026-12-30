@@ -53,7 +53,7 @@
   .field-hint,
   .empty-state,
   .loading-message,
-  .workspace-sidebar-tools p,
+  .workspace-sidebar-warning,
   .workspace-sidebar-note,
   .workspace-item-summary {
     color: var(--muted-foreground);

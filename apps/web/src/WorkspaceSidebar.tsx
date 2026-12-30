@@ -1,21 +1,33 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { SlidersHorizontalIcon } from "lucide-react";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "./components/ui/collapsible";
+import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { selectionKey, type WorkspaceItem, type WorkspaceSelection } from "./workspaceModel";
+import { compareSidebarChronological } from "./workspaceOrdering";
 
-export type WorkspaceSort = "created" | "name" | "type";
+export type WorkspaceSort = "created" | "name" | "type" | "chronology";
 
 export function filterWorkspaceItems(items: readonly WorkspaceItem[], search: string, sort: WorkspaceSort) {
   const query = search.trim().toLocaleLowerCase();
   return items.filter((item) =>
     `${item.name} ${item.typeLabel} ${item.summary}`.toLocaleLowerCase().includes(query),
   ).sort((left, right) => {
-    const comparison = sort === "name" ? left.name.localeCompare(right.name)
+    const comparison = sort === "chronology" ? compareSidebarChronological(
+        left.sidebarChronologicalDate, left.key,
+        right.sidebarChronologicalDate, right.key,
+      )
+      : sort === "name" ? left.name.localeCompare(right.name)
       : sort === "type" ? left.typeLabel.localeCompare(right.typeLabel)
         : left.createdAt - right.createdAt;
-    return comparison || left.key.localeCompare(right.key);
+    return sort === "chronology" ? comparison : comparison || left.key.localeCompare(right.key);
   });
 }
 
@@ -34,6 +46,7 @@ export function WorkspaceSidebar({
   pending: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const selectedKey = selected === null ? null : selectionKey(selected);
   const visible = filterWorkspaceItems(items, search, sort);
 
@@ -44,28 +57,65 @@ export function WorkspaceSidebar({
 
   return (
     <aside className="workspace-sidebar" aria-label="Timeline inventory">
-      <header className="workspace-sidebar-header">
-        <strong>Items</strong>
-        <Button type="button" onClick={onAdd} disabled={pending}>Add item</Button>
-      </header>
-      <div className="workspace-sidebar-tools">
-        <label className="field">
-          <span>Search items</span>
-          <Input type="search" value={search} onChange={(event) => onSearchChange(event.target.value)} />
-        </label>
-        <label className="field">
-          <span>Sort items</span>
-          <NativeSelect className="w-full" value={sort} onChange={(event) => {
-            const value = event.target.value;
-            if (value === "created" || value === "name" || value === "type") onSortChange(value);
-          }}>
-            <NativeSelectOption value="created">Creation time</NativeSelectOption>
-            <NativeSelectOption value="name">Name</NativeSelectOption>
-            <NativeSelectOption value="type">Entity type</NativeSelectOption>
-          </NativeSelect>
-        </label>
-        {!complete ? <p role="status">Loading more items; search and sort cover loaded items only.</p> : null}
-      </div>
+      <Collapsible open={toolsOpen} onOpenChange={setToolsOpen}>
+        <header className="workspace-sidebar-header">
+          <strong>Items</strong>
+          <div className="workspace-sidebar-actions">
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant={toolsOpen ? "default" : "outline"}
+                size="icon"
+                aria-label="Search and sort options"
+                aria-expanded={toolsOpen}
+              >
+                <SlidersHorizontalIcon aria-hidden="true" data-icon="inline-start" />
+              </Button>
+            </CollapsibleTrigger>
+            <Button type="button" onClick={onAdd} disabled={pending}>Add item</Button>
+          </div>
+        </header>
+        <CollapsibleContent>
+          <div className="workspace-sidebar-tools">
+            <FieldGroup className="gap-2">
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="workspace-sidebar-search">Search<span className="sr-only"> items</span></FieldLabel>
+                <Input
+                  id="workspace-sidebar-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) => onSearchChange(event.target.value)}
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="workspace-sidebar-sort">Sort<span className="sr-only"> items</span></FieldLabel>
+                <NativeSelect
+                  id="workspace-sidebar-sort"
+                  className="w-full"
+                  value={sort}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "created" || value === "name" ||
+                        value === "type" || value === "chronology") {
+                      onSortChange(value);
+                    }
+                  }}
+                >
+                  <NativeSelectOption value="created">Creation time</NativeSelectOption>
+                  <NativeSelectOption value="chronology">Chronology</NativeSelectOption>
+                  <NativeSelectOption value="name">Name</NativeSelectOption>
+                  <NativeSelectOption value="type">Entity type</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            </FieldGroup>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+      {!complete ? (
+        <p className="workspace-sidebar-warning" role="status">
+          Loading workspace items; results will appear when loading completes.
+        </p>
+      ) : null}
       <div className="workspace-inventory" ref={listRef}>
         {visible.length === 0 ? (
           <p className="muted">{search.trim() ? "No matching items." : complete ? "No items yet." : "Loading items..."}</p>
@@ -86,7 +136,11 @@ export function WorkspaceSidebar({
           </Button>
         ))}
       </div>
-      <p className="workspace-sidebar-note">Reference bounds use their Moment&apos;s creation time for sorting.</p>
+      {sort === "created" ? (
+        <p className="workspace-sidebar-note">
+          Reference bounds use their Moment&apos;s creation time for Creation time sorting.
+        </p>
+      ) : null}
     </aside>
   );
 }

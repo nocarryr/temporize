@@ -1,8 +1,15 @@
+// @vitest-environment jsdom
+import { buildCanonicalTemporalModel } from "@temporize/engine";
+import userEvent from "@testing-library/user-event";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { filterWorkspaceItems, WorkspaceSidebar } from "./WorkspaceSidebar";
 import type { WorkspaceItem } from "./workspaceModel";
+import { useState } from "react";
+import { afterEach } from "vitest";
+import { projectWorkspace } from "./workspaceModel";
 
 function item(id: string, name: string, typeLabel: string, createdAt: number, summary = ""): WorkspaceItem {
   return {
@@ -14,6 +21,31 @@ function item(id: string, name: string, typeLabel: string, createdAt: number, su
     summary,
   };
 }
+
+function ControlsHarness({
+  items: workspaceItems,
+  complete = true,
+}: {
+  items: readonly WorkspaceItem[];
+  complete?: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"created" | "name" | "type" | "chronology">("created");
+  return <WorkspaceSidebar
+    items={workspaceItems}
+    selected={null}
+    search={search}
+    onSearchChange={setSearch}
+    sort={sort}
+    onSortChange={setSort}
+    onSelect={() => undefined}
+    onAdd={() => undefined}
+    complete={complete}
+    pending={false}
+  />;
+}
+
+afterEach(cleanup);
 
 describe("workspace inventory", () => {
   const items = [
@@ -29,6 +61,45 @@ describe("workspace inventory", () => {
       .toEqual(["second", "third", "first"]);
     expect(filterWorkspaceItems(items, "", "type").map((value) => value.key))
       .toEqual(["second", "first", "third"]);
+  });
+
+  it("sorts chronology with Temporal dates and stable ties", () => {
+    const datedMoment = (id: string, name: string, date: string, createdAt: number): Doc<"moments"> => ({
+      _id: id as Doc<"moments">["_id"],
+      _creationTime: createdAt,
+      ownerId: "owner" as Doc<"moments">["ownerId"],
+      projectId: "project" as Doc<"moments">["projectId"],
+      timelineId: "timeline" as Doc<"moments">["timelineId"],
+      entityId: id,
+      name,
+      createdAt,
+      updatedAt: createdAt,
+      specifications: [{
+        id: `${id}-date`,
+        kind: "exact",
+        value: date,
+        provenance: { kind: "authored" },
+      }],
+    });
+    const dated = projectWorkspace({
+      model: buildCanonicalTemporalModel({
+        moments: [
+          datedMoment("later", "Later", "2000-01-01", 1),
+          datedMoment("earlier", "Earlier", "1999-01-01", 2),
+        ],
+        momentConstraints: [],
+        durations: [],
+        durationConstraints: [],
+      }),
+    }).items;
+    dated.push(item("unpositioned", "Unpositioned", "Moment", 3));
+
+    expect(filterWorkspaceItems(dated, "", "chronology").map((value) => value.key))
+      .toEqual([
+        '["moment","earlier"]',
+        '["moment","later"]',
+        "unpositioned",
+      ]);
   });
 
   it("searches type and summary without regard to case or surrounding whitespace", () => {
@@ -53,5 +124,89 @@ describe("workspace inventory", () => {
     expect(markup).toContain("Start + Delay = End");
     expect(markup).not.toContain(relationship.summary);
     expect(filterWorkspaceItems([relationship], "duration: delay", "created")).toEqual([relationship]);
+  });
+
+  it("starts collapsed and toggles the controls from the keyboard", async () => {
+    const user = userEvent.setup();
+    render(<ControlsHarness items={items} />);
+    const trigger = screen.getByRole("button", { name: "Search and sort options" });
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("data-variant")).toBe("outline");
+    expect(screen.queryByLabelText("Search items")).toBeNull();
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger.getAttribute("data-variant")).toBe("default");
+    expect(screen.getByLabelText("Search items")).toBeTruthy();
+  });
+
+  it("retains search and sort state when reopened", async () => {
+    const user = userEvent.setup();
+    render(<ControlsHarness items={items} />);
+    const trigger = screen.getByRole("button", { name: "Search and sort options" });
+    await user.click(trigger);
+    await user.type(screen.getByLabelText("Search items"), "bounded");
+    await user.selectOptions(screen.getByLabelText("Sort items"), "name");
+    await user.click(trigger);
+    await user.click(trigger);
+
+    expect(screen.getByLabelText<HTMLInputElement>("Search items").value).toBe("bounded");
+    expect(screen.getByLabelText<HTMLSelectElement>("Sort items").value).toBe("name");
+  });
+
+  it("sorts canonical items chronologically through the controls and retains the selection", async () => {
+    const user = userEvent.setup();
+    const datedMoment = (id: string, name: string, date: string, createdAt: number): Doc<"moments"> => ({
+      _id: id as Doc<"moments">["_id"],
+      _creationTime: createdAt,
+      ownerId: "owner" as Doc<"moments">["ownerId"],
+      projectId: "project" as Doc<"moments">["projectId"],
+      timelineId: "timeline" as Doc<"moments">["timelineId"],
+      entityId: id,
+      name,
+      createdAt,
+      updatedAt: createdAt,
+      specifications: [{
+        id: `${id}-date`,
+        kind: "exact",
+        value: date,
+        provenance: { kind: "authored" },
+      }],
+    });
+    const datedItems = projectWorkspace({
+      model: buildCanonicalTemporalModel({
+        moments: [
+          datedMoment("later", "Later", "2000-01-01", 1),
+          datedMoment("earlier", "Earlier", "1999-01-01", 2),
+        ],
+        momentConstraints: [],
+        durations: [],
+        durationConstraints: [],
+      }),
+    }).items;
+    const { container } = render(<ControlsHarness items={datedItems} />);
+    const trigger = screen.getByRole("button", { name: "Search and sort options" });
+    const inventoryNames = () =>
+      [...container.querySelectorAll(".workspace-inventory-item .workspace-item-name")]
+        .map((element) => element.textContent);
+
+    expect(inventoryNames()).toEqual(["Later", "Earlier"]);
+    await user.click(trigger);
+    await user.selectOptions(screen.getByLabelText("Sort items"), "chronology");
+    expect(inventoryNames()).toEqual(["Earlier", "Later"]);
+
+    await user.click(trigger);
+    await user.click(trigger);
+
+    expect(screen.getByLabelText<HTMLSelectElement>("Sort items").value).toBe("chronology");
+    expect(inventoryNames()).toEqual(["Earlier", "Later"]);
+  });
+
+  it("keeps loading warnings visible while controls are collapsed", () => {
+    render(<ControlsHarness items={items} complete={false} />);
+
+    expect(screen.getByRole("status").textContent).toContain("Loading workspace items");
+    expect(screen.queryByLabelText("Search items")).toBeNull();
   });
 });
