@@ -16,9 +16,24 @@ import {
   useMutation,
   usePaginatedQuery,
 } from "convex/react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  DownloadIcon,
+  FolderPlusIcon,
+  ListPlusIcon,
+  LogInIcon,
+  LogOutIcon,
+  PencilIcon,
+  Trash2Icon,
+  UserPlusIcon,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
+import { Button } from "./components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
+import { Input } from "./components/ui/input";
 import { PrimaryWorkspace } from "./PrimaryWorkspace";
 import { WorkspaceBoundary } from "./WorkspaceBoundary";
 import "./App.css";
@@ -45,7 +60,7 @@ export default function App() {
   );
 }
 
-function AuthPanel() {
+export function AuthPanel() {
   const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -75,28 +90,30 @@ function AuthPanel() {
       </header>
       <section className="panel auth-panel" aria-labelledby="auth-heading">
         <div className="mode-switch" aria-label="Account options" role="group">
-          <button
+          <Button
             type="button"
-            className={mode === "signIn" ? "mode-button active" : "mode-button"}
+            variant={mode === "signIn" ? "default" : "ghost"}
             aria-pressed={mode === "signIn"}
             onClick={() => {
               setMode("signIn");
               setError(null);
             }}
           >
+            <LogInIcon data-icon="inline-start" />
             Sign in
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className={mode === "signUp" ? "mode-button active" : "mode-button"}
+            variant={mode === "signUp" ? "default" : "ghost"}
             aria-pressed={mode === "signUp"}
             onClick={() => {
               setMode("signUp");
               setError(null);
             }}
           >
+            <UserPlusIcon data-icon="inline-start" />
             Create account
-          </button>
+          </Button>
         </div>
         <h2 id="auth-heading">
           {mode === "signUp" ? "Create your account" : "Welcome back"}
@@ -107,48 +124,61 @@ function AuthPanel() {
             : "Sign in to continue to your projects."}
         </p>
         <form
-          className="stack"
+          className="auth-form"
           onSubmit={(event) => {
             void handleSubmit(event);
           }}
         >
-          <label className="field">
-            <span>Username</span>
-            <input
-              name="username"
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              required
-              disabled={pending}
-            />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              name="password"
-              type="password"
-              autoComplete={mode === "signUp" ? "new-password" : "current-password"}
-              minLength={mode === "signUp" ? DEFAULT_MIN_PASSWORD_LENGTH : undefined}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              disabled={pending}
-            />
-          </label>
+          <FieldGroup>
+            <Field data-disabled={pending}>
+              <FieldLabel htmlFor="username">Username</FieldLabel>
+              <Input
+                id="username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+                disabled={pending}
+              />
+            </Field>
+            <Field data-disabled={pending}>
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete={
+                  mode === "signUp" ? "new-password" : "current-password"
+                }
+                minLength={
+                  mode === "signUp" ? DEFAULT_MIN_PASSWORD_LENGTH : undefined
+                }
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                disabled={pending}
+              />
+            </Field>
+          </FieldGroup>
           {error ? (
             <p className="error-message" role="alert">
               {error}
             </p>
           ) : null}
-          <button className="primary-button" type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending}>
+            {mode === "signUp" ? (
+              <UserPlusIcon data-icon="inline-start" />
+            ) : (
+              <LogInIcon data-icon="inline-start" />
+            )}
             {pending
               ? "Please wait..."
               : mode === "signUp"
                 ? "Create account"
                 : "Sign in"}
-          </button>
+          </Button>
         </form>
       </section>
     </main>
@@ -205,16 +235,17 @@ function ProjectDashboard() {
           <p className="eyebrow">A workspace for temporal reasoning</p>
           <h1>Temporize</h1>
         </div>
-        <button
-          className="secondary-button"
+        <Button
+          variant="outline"
           type="button"
           disabled={pending}
           onClick={() => {
             void runAction(() => signOut());
           }}
         >
+          <LogOutIcon data-icon="inline-start" />
           Sign out
-        </button>
+        </Button>
       </header>
       {openProject ? (
         <TimelineManager
@@ -222,65 +253,78 @@ function ProjectDashboard() {
           onBack={() => setOpenProject(null)}
         />
       ) : (
-      <section className="panel workspace-panel" aria-labelledby="projects-heading">
-        <div className="section-heading">
-          <div>
-            <h2 id="projects-heading">Your projects</h2>
-            <p className="muted">
-              Each project is a separate space for timelines and temporal
-              relationships.
-            </p>
-          </div>
-        </div>
-        <form
-          className="create-project"
-          onSubmit={(event) => {
-            void handleCreate(event);
-          }}
+        <section
+          className="panel workspace-panel"
+          aria-labelledby="projects-heading"
         >
-          <label className="visually-hidden" htmlFor="new-project-name">
-            Project name
-          </label>
-          <input
-            id="new-project-name"
-            name="projectName"
-            type="text"
-            value={newProjectName}
-            onChange={(event) => setNewProjectName(event.target.value)}
-            placeholder="Name a new project"
-            maxLength={100}
-            required
-            disabled={pending}
-          />
-          <button className="primary-button" type="submit" disabled={pending}>
-            Create project
-          </button>
-        </form>
-        <label className="field archive-import-field">
-          <span>Import project JSON</span>
-          <input
-            type="file"
-            accept=".json,application/json"
-            disabled={pending}
-            onChange={(event) => {
-              const input = event.currentTarget;
-              const file = input.files?.[0];
-              input.value = "";
-              if (file === undefined) {
-                return;
-              }
-              void runAction(async () => {
-                await importProject({ json: await file.text() });
-              });
+          <div className="section-heading">
+            <div>
+              <h2 id="projects-heading">Your projects</h2>
+              <p className="muted">
+                Each project is a separate space for timelines and temporal
+                relationships.
+              </p>
+            </div>
+          </div>
+          <form
+            onSubmit={(event) => {
+              void handleCreate(event);
             }}
-          />
-        </label>
-        {error ? (
-          <p className="error-message" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <ul className="project-list" aria-live="polite">
+          >
+            <FieldGroup className="create-project">
+              <Field data-disabled={pending}>
+                <FieldLabel
+                  className="visually-hidden"
+                  htmlFor="new-project-name"
+                >
+                  Project name
+                </FieldLabel>
+                <Input
+                  id="new-project-name"
+                  name="projectName"
+                  type="text"
+                  value={newProjectName}
+                  onChange={(event) => setNewProjectName(event.target.value)}
+                  placeholder="Name a new project"
+                  maxLength={100}
+                  required
+                  disabled={pending}
+                />
+              </Field>
+              <Button type="submit" disabled={pending}>
+                <FolderPlusIcon data-icon="inline-start" />
+                Create project
+              </Button>
+            </FieldGroup>
+          </form>
+          <Field className="archive-import-field" data-disabled={pending}>
+            <FieldLabel htmlFor="project-archive">
+              Import project JSON
+            </FieldLabel>
+            <Input
+              id="project-archive"
+              type="file"
+              accept=".json,application/json"
+              disabled={pending}
+              onChange={(event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
+                input.value = "";
+                if (file === undefined) {
+                  return;
+                }
+                void runAction(async () => {
+                  await importProject({ json: await file.text() });
+                });
+              }}
+            />
+          </Field>
+          {error ? (
+            <p className="error-message" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <ul className="project-list" aria-live="polite">
           {status === "LoadingFirstPage" ? (
             <li className="empty-state">Loading projects...</li>
           ) : results.length === 0 ? (
@@ -292,7 +336,6 @@ function ProjectDashboard() {
               return (
                 <li className="project-item" key={project._id}>
                   <form
-                    className="project-row"
                     onSubmit={(event) => {
                       event.preventDefault();
                       void runAction(
@@ -311,69 +354,80 @@ function ProjectDashboard() {
                       );
                     }}
                   >
-                    <label className="visually-hidden" htmlFor={inputId}>
-                      Rename {project.name}
-                    </label>
-                    <input
-                      id={inputId}
-                      name="projectName"
-                      type="text"
-                      value={projectName}
-                      onChange={(event) => {
-                        setProjectNames((current) => ({
-                          ...current,
-                          [project._id]: event.target.value,
-                        }));
-                      }}
-                      maxLength={100}
-                      required
-                      disabled={pending}
-                    />
-                    <button
-                      className="secondary-button"
-                      type="submit"
-                      disabled={pending}
-                    >
-                      Rename
-                    </button>
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      aria-label={`Open ${project.name}`}
-                      disabled={pending}
-                      onClick={() => setOpenProject(project)}
-                    >
-                      Open
-                    </button>
-                    <button
-                      className="danger-button"
-                      type="button"
-                      disabled={pending}
-                      onClick={() => {
-                        void runAction(() =>
-                          removeProject({ projectId: project._id }),
-                        );
-                      }}
-                    >
-                      Delete
-                    </button>
+                    <FieldGroup className="project-row">
+                      <Field data-disabled={pending}>
+                        <FieldLabel className="visually-hidden" htmlFor={inputId}>
+                          Rename {project.name}
+                        </FieldLabel>
+                        <Input
+                          id={inputId}
+                          name="projectName"
+                          type="text"
+                          value={projectName}
+                          onChange={(event) => {
+                            setProjectNames((current) => ({
+                              ...current,
+                              [project._id]: event.target.value,
+                            }));
+                          }}
+                          maxLength={100}
+                          required
+                          disabled={pending}
+                        />
+                      </Field>
+                      <Button
+                        variant="outline"
+                        type="submit"
+                        aria-label={`Rename ${project.name}`}
+                        disabled={pending}
+                      >
+                        <PencilIcon data-icon="inline-start" />
+                        Rename
+                      </Button>
+                      <Button
+                        variant="outline"
+                        type="button"
+                        aria-label={`Open ${project.name}`}
+                        disabled={pending}
+                        onClick={() => setOpenProject(project)}
+                      >
+                        <ArrowRightIcon data-icon="inline-start" />
+                        Open
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        type="button"
+                        aria-label={`Delete ${project.name}`}
+                        disabled={pending}
+                        onClick={() => {
+                          void runAction(() =>
+                            removeProject({ projectId: project._id }),
+                          );
+                        }}
+                      >
+                        <Trash2Icon data-icon="inline-start" />
+                        Delete
+                      </Button>
+                    </FieldGroup>
                   </form>
                 </li>
               );
             })
           )}
-        </ul>
-        {status === "CanLoadMore" || status === "LoadingMore" ? (
-          <button
-            className="secondary-button load-more"
-            type="button"
-            disabled={status === "LoadingMore"}
-            onClick={() => loadMore(25)}
-          >
-            {status === "LoadingMore" ? "Loading..." : "Load more"}
-          </button>
-        ) : null}
-      </section>
+          </ul>
+          {status === "CanLoadMore" || status === "LoadingMore" ? (
+            <Button
+              className="load-more"
+              variant="outline"
+              type="button"
+              disabled={status === "LoadingMore"}
+              onClick={() => loadMore(25)}
+            >
+              <ListPlusIcon data-icon="inline-start" />
+              {status === "LoadingMore" ? "Loading..." : "Load more"}
+            </Button>
+          ) : null}
+        </section>
       )}
     </main>
   );
@@ -422,8 +476,11 @@ export function TimelineManager({
   if (openTimeline) {
     return (
       <WorkspaceBoundary key={openTimeline._id}>
-        <PrimaryWorkspace project={project} timeline={openTimeline}
-          onBack={() => setOpenTimeline(null)} />
+        <PrimaryWorkspace
+          project={project}
+          timeline={openTimeline}
+          onBack={() => setOpenTimeline(null)}
+        />
       </WorkspaceBoundary>
     );
   }
@@ -432,18 +489,20 @@ export function TimelineManager({
     <section className="panel workspace-panel" aria-labelledby="timelines-heading">
       <div className="section-heading timeline-heading">
         <div>
-          <button
-            className="secondary-button back-button"
+          <Button
+            className="back-button"
+            variant="outline"
             type="button"
             disabled={pending}
             onClick={onBack}
           >
+            <ArrowLeftIcon data-icon="inline-start" />
             Back to projects
-          </button>
+          </Button>
           <h2 id="timelines-heading">{project.name}</h2>
           <p className="muted">Manage the timelines in this project.</p>
-          <button
-            className="secondary-button"
+          <Button
+            variant="outline"
             type="button"
             disabled={pending}
             onClick={() => {
@@ -456,12 +515,12 @@ export function TimelineManager({
               });
             }}
           >
+            <DownloadIcon data-icon="inline-start" />
             Export project JSON
-          </button>
+          </Button>
         </div>
       </div>
       <form
-        className="create-project"
         onSubmit={(event) => {
           event.preventDefault();
           void runAction(
@@ -474,23 +533,31 @@ export function TimelineManager({
           );
         }}
       >
-        <label className="visually-hidden" htmlFor="new-timeline-name">
-          Timeline name
-        </label>
-        <input
-          id="new-timeline-name"
-          name="timelineName"
-          type="text"
-          value={newTimelineName}
-          onChange={(event) => setNewTimelineName(event.target.value)}
-          placeholder="Name a new timeline"
-          maxLength={100}
-          required
-          disabled={pending}
-        />
-        <button className="primary-button" type="submit" disabled={pending}>
-          Create timeline
-        </button>
+        <FieldGroup className="create-project">
+          <Field data-disabled={pending}>
+            <FieldLabel
+              className="visually-hidden"
+              htmlFor="new-timeline-name"
+            >
+              Timeline name
+            </FieldLabel>
+            <Input
+              id="new-timeline-name"
+              name="timelineName"
+              type="text"
+              value={newTimelineName}
+              onChange={(event) => setNewTimelineName(event.target.value)}
+              placeholder="Name a new timeline"
+              maxLength={100}
+              required
+              disabled={pending}
+            />
+          </Field>
+          <Button type="submit" disabled={pending}>
+            <ListPlusIcon data-icon="inline-start" />
+            Create timeline
+          </Button>
+        </FieldGroup>
       </form>
       {error ? (
         <p className="error-message" role="alert">
@@ -509,7 +576,6 @@ export function TimelineManager({
             return (
               <li className="project-item" key={timeline._id}>
                 <form
-                  className="project-row timeline-row"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void runAction(
@@ -528,54 +594,64 @@ export function TimelineManager({
                     );
                   }}
                 >
-                  <label className="visually-hidden" htmlFor={inputId}>
-                    Rename {timeline.name}
-                  </label>
-                  <input
-                    id={inputId}
-                    name="timelineName"
-                    type="text"
-                    value={timelineName}
-                    onChange={(event) => {
-                      setTimelineNames((current) => ({
-                        ...current,
-                        [timeline._id]: event.target.value,
-                      }));
-                    }}
-                    maxLength={100}
-                    required
-                    disabled={pending}
-                  />
-                  <button
-                    className="secondary-button"
-                    type="submit"
-                    aria-label={`Rename ${timeline.name}`}
-                    disabled={pending}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    aria-label={`Open ${timeline.name}`}
-                    disabled={pending}
-                    onClick={() => setOpenTimeline(timeline)}
-                  >
-                    Open
-                  </button>
-                  <button
-                    className="danger-button"
-                    type="button"
-                    aria-label={`Delete ${timeline.name}`}
-                    disabled={pending}
-                    onClick={() => {
-                      void runAction(() =>
-                        removeTimeline({ timelineId: timeline._id }),
-                      );
-                    }}
-                  >
-                    Delete
-                  </button>
+                  <FieldGroup className="project-row timeline-row">
+                    <Field data-disabled={pending}>
+                      <FieldLabel
+                        className="visually-hidden"
+                        htmlFor={inputId}
+                      >
+                        Rename {timeline.name}
+                      </FieldLabel>
+                      <Input
+                        id={inputId}
+                        name="timelineName"
+                        type="text"
+                        value={timelineName}
+                        onChange={(event) => {
+                          setTimelineNames((current) => ({
+                            ...current,
+                            [timeline._id]: event.target.value,
+                          }));
+                        }}
+                        maxLength={100}
+                        required
+                        disabled={pending}
+                      />
+                    </Field>
+                    <Button
+                      variant="outline"
+                      type="submit"
+                      aria-label={`Rename ${timeline.name}`}
+                      disabled={pending}
+                    >
+                      <PencilIcon data-icon="inline-start" />
+                      Rename
+                    </Button>
+                    <Button
+                      variant="outline"
+                      type="button"
+                      aria-label={`Open ${timeline.name}`}
+                      disabled={pending}
+                      onClick={() => setOpenTimeline(timeline)}
+                    >
+                      <ArrowRightIcon data-icon="inline-start" />
+                      Open
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      type="button"
+                      aria-label={`Delete ${timeline.name}`}
+                      disabled={pending}
+                      onClick={() => {
+                        void runAction(() =>
+                          removeTimeline({ timelineId: timeline._id }),
+                        );
+                      }}
+                    >
+                      <Trash2Icon data-icon="inline-start" />
+                      Delete
+                    </Button>
+                  </FieldGroup>
                 </form>
               </li>
             );
@@ -583,14 +659,16 @@ export function TimelineManager({
         )}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? (
-        <button
-          className="secondary-button load-more"
+        <Button
+          className="load-more"
+          variant="outline"
           type="button"
           disabled={status === "LoadingMore"}
           onClick={() => loadMore(25)}
         >
+          <ListPlusIcon data-icon="inline-start" />
           {status === "LoadingMore" ? "Loading..." : "Load more"}
-        </button>
+        </Button>
       ) : null}
     </section>
   );

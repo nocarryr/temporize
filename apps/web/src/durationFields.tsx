@@ -1,4 +1,5 @@
 import type { CalendarDurationComponent, CalendarDurationUnit } from "@temporize/core";
+import { PlusIcon, XIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
@@ -55,12 +56,16 @@ export function BoundsFields({
             </label>
             {bound ? (
               <fieldset>
-                <legend>{label} components{suffix}</legend>
+                <legend>{label} duration{suffix}</legend>
                 {bound.expression.components.map((component, index) => (
                   <div className="duration-component" key={index}>
+                    {bound.expression.components.length > 1 ? (
+                      <span className="duration-component-step">Step {index + 1}</span>
+                    ) : null}
                     <label className="field">
-                      <span>{label} component {index + 1} value{suffix}</span>
+                      <span>Value</span>
                       <Input
+                        aria-label={`${label} step ${index + 1} value${suffix}`}
                         type="number"
                         step="1"
                         required
@@ -80,9 +85,10 @@ export function BoundsFields({
                       />
                     </label>
                     <label className="field">
-                      <span>{label} component {index + 1} unit{suffix}</span>
+                      <span>Unit</span>
                       <NativeSelect
                         className="w-full"
+                        aria-label={`${label} step ${index + 1} unit${suffix}`}
                         value={component.unit}
                         onChange={(event) => {
                           const unit = durationUnits.find(
@@ -106,28 +112,34 @@ export function BoundsFields({
                         ))}
                       </NativeSelect>
                     </label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={bound.expression.components.length === 1}
-                      aria-label={`Remove ${key} component ${index + 1}${suffix}`}
-                      onClick={() => setBound({
-                        ...bound,
-                        expression: {
-                          components: bound.expression.components.filter(
-                            (_, position) => position !== index,
-                          ),
-                        },
-                      })}
-                    >
-                      Remove
-                    </Button>
+                    {bound.expression.components.length > 1 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remove ${key} step ${index + 1}${suffix}`}
+                        title={`Remove ${key} step ${index + 1}${suffix}`}
+                        onClick={() => setBound({
+                          ...bound,
+                          expression: {
+                            components: bound.expression.components.filter(
+                              (_, position) => position !== index,
+                            ),
+                          },
+                        })}
+                      >
+                        <XIcon aria-hidden="true" />
+                      </Button>
+                    ) : null}
                   </div>
                 ))}
+                {bound.expression.components.length > 1 ? (
+                  <p className="field-hint">Steps are applied in order.</p>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
-                  aria-label={`Add ${key} component${suffix}`}
+                  aria-label={`Add step to ${key} duration${suffix}`}
                   onClick={() => setBound({
                     ...bound,
                     expression: {
@@ -138,7 +150,8 @@ export function BoundsFields({
                     },
                   })}
                 >
-                  Add component
+                  <PlusIcon aria-hidden="true" data-icon="inline-start" />
+                  Add step
                 </Button>
                 <label className="field">
                   <span>{label} boundary{suffix}</span>
@@ -173,12 +186,17 @@ export function ComponentFields({
   disabled: boolean;
 }) {
   return (
-    <div className="duration-components">
+    <div className="duration-components" role="group" aria-label="Duration">
+      <span className="duration-components-label">Duration</span>
       {components.map((component, index) => (
         <div className="duration-component" key={index}>
+          {components.length > 1 ? (
+            <span className="duration-component-step">Step {index + 1}</span>
+          ) : null}
           <label className="field">
-            <span>Component {index + 1} value</span>
+            <span>Value</span>
             <Input
+              aria-label={`Duration step ${index + 1} value`}
               type="number"
               step="1"
               required
@@ -192,9 +210,10 @@ export function ComponentFields({
             />
           </label>
           <label className="field">
-            <span>Component {index + 1} unit</span>
+            <span>Unit</span>
             <NativeSelect
               className="w-full"
+              aria-label={`Duration step ${index + 1} unit`}
               value={component.unit}
               disabled={disabled}
               onChange={(event) => {
@@ -208,26 +227,34 @@ export function ComponentFields({
               ))}
             </NativeSelect>
           </label>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={disabled || components.length === 1}
-            aria-label={`Remove component ${index + 1}`}
-            onClick={() => onChange(
-              components.filter((_, position) => position !== index),
-            )}
-          >
-            Remove
-          </Button>
+          {components.length > 1 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled}
+              aria-label={`Remove step ${index + 1}`}
+              title={`Remove step ${index + 1}`}
+              onClick={() => onChange(
+                components.filter((_, position) => position !== index),
+              )}
+            >
+              <XIcon aria-hidden="true" />
+            </Button>
+          ) : null}
         </div>
       ))}
+      {components.length > 1 ? (
+        <p className="field-hint">Steps are applied in order.</p>
+      ) : null}
       <Button
         type="button"
         variant="outline"
         disabled={disabled}
         onClick={() => onChange([...components, { unit: "days", value: 1 }])}
       >
-        Add component
+        <PlusIcon aria-hidden="true" data-icon="inline-start" />
+        Add step
       </Button>
     </div>
   );

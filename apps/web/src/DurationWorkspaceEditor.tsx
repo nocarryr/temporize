@@ -538,7 +538,7 @@ function DurationSelectedEditor({
         onSubmit={(event) => void save(event)}
       >
         <h3>Edit Duration</h3>
-        <p className="muted">{describeDuration(duration)}</p>
+        <p className="muted">Saved value: {describeDuration(duration)}</p>
         <ErrorMessage error={error} />
         <label className="field">
           <span>Duration name</span>
@@ -566,9 +566,10 @@ function DurationSelectedEditor({
           />
         )}
         <div className="workspace-editor-actions">
-          <Button type="submit" variant="outline" disabled={pending}>
+          <Button type="submit" disabled={pending}>
             {pending ? "Saving..." : "Save"}
           </Button>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
           <DeleteButton
             disabled={pending}
             label={`Delete ${duration.name}`}
@@ -595,7 +596,6 @@ function DurationSelectedEditor({
           >
             Delete
           </DeleteButton>
-          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
         {saveStatus ? <p role="status">{saveStatus}</p> : null}
       </form>
@@ -926,6 +926,7 @@ function RelationshipReferenceFields({
 
   return (
     <div className="create-constraint">
+      <p className="field-hint">End Moment = Start Moment + Duration</p>
       <label className="field">
         <span>Start Moment</span>
         <NativeSelect
@@ -1205,7 +1206,7 @@ function RelationshipSelectedEditor({
         onSubmit={(event) => void save(event)}
       >
         <h3>Edit Duration relationship</h3>
-        <p>{name}</p>
+        <p className="muted">Saved relationship: {name}</p>
         <ErrorMessage error={error} />
         <RelationshipReferenceFields
           draft={draft}
@@ -1219,9 +1220,10 @@ function RelationshipSelectedEditor({
           idPrefix={`duration-relationship-${relationship._id}`}
         />
         <div className="workspace-editor-actions">
-          <Button type="submit" variant="outline" disabled={pending}>
+          <Button type="submit" disabled={pending}>
             {pending ? "Saving..." : "Save"}
           </Button>
+          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
           <DeleteButton
             disabled={pending}
             label={`Delete duration relationship ${accessibleName}`}
@@ -1250,7 +1252,6 @@ function RelationshipSelectedEditor({
           >
             Delete relationship
           </DeleteButton>
-          {onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
       </form>
       <DurationRelationshipDiagnostics

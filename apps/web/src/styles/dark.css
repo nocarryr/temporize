@@ -20,6 +20,9 @@
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.552 0.016 285.938);
+    --entity-moment-stroke: color-mix(in srgb, var(--entity-moment) 70%, white);
+    --entity-duration-stroke: color-mix(in srgb, var(--entity-duration-graph) 65%, white);
+    --entity-relationship-stroke: color-mix(in srgb, var(--entity-relationship-graph) 65%, white);
     color: var(--foreground);
     background: var(--background);
   }
@@ -64,48 +67,16 @@
   }
 
   .mode-switch,
-  .mode-button.active,
   .workspace-inventory-item:hover {
     background: var(--muted);
     color: var(--foreground);
   }
 
-  .mode-button {
-    color: var(--muted-foreground);
-  }
-
-  .primary-button {
-    color: var(--primary-foreground);
-    background: var(--primary);
-  }
-
-  .primary-button:hover:not(:disabled) {
-    background: color-mix(in oklch, var(--primary), var(--foreground) 15%);
-  }
-
-  .secondary-button,
-  .danger-button,
   input:not([data-slot]),
   select:not([data-slot]) {
     border-color: var(--border);
     color: var(--foreground);
     background: var(--background);
-  }
-
-  .secondary-button:hover:not(:disabled),
-  .danger-button:hover:not(:disabled) {
-    border-color: var(--ring);
-    background: var(--muted);
-  }
-
-  .danger-button {
-    color: var(--destructive);
-  }
-
-  .error-message {
-    color: #ffd5d1;
-    background: #4a211e;
-    border-color: #9c524b;
   }
 
   .workspace-inventory-item[data-workspace-selected="true"] {

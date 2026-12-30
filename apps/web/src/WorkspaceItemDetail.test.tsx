@@ -134,6 +134,21 @@ function props(
 afterEach(cleanup);
 
 describe("WorkspaceItemDetail", () => {
+  it("keeps editing accessible and actionable with a decorative icon", () => {
+    const onEdit = vi.fn();
+    render(<WorkspaceItemDetail {...props(
+      { kind: "duration", id: duration._id },
+      { onEdit },
+    )} />);
+    const edit = screen.getByRole("button", { name: "Edit" });
+    const icon = edit.querySelector("svg");
+
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon?.getAttribute("data-icon")).toBe("inline-start");
+    fireEvent.click(edit);
+    expect(onEdit).toHaveBeenCalledOnce();
+  });
+
   it("limits recovery references to the Duration's workspace and withholds them while loading", () => {
     const foreign = {
       ...relationship,

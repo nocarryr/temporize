@@ -1,13 +1,17 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import App, { TimelineManager } from "./App";
+import App, { AuthPanel, TimelineManager } from "./App";
 
 const queryState = vi.hoisted(() => ({
   results: [] as Array<Record<string, unknown>>,
   status: "Exhausted",
 }));
+
+const authState = vi.hoisted(() => ({ pending: false }));
 
 vi.mock("@convex-dev/auth/react", () => ({
   useAuthActions: () => ({ signOut: vi.fn() }),
@@ -15,11 +19,11 @@ vi.mock("@convex-dev/auth/react", () => ({
 
 vi.mock("@convex-dev/auth/methods/username-password/react", () => ({
   useSignInWithUsernamePassword: () => ({
-    pending: false,
+    pending: authState.pending,
     signIn: vi.fn(),
   }),
   useSignUpWithUsernamePassword: () => ({
-    pending: false,
+    pending: authState.pending,
     signUp: vi.fn(),
   }),
 }));
@@ -37,10 +41,40 @@ vi.mock("convex/react", () => ({
   }),
 }));
 
+afterEach(cleanup);
+
 describe("App", () => {
   beforeEach(() => {
     queryState.results = [];
     queryState.status = "Exhausted";
+    authState.pending = false;
+  });
+
+  it("renders authentication controls with shared primitives and pending labels", () => {
+    authState.pending = true;
+
+    const markup = renderToStaticMarkup(<AuthPanel />);
+
+    expect(markup).toContain('data-slot="field-group"');
+    expect(markup).toContain('data-slot="input"');
+    expect(markup).toContain('data-slot="button"');
+    expect(markup).toContain('aria-pressed="true"');
+    expect(markup).toContain("Please wait...");
+  });
+
+  it("keeps the active authentication mode visually and accessibly distinct", () => {
+    render(<AuthPanel />);
+    const options = within(screen.getByRole("group", { name: "Account options" }));
+    const signIn = options.getByRole("button", { name: "Sign in" });
+    const signUp = options.getByRole("button", { name: "Create account" });
+
+    expect(signIn.getAttribute("data-variant")).toBe("default");
+    fireEvent.click(signUp);
+    expect(signUp.getAttribute("aria-pressed")).toBe("true");
+    expect(signUp.getAttribute("data-variant")).toBe("default");
+    expect(signIn.getAttribute("aria-pressed")).toBe("false");
+    expect(signIn.getAttribute("data-variant")).toBe("ghost");
+    expect(screen.getByRole("heading", { name: "Create your account" })).toBeTruthy();
   });
 
   it("renders the signed-in project workspace", () => {
@@ -60,7 +94,10 @@ describe("App", () => {
     expect(markup).toContain("<h1>Temporize</h1>");
     expect(markup).toContain("Your projects");
     expect(markup).toContain('aria-label="Open A project"');
-    expect(markup).toContain("Rename A project");
+    expect(markup).toContain('aria-label="Rename A project"');
+    expect(markup).toContain('aria-label="Delete A project"');
+    expect(markup).toContain('data-slot="button"');
+    expect(markup).toContain('data-slot="input"');
     expect(markup).toContain("Import project JSON");
   });
 

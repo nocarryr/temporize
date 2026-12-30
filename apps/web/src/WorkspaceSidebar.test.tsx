@@ -2,7 +2,7 @@
 import { buildCanonicalTemporalModel } from "@temporize/engine";
 import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { filterWorkspaceItems, WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -109,6 +109,27 @@ describe("workspace inventory", () => {
       .toEqual(["first", "third"]);
   });
 
+  it("distinguishes entity types and separates only visible inventory rows", async () => {
+    const user = userEvent.setup();
+    const typedItems: WorkspaceItem[] = [
+      item("moment", "Anchor", "Moment", 1),
+      { ...item("duration", "Delay", "Duration", 2),
+        selection: { kind: "duration", id: "duration" as Doc<"durations">["_id"] } },
+      { ...item("relation", "Link", "Duration relationship", 3),
+        selection: { kind: "duration-relationship", id: "relation" as Doc<"durationConstraints">["_id"] } },
+    ];
+    const { container } = render(<ControlsHarness items={typedItems} />);
+
+    expect(screen.getByText("Moment").getAttribute("data-variant")).toBe("moment");
+    expect(screen.getByText("Duration").getAttribute("data-variant")).toBe("duration");
+    expect(screen.getByText("Duration relationship").getAttribute("data-variant")).toBe("relationship");
+    expect(container.querySelectorAll('.workspace-inventory [data-slot="separator"]')).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Search and sort options" }));
+    await user.type(screen.getByLabelText("Search items"), "Delay");
+    expect(screen.getByRole("button", { name: /Delay/ })).toBeTruthy();
+    expect(container.querySelectorAll('.workspace-inventory [data-slot="separator"]')).toHaveLength(0);
+  });
+
   it("omits redundant relationship summaries while keeping them searchable", () => {
     const relationship: WorkspaceItem = {
       ...item("edge", "Start + Delay = End", "Duration relationship", 1),
@@ -139,6 +160,23 @@ describe("workspace inventory", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(trigger.getAttribute("data-variant")).toBe("default");
     expect(screen.getByLabelText("Search items")).toBeTruthy();
+  });
+
+  it("keeps the add action label accessible with a decorative icon", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(<WorkspaceSidebar
+      items={items} selected={null} search="" sort="created" complete pending={false}
+      onSearchChange={() => undefined} onSortChange={() => undefined}
+      onSelect={() => undefined} onAdd={onAdd}
+    />);
+    const add = screen.getByRole("button", { name: "Add item" });
+    const icon = add.querySelector("svg");
+
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon?.getAttribute("data-icon")).toBe("inline-start");
+    await user.click(add);
+    expect(onAdd).toHaveBeenCalledOnce();
   });
 
   it("retains search and sort state when reopened", async () => {

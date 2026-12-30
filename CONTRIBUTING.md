@@ -38,6 +38,10 @@ Before making any changes to the codebase, read and understand the [Architecture
 
 The goal is to preserve the guide as a deliberate architectural authority while still allowing implementation work to surface improvements to it.
 
+## UI Conventions
+
+For UI implementation conventions, see [UI conventions](docs/ui-conventions.md).
+
 ## Local Development
 
 To run the web app locally, you need a running Convex backend.

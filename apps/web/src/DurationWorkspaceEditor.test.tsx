@@ -72,6 +72,10 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
       selection={{ kind: "duration", id: item._id }}
       durations={[item]} relationships={[constraint]} onCancel={onCancel} />);
     const durationActions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(durationActions).getAllByRole("button").map((button) =>
+      button.textContent)).toEqual(["Save", "Cancel", "Delete"]);
+    expect(within(durationActions).getByRole("button", { name: "Save" })
+      .getAttribute("data-variant")).toBe("default");
     expect(within(durationActions).getByRole("button", { name: "Delete Interval" })).toBeTruthy();
     fireEvent.click(within(durationActions).getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledOnce();
@@ -80,8 +84,38 @@ describe("DurationWorkspaceEditor draft reconciliation", () => {
       selection={{ kind: "duration-relationship", id: constraint._id }}
       durations={[item]} relationships={[constraint]} onCancel={onCancel} />);
     const relationshipActions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(relationshipActions).getAllByRole("button").map((button) =>
+      button.textContent)).toEqual(["Save", "Cancel", "Delete relationship"]);
     expect(within(relationshipActions).getByRole("button", { name: /Delete duration relationship/ })).toBeTruthy();
     expect(within(relationshipActions).getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(screen.getByText("End Moment = Start Moment + Duration")).toBeTruthy();
+  });
+
+  it("distinguishes the saved value from the draft and keeps ordered steps editable", () => {
+    const item = {
+      _id: "duration-doc",
+      entityId: "duration",
+      name: "Interval",
+      provenance: { kind: "authored" },
+      components: [{ unit: "days", value: 3 }],
+    } as Doc<"durations">;
+    render(<DurationWorkspaceEditor {...baseProps}
+      selection={{ kind: "duration", id: item._id }}
+      durations={[item]} relationships={[]} />);
+
+    fireEvent.change(screen.getByLabelText("Duration step 1 value"), {
+      target: { value: "5" },
+    });
+    expect(screen.getByText("Saved value: Exact: 3 days")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Remove step/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    expect(screen.getByText("Step 1")).toBeTruthy();
+    expect(screen.getByText("Step 2")).toBeTruthy();
+    expect(screen.getByText("Steps are applied in order.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 1" }));
+    expect(screen.getByLabelText("Duration step 1 value")).toHaveProperty("value", "1");
+    expect(screen.queryByRole("button", { name: /Remove step/ })).toBeNull();
   });
 
   it("preserves a dirty Duration draft, then adopts a newer remote value when clean", async () => {
@@ -217,21 +251,25 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
     expect(updateBounded).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByLabelText("Minimum bound"));
-    fireEvent.change(screen.getByLabelText("Minimum component 1 value"), {
+    fireEvent.change(screen.getByLabelText("Minimum step 1 value"), {
       target: { value: "1" },
     });
-    fireEvent.change(screen.getByLabelText("Minimum component 1 unit"), {
+    fireEvent.change(screen.getByLabelText("Minimum step 1 unit"), {
       target: { value: "months" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add minimum component" }));
-    fireEvent.change(screen.getByLabelText("Minimum component 2 value"), {
+    expect(screen.queryByRole("button", { name: /Remove minimum step/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add step to minimum duration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove minimum step 2" }));
+    expect(screen.queryByRole("button", { name: /Remove minimum step/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add step to minimum duration" }));
+    fireEvent.change(screen.getByLabelText("Minimum step 2 value"), {
       target: { value: "3" },
     });
     fireEvent.change(screen.getByLabelText("Minimum boundary"), {
       target: { value: "exclusive" },
     });
     fireEvent.click(screen.getByLabelText("Maximum bound"));
-    fireEvent.change(screen.getByLabelText("Maximum component 1 value"), {
+    fireEvent.change(screen.getByLabelText("Maximum step 1 value"), {
       target: { value: "40" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -364,10 +402,10 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
     fireEvent.change(screen.getByLabelText("Convert to"), {
       target: { value: "exact" },
     });
-    fireEvent.change(screen.getByLabelText("Component 1 value"), {
+    fireEvent.change(screen.getByLabelText("Duration step 1 value"), {
       target: { value: "7" },
     });
-    fireEvent.change(screen.getByLabelText("Component 1 unit"), {
+    fireEvent.change(screen.getByLabelText("Duration step 1 unit"), {
       target: { value: "weeks" },
     });
 
@@ -379,8 +417,8 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
       "Duration saved. Your conversion draft is still in progress.",
     );
     expect(screen.getByLabelText("Convert to")).toHaveProperty("value", "exact");
-    expect(screen.getByLabelText("Component 1 value")).toHaveProperty("value", "7");
-    expect(screen.getByLabelText("Component 1 unit")).toHaveProperty("value", "weeks");
+    expect(screen.getByLabelText("Duration step 1 value")).toHaveProperty("value", "7");
+    expect(screen.getByLabelText("Duration step 1 unit")).toHaveProperty("value", "weeks");
   });
 
   it("keeps unresolved conversion entries when conversion fails", async () => {
@@ -412,16 +450,16 @@ describe("DurationWorkspaceEditor duration bounds and conversion", () => {
     );
     expect(convert).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("Component 1 value"), {
+    fireEvent.change(screen.getByLabelText("Duration step 1 value"), {
       target: { value: "7" },
     });
-    fireEvent.change(screen.getByLabelText("Component 1 unit"), {
+    fireEvent.change(screen.getByLabelText("Duration step 1 unit"), {
       target: { value: "weeks" },
     });
     fireEvent.click(convertButton);
     expect(await screen.findByText("Cannot convert")).toBeTruthy();
-    expect(screen.getByLabelText("Component 1 value")).toHaveProperty("value", "7");
-    expect(screen.getByLabelText("Component 1 unit")).toHaveProperty("value", "weeks");
+    expect(screen.getByLabelText("Duration step 1 value")).toHaveProperty("value", "7");
+    expect(screen.getByLabelText("Duration step 1 unit")).toHaveProperty("value", "weeks");
 
     fireEvent.click(convertButton);
     await waitFor(() => expect(convert).toHaveBeenCalledTimes(2));

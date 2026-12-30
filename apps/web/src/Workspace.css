@@ -77,7 +77,13 @@
 }
 
 .workspace-sidebar .workspace-inventory {
+  --inventory-row-radius: 0.65rem;
   padding: 0.5rem;
+}
+
+.workspace-inventory > [data-slot="separator"] {
+  width: auto;
+  margin-inline: var(--inventory-row-radius);
 }
 
 .workspace-inventory,
@@ -96,7 +102,7 @@
   gap: 0.2rem 0.4rem;
   padding: 0.55rem 0.625rem;
   border: 1px solid transparent;
-  border-radius: 0.65rem;
+  border-radius: var(--inventory-row-radius);
   color: inherit;
   background: transparent;
   text-align: left;

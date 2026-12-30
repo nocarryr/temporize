@@ -1,5 +1,6 @@
 import type { PaginationStatus } from "convex/react";
 import type { ReactNode } from "react";
+import { PencilIcon } from "lucide-react";
 import { authoredMomentSpecifications } from "@temporize/persistence";
 import type {
   CanonicalDuration,
@@ -139,7 +140,12 @@ function DetailHeader({ title, onEdit }: { title: string; onEdit?: (() => void) 
   return (
     <header className="workspace-item-detail-header">
       <h3>{title}</h3>
-      {onEdit && <Button type="button" onClick={onEdit}>Edit</Button>}
+      {onEdit && (
+        <Button type="button" onClick={onEdit}>
+          <PencilIcon aria-hidden="true" data-icon="inline-start" />
+          Edit
+        </Button>
+      )}
     </header>
   );
 }
