@@ -7,19 +7,14 @@ The CLI includes an MCP server that lets AI assistants search, browse, view, and
 ## Setup
 
 ```bash
-shadcn mcp        # start the MCP server (stdio)
-shadcn mcp init   # write config for your editor
+pnpm shadcn mcp -c apps/web/   # start the MCP server (stdio)
 ```
 
-Editor config files:
+The editor MCP configuration should then be added manually:
 
-| Editor      | Config file                     |
-| ----------- | ------------------------------- |
-| Claude Code | `.mcp.json`                     |
-| Cursor      | `.cursor/mcp.json`              |
-| VS Code     | `.vscode/mcp.json`              |
-| OpenCode    | `opencode.json`                 |
-| Codex       | `~/.codex/config.toml` (manual) |
+- Command: `pnpm`
+- Args: `shadcn`, `mcp`, `-c`, `apps/web/`
+
 
 ---
 
