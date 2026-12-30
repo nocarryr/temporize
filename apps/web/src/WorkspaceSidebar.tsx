@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { PlusIcon, SlidersHorizontalIcon } from "lucide-react";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { Separator } from "./components/ui/separator";
 import { selectionKey, type WorkspaceItem, type WorkspaceSelection } from "./workspaceModel";
 import { compareSidebarChronological } from "./workspaceOrdering";
 
@@ -72,7 +73,10 @@ export function WorkspaceSidebar({
                 <SlidersHorizontalIcon aria-hidden="true" data-icon="inline-start" />
               </Button>
             </CollapsibleTrigger>
-            <Button type="button" onClick={onAdd} disabled={pending}>Add item</Button>
+            <Button type="button" onClick={onAdd} disabled={pending}>
+              <PlusIcon aria-hidden="true" data-icon="inline-start" />
+              Add item
+            </Button>
           </div>
         </header>
         <CollapsibleContent>
@@ -119,21 +123,24 @@ export function WorkspaceSidebar({
       <div className="workspace-inventory" ref={listRef}>
         {visible.length === 0 ? (
           <p className="muted">{search.trim() ? "No matching items." : complete ? "No items yet." : "Loading items..."}</p>
-        ) : visible.map((item) => (
-          <Button type="button" variant="ghost" key={item.key}
-            className="workspace-inventory-item"
-            data-workspace-selected={item.key === selectedKey}
-            aria-pressed={item.key === selectedKey}
-            disabled={pending}
-            onClick={() => onSelect(item.selection)}>
-            <span className="workspace-item-name">{item.name}</span>
-            <Badge variant={item.selection.kind === "moment" ? "default"
-              : item.selection.kind === "duration" ? "secondary" : "outline"}
-              className="workspace-item-type">{item.typeLabel}</Badge>
-            {item.selection.kind !== "order" && item.selection.kind !== "duration-relationship" ? (
-              <span className="workspace-item-summary">{item.summary}</span>
-            ) : null}
-          </Button>
+        ) : visible.map((item, index) => (
+          <Fragment key={item.key}>
+            {index > 0 && <Separator />}
+            <Button type="button" variant="ghost"
+              className="workspace-inventory-item"
+              data-workspace-selected={item.key === selectedKey}
+              aria-pressed={item.key === selectedKey}
+              disabled={pending}
+              onClick={() => onSelect(item.selection)}>
+              <span className="workspace-item-name">{item.name}</span>
+              <Badge variant={item.selection.kind === "moment" ? "moment"
+                : item.selection.kind === "duration" ? "duration" : "relationship"}
+                className="workspace-item-type">{item.typeLabel}</Badge>
+              {item.selection.kind !== "order" && item.selection.kind !== "duration-relationship" ? (
+                <span className="workspace-item-summary">{item.summary}</span>
+              ) : null}
+            </Button>
+          </Fragment>
         ))}
       </div>
       {sort === "created" ? (

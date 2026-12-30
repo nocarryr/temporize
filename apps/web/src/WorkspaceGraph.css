@@ -44,15 +44,15 @@
 }
 
 .workspace-graph-node--moment {
-  border-color: #2563eb;
+  border-color: var(--entity-moment-stroke);
 }
 
 .workspace-graph-node--duration {
-  border-color: #7c3aed;
+  border-color: var(--entity-duration-stroke);
 }
 
 .workspace-graph-node--relationship {
-  border-color: #b45309;
+  border-color: var(--entity-relationship-stroke);
 }
 
 .workspace-graph-node--missing {

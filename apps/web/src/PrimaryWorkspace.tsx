@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildCanonicalTemporalModel } from "@temporize/engine";
+import { ArrowLeftIcon } from "lucide-react";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
   DurationCreateForm,
@@ -272,7 +273,10 @@ export function PrimaryWorkspace({
               </div>
               <Button type="button" variant="outline" disabled={pending} onClick={() => {
                 if (canLeave()) onBack();
-              }}>Back to timelines</Button>
+              }}>
+                <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
+                Back to timelines
+              </Button>
             </header>
             <div className="workspace-detail-content">
               {analysis.error !== null ? (

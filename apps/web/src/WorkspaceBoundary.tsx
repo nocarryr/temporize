@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { RefreshCwIcon } from "lucide-react";
+import { Button } from "./components/ui/button";
 
 type Props = { children: ReactNode };
 type State = { error: string | null; attempt: number };
@@ -20,9 +22,12 @@ export class WorkspaceBoundary extends Component<Props, State> {
         <section className="workspace-panel" role="alert">
           <h2>Unable to load the workspace</h2>
           <p>{this.state.error}</p>
-          <button type="button" className="secondary-button" onClick={() => {
+          <Button type="button" variant="outline" onClick={() => {
             this.setState((state) => ({ error: null, attempt: state.attempt + 1 }));
-          }}>Retry</button>
+          }}>
+            <RefreshCwIcon data-icon="inline-start" />
+            Retry
+          </Button>
         </section>
       );
     }

@@ -558,6 +558,8 @@ describe("primary workspace", () => {
     expect(heading.parentElement).toBe(edit.parentElement);
     fireEvent.click(edit);
     const actions = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(within(actions).getAllByRole("button").map((button) =>
+      button.textContent)).toEqual(["Save", "Cancel", "Delete Moment"]);
     expect(within(actions).getByRole("button", { name: "Delete Moment" })).toBeTruthy();
     expect(within(actions).getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
@@ -589,7 +591,7 @@ describe("primary workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Duration specification"), { target: { value: "exact" } });
-    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Duration step 1 value"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
       duration: {
@@ -857,10 +859,10 @@ describe("primary workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add item" }));
     fireEvent.click(screen.getByRole("button", { name: "Duration" }));
     fireEvent.change(screen.getByLabelText("Duration name"), { target: { value: "Interval" } });
-    fireEvent.change(screen.getByLabelText("Component 1 value"), { target: { value: "2" } });
-    fireEvent.change(screen.getByLabelText("Component 1 unit"), { target: { value: "months" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add component" }));
-    fireEvent.change(screen.getByLabelText("Component 2 value"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Duration step 1 value"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Duration step 1 unit"), { target: { value: "months" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    fireEvent.change(screen.getByLabelText("Duration step 2 value"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Duration" }));
     await screen.findByText(/Created successfully/);
     expect(create).toHaveBeenCalledWith({
@@ -909,8 +911,8 @@ describe("primary workspace", () => {
     fireEvent.change(within(specification).getByLabelText("Minimum Moment"), { target: { value: "b" } });
     const durationSpecifications = within(specification).getAllByLabelText("Duration specification");
     fireEvent.change(durationSpecifications[0]!, { target: { value: "exact" } });
-    fireEvent.change(within(specification).getByLabelText("Component 1 value"), { target: { value: "3" } });
-    fireEvent.change(within(specification).getByLabelText("Component 1 unit"), { target: { value: "weeks" } });
+    fireEvent.change(within(specification).getByLabelText("Duration step 1 value"), { target: { value: "3" } });
+    fireEvent.change(within(specification).getByLabelText("Duration step 1 unit"), { target: { value: "weeks" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
       momentId: "a",
@@ -968,7 +970,7 @@ describe("primary workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const specification = screen.getByRole("group", { name: "Authored specification" });
     const minimum = within(specification).getByRole("group", { name: "Minimum" });
-    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+    fireEvent.change(within(minimum).getByLabelText("Duration step 1 value"), { target: { value: "2" } });
 
     setData([{
       ...bounded,
@@ -1126,9 +1128,9 @@ describe("primary workspace", () => {
     const specification = screen.getByRole("group", { name: "Authored specification" });
     const minimum = within(specification).getByRole("group", { name: "Minimum" });
     const maximum = within(specification).getByRole("group", { name: "Maximum" });
-    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "2" } });
-    fireEvent.change(within(minimum).getByLabelText("Component 1 value"), { target: { value: "1" } });
-    fireEvent.change(within(maximum).getByLabelText("Component 1 value"), { target: { value: "2" } });
+    fireEvent.change(within(minimum).getByLabelText("Duration step 1 value"), { target: { value: "2" } });
+    fireEvent.change(within(minimum).getByLabelText("Duration step 1 value"), { target: { value: "1" } });
+    fireEvent.change(within(maximum).getByLabelText("Duration step 1 value"), { target: { value: "2" } });
 
     setData([{
       ...bounded,
@@ -1144,7 +1146,7 @@ describe("primary workspace", () => {
       }],
     }, beta]);
     view.rerender(workspace());
-    expect(within(minimum).getByLabelText("Component 1 value")).toHaveProperty("value", "3");
+    expect(within(minimum).getByLabelText("Duration step 1 value")).toHaveProperty("value", "3");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(save).toHaveBeenCalledWith({
@@ -1283,7 +1285,7 @@ describe("primary workspace", () => {
     }, beta]);
     view.rerender(workspace());
     const minimum = within(specification).getByRole("group", { name: "Minimum" });
-    expect(within(minimum).getByLabelText("Component 1 value")).toHaveProperty("value", "3");
+    expect(within(minimum).getByLabelText("Duration step 1 value")).toHaveProperty("value", "3");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(save).toHaveBeenCalledWith({

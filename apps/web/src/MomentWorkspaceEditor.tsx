@@ -676,10 +676,10 @@ function MomentEditor({
           <Button type="submit" disabled={pending || !dirty || authored === undefined}>
             {pending ? "Saving..." : "Save"}
           </Button>
+          {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
           <Button variant="destructive" type="button" disabled={pending} onClick={() => void remove()}>
             Delete Moment
           </Button>
-          {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
       </form>
       {authored !== undefined && selection.kind === "bound" &&
@@ -996,7 +996,7 @@ function OrderEditor({
   return (
     <section aria-labelledby={`order-editor-${order._id}`}>
       <div className="section-heading">
-        <p className="eyebrow">Moment relationship</p>
+        <p className="eyebrow">Saved Moment relationship</p>
         <h3 id={`order-editor-${order._id}`}>
           {momentOptionLabel(order.subjectEntityId, moments, momentStatus, momentResolutions)}
           {" "}{relationLabels[order.relation]}{" "}
@@ -1011,7 +1011,7 @@ function OrderEditor({
       <form className="workspace-editor-form" onSubmit={(event) => void save(event)}>
         <div className="workspace-editor-fields">
           <MomentSelect
-            label="Subject Moment"
+            label="Moment"
             value={subject}
             moments={moments}
             momentStatus={momentStatus}
@@ -1044,7 +1044,7 @@ function OrderEditor({
             </NativeSelect>
           </label>
           <MomentSelect
-            label="Reference Moment"
+            label="Compared with"
             value={reference}
             moments={moments}
             momentStatus={momentStatus}
@@ -1061,6 +1061,7 @@ function OrderEditor({
           <Button type="submit" disabled={pending || !dirty}>
             {pending ? "Saving..." : "Save relationship"}
           </Button>
+          {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
           <Button
             variant="destructive"
             type="button"
@@ -1069,7 +1070,6 @@ function OrderEditor({
           >
             Delete relationship
           </Button>
-          {onCancel && <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>}
         </div>
       </form>
     </section>
@@ -1233,7 +1233,7 @@ export function MomentCreateForm({
           {onCancel ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               disabled={pending}
               onClick={onCancel}
             >
@@ -1320,7 +1320,7 @@ export function MomentOrderCreateForm({
           ) : null}
           <div className="workspace-editor-fields">
             <MomentSelect
-              label="Subject Moment"
+              label="Moment"
               value={selectedSubject}
               moments={moments}
               momentStatus={momentStatus}
@@ -1351,7 +1351,7 @@ export function MomentOrderCreateForm({
               </NativeSelect>
             </label>
             <MomentSelect
-              label="Reference Moment"
+              label="Compared with"
               value={selectedReference}
               moments={moments}
               momentStatus={momentStatus}
@@ -1368,7 +1368,7 @@ export function MomentOrderCreateForm({
             {onCancel ? (
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
                 disabled={pending}
                 onClick={onCancel}
               >
