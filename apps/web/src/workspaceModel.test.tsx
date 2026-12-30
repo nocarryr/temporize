@@ -13,6 +13,7 @@ import {
   type WorkspaceSelection,
 } from "./workspaceModel";
 import { momentResolutionLabel } from "./momentDisplay";
+import { compareSidebarChronological } from "./workspaceOrdering";
 
 const authored = { kind: "authored" } as const;
 const fakeId = <
@@ -260,6 +261,171 @@ describe("workspace model", () => {
       .toBe("Derived: 2020-01-04");
     expect(projected.items.find((item) => item.name === "End")?.chronologicalDate)
       .toBe("2020-01-04");
+  });
+
+  it("projects sidebar dates only from canonical exact interpretations", () => {
+    const specified = moment("specified", 1, "Specified", [{
+      id: "specified-date",
+      kind: "exact",
+      value: "2020-01-01",
+      provenance: authored,
+    }]);
+    const derived = moment("derived", 2, "Derived");
+    const bounded = moment("bounded", 3, "Bounded", [{
+      id: "bounded-date",
+      kind: "bounded",
+      range: {
+        minimum: { kind: "value", value: "2020-01-01", inclusive: true },
+        maximum: { kind: "value", value: "2020-01-10", inclusive: true },
+      },
+      provenance: authored,
+    }]);
+    const unresolved = moment("unresolved", 4, "Unresolved");
+    const contradictory = moment("contradictory", 5, "Contradictory");
+    const canonical = model({
+      moments: [specified, derived, bounded, unresolved, contradictory],
+      durations: [exactDuration("delay", 3, "days")],
+      durationConstraints: [durationConstraint("derived-span", "specified", "derived", "delay")],
+      momentConstraints: [
+        order("self-contradiction", "contradictory", "contradictory"),
+        order("missing-target", "specified", "missing"),
+      ],
+    });
+
+    const projection = projectWorkspace({
+      model: canonical,
+      momentResolutions: new Map([
+        ["bounded", { state: "derived", date: "1999-01-01" }],
+        ["unresolved", { state: "derived", date: "1998-01-01" }],
+        ["contradictory", { state: "specified", date: "1997-01-01" }],
+      ]),
+    });
+    const sidebarDate = (name: string) =>
+      projection.items.find((item) => item.name === name)?.sidebarChronologicalDate?.toString();
+
+    expect(canonical.status.completeness).toBe("partial");
+    expect(sidebarDate("Specified")).toBe("2020-01-01");
+    expect(sidebarDate("Derived")).toBe("2020-01-04");
+    expect(sidebarDate("Bounded")).toBeUndefined();
+    expect(sidebarDate("Unresolved")).toBeUndefined();
+    expect(sidebarDate("Contradictory")).toBeUndefined();
+  });
+
+  it("projects relationship dates from resolved exact participants and bound owners", () => {
+    const projected = projectWorkspace({
+      model: model({
+        moments: [
+          moment("early", 1, "Early", [{
+            id: "early-date",
+            kind: "exact",
+            value: "2020-01-05",
+            provenance: authored,
+          }]),
+          moment("late", 2, "Late", [{
+            id: "late-date",
+            kind: "exact",
+            value: "2020-01-09",
+            provenance: authored,
+          }]),
+          moment("owner", 3, "Owner", [{
+            id: "owner-date",
+            kind: "exact",
+            value: "2020-01-07",
+            provenance: authored,
+          }, {
+            id: "owner-bound",
+            kind: "bounded",
+            range: {
+              minimum: reference("missing", true),
+            },
+            provenance: authored,
+          }]),
+          moment("unknown", 4, "Unknown"),
+        ],
+        durations: [duration("standalone")],
+        momentConstraints: [
+          order("known-order", "late", "early"),
+          order("partly-missing", "late", "missing"),
+          order("non-exact", "late", "unknown"),
+        ],
+        durationConstraints: [
+          durationConstraint("known-edge", "late", "early", "standalone"),
+          durationConstraint("missing-edge", "missing", "late", "standalone"),
+        ],
+      }),
+    });
+    const sidebarDate = (typeLabel: string, namePart: string) =>
+      projected.items.find((item) =>
+        item.typeLabel === typeLabel && item.name.includes(namePart),
+      )?.sidebarChronologicalDate?.toString();
+
+    expect(sidebarDate("Order relationship", "Early")).toBe("2020-01-05");
+    expect(sidebarDate("Order relationship", "Moment missing")).toBe("2020-01-09");
+    expect(sidebarDate("Order relationship", "Unknown")).toBe("2020-01-09");
+    expect(sidebarDate("Duration relationship", "Late + standalone = Early")).toBe("2020-01-05");
+    expect(sidebarDate("Duration relationship", "Moment missing")).toBe("2020-01-09");
+    expect(sidebarDate("Reference bound", "Owner")).toBe("2020-01-07");
+    expect(sidebarDate("Duration", "standalone")).toBeUndefined();
+  });
+
+  it("compares canonical sidebar dates across negative and extended years", () => {
+    const projected = projectWorkspace({
+      model: model({
+        moments: [
+          moment("extended", 1, "Extended", [{
+            id: "extended-date",
+            kind: "exact",
+            value: "2020-01-01",
+            provenance: authored,
+          }]),
+          moment("negative", 2, "Negative", [{
+            id: "negative-date",
+            kind: "exact",
+            value: "2020-01-01",
+            provenance: authored,
+          }]),
+          moment("positive", 3, "Positive", [{
+            id: "positive-date",
+            kind: "exact",
+            value: "2020-02-01",
+            provenance: authored,
+          }]),
+          moment("unpositioned", 4, "Unpositioned"),
+        ],
+      }),
+    });
+    const sorted = [...projected.items].sort((left, right) =>
+      compareSidebarChronological(
+        left.name === "Extended"
+          ? left.sidebarChronologicalDate?.add({ years: 10_000 })
+          : left.name === "Negative"
+            ? left.sidebarChronologicalDate?.subtract({ years: 2_021 })
+            : left.sidebarChronologicalDate,
+        left.key,
+        right.name === "Extended"
+          ? right.sidebarChronologicalDate?.add({ years: 10_000 })
+          : right.name === "Negative"
+            ? right.sidebarChronologicalDate?.subtract({ years: 2_021 })
+            : right.sidebarChronologicalDate,
+        right.key,
+      ),
+    );
+
+    expect(sorted.map((item) => item.name)).toEqual([
+      "Negative",
+      "Positive",
+      "Extended",
+      "Unpositioned",
+    ]);
+    const equal = projected.items.find((item) => item.name === "Positive");
+    expect(equal?.sidebarChronologicalDate).toBeDefined();
+    if (equal?.sidebarChronologicalDate === undefined) throw new Error("Expected exact date");
+    expect(compareSidebarChronological(
+      equal.sidebarChronologicalDate,
+      "b",
+      equal.sidebarChronologicalDate,
+      "a",
+    )).toBeGreaterThan(0);
   });
 
   it("shows a specified exact date from an inclusive singleton bound", () => {
