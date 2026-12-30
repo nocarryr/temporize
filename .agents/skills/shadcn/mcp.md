@@ -6,6 +6,8 @@ The CLI includes an MCP server that lets AI assistants search, browse, view, and
 
 ## Setup
 
+From the repository root:
+
 ```bash
 pnpm shadcn mcp -c apps/web/   # start the MCP server (stdio)
 ```
