@@ -237,6 +237,9 @@ catalogs:
     convex:
       specifier: ^1.51.2
       version: 1.52.0
+    convex-helpers:
+      specifier: ^0.1.140
+      version: 0.1.140
     convex-test:
       specifier: ^0.0.76
       version: 0.0.76
@@ -332,6 +335,9 @@ importers:
       convex:
         specifier: 'catalog:'
         version: 1.52.0(react@19.3.1)
+      convex-helpers:
+        specifier: 'catalog:'
+        version: 0.1.140(convex@1.52.0(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
       convex-test:
         specifier: 'catalog:'
         version: 0.0.76(convex@1.52.0(react@19.3.1))

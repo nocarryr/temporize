@@ -28,6 +28,7 @@
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",
     "convex": "catalog:",
+    "convex-helpers": "catalog:",
     "convex-test": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-jsx-a11y-x": "catalog:",

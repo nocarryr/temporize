@@ -13,7 +13,7 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
-} from "./_generated/server";
+} from "./functions";
 import { durationBounds, durationComponent } from "./durationSpecifications";
 
 const componentValidator = durationComponent;
@@ -333,16 +333,7 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, durationId }) => {
     const ownerId = await getOwnerAndTimeline(ctx, projectId, timelineId);
-    const duration = await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
-    const reference = await ctx.db
-      .query("durationConstraints")
-      .withIndex("by_timeline_duration_entity", (q) =>
-        q.eq("timelineId", timelineId).eq("durationEntityId", duration.entityId),
-      )
-      .first();
-    if (reference !== null) {
-      throw new Error("Cannot remove a Duration referenced by a constraint.");
-    }
+    await getOwnedDuration(ctx, projectId, timelineId, durationId, ownerId);
     await ctx.db.delete(durationId);
     return null;
   },

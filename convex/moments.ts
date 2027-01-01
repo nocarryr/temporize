@@ -17,7 +17,7 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
-} from "./_generated/server";
+} from "./functions";
 import {
   momentSpecificationsForStorage,
   momentBoundEndpoint,
@@ -571,65 +571,13 @@ export const remove = mutation({
   returns: v.null(),
   handler: async (ctx, { projectId, timelineId, momentId }) => {
     const ownerId = await getOwnerId(ctx);
-    const moment = await getOwnedMoment(
+    await getOwnedMoment(
       ctx,
       projectId,
       timelineId,
       momentId,
       ownerId,
     );
-    const [subjectConstraint, referenceConstraint, startConstraint, endConstraint, boundReferences] = await Promise.all([
-      ctx.db
-        .query("momentConstraints")
-        .withIndex("by_timeline_subject_entity", (q) =>
-          q
-            .eq("timelineId", timelineId)
-            .eq("subjectEntityId", moment.entityId),
-        )
-        .first(),
-      ctx.db
-        .query("momentConstraints")
-        .withIndex("by_timeline_reference_entity", (q) =>
-          q
-            .eq("timelineId", timelineId)
-            .eq("referenceEntityId", moment.entityId),
-        )
-        .first(),
-      ctx.db
-        .query("durationConstraints")
-        .withIndex("by_timeline_start_entity", (q) =>
-          q.eq("timelineId", timelineId).eq("startEntityId", moment.entityId),
-        )
-        .first(),
-      ctx.db
-        .query("durationConstraints")
-        .withIndex("by_timeline_end_entity", (q) =>
-          q.eq("timelineId", timelineId).eq("endEntityId", moment.entityId),
-        )
-        .first(),
-      ctx.db
-        .query("momentReferences")
-        .withIndex("by_timeline_target", (q) =>
-          q.eq("timelineId", timelineId).eq("targetEntityId", moment.entityId),
-        )
-        .take(2),
-    ]);
-    if (subjectConstraint !== null || referenceConstraint !== null) {
-      throw new Error(
-        "Cannot remove Moment because it is referenced by a Moment constraint. Remove the constraint first.",
-      );
-    }
-    if (startConstraint !== null || endConstraint !== null) {
-      throw new Error(
-        "Cannot remove Moment because it is referenced by a Duration constraint. Remove the constraint first.",
-      );
-    }
-    if (boundReferences.some((reference) => reference.sourceEntityId !== moment.entityId)) {
-      throw new Error(
-        "Cannot remove Moment because it is referenced by a Moment bound. Remove the referring Moment or its bound first.",
-      );
-    }
-    await removeSourceReferences(ctx, timelineId, moment.entityId);
     await ctx.db.delete(momentId);
     return null;
   },

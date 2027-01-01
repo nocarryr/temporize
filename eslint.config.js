@@ -31,6 +31,25 @@ export default tseslint.config(
         ...globals.node,
       },
     },
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["*/_generated/server", "*/_generated/server.js"],
+              importNames: [
+                "query", "mutation", "action",
+                "internalQuery", "internalMutation", "internalAction",
+                "QueryCtx", "MutationCtx", "ActionCtx",
+                "InternalQueryCtx", "InternalMutationCtx", "InternalActionCtx",
+              ],
+              message: "Use functions.ts for query, mutation, or action",
+            },
+          ],
+        },
+      ],
+    }
   },
   {
     files: ["**/*.{ts,tsx}"],
