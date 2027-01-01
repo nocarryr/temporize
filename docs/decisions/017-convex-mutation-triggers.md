@@ -78,7 +78,13 @@ necessary for records written through bypasses or before a trigger existed.
 
 Project deletion queues Timeline deletion, which removes Duration constraints
 before Durations and removes Moment constraints and bound-reference records
-before Moments. Individual Moment and Duration deletion checks remain active.
+before Moments. The Timeline handler deletes Durations and Moments through
+`ctx.innerDb`, bypassing their individual deletion triggers after removing the
+relevant dependent records. This avoids redundant per-entity reads during the
+cascade. Direct Moment and Duration deletions through wrapped mutations still
+run their individual checks. Future handlers on those tables should account
+for this cascade bypass.
+
 Each cascade query takes at most 100 records, but the loops and their recursive
 handlers run within the originating transaction. Total reads, writes, and
 execution time remain subject to Convex transaction limits; archive record
