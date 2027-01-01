@@ -18,6 +18,7 @@ import {
   customAction,
   type CustomCtx,
 } from "convex-helpers/server/customFunctions";
+import { validateStoredDuration } from "@temporize/persistence";
 import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
 
 const triggers = new Triggers<DataModel>();
@@ -191,10 +192,13 @@ triggers.register("moments", async (ctx, change) => {
 /**
  * Trigger for Duration mutations
  *
+ * On insert or update, validates the stored specification shape.
  * On delete, rejects removal if referenced by a durationConstraint.
  */
 triggers.register("durations", async (ctx, change) => {
-  if (change.operation === "delete") {
+  if (change.operation !== "delete") {
+    validateStoredDuration(change.newDoc);
+  } else {
     const duration = change.oldDoc;
     const timelineId = duration.timelineId;
     const reference = await ctx.db
