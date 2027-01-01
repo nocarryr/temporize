@@ -79,7 +79,9 @@ triggers.register("timelines", async (ctx, change) => {
       if (durations.length === 0) {
         break;
       }
-      await Promise.all(durations.map(d => ctx.db.delete(d._id)));
+      // Note: innerDb is used intentionally to bypass triggers since the related
+      // documents are deleted separately
+      await Promise.all(durations.map(d => ctx.innerDb.delete(d._id)));
     }
     while (true) {
       const constraints = await ctx.db
@@ -107,7 +109,9 @@ triggers.register("timelines", async (ctx, change) => {
       if (moments.length === 0) {
         break;
       }
-      await Promise.all(moments.map(m => ctx.db.delete(m._id)));
+      // Note: innerDb is used intentionally to bypass triggers since the related
+      // documents are deleted separately
+      await Promise.all(moments.map(m => ctx.innerDb.delete(m._id)));
     }
   }
 });
