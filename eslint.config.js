@@ -37,7 +37,7 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ["*/_generated/server"],
+              group: ["*/_generated/server", "*/_generated/server.js"],
               importNames: [
                 "query", "mutation", "action",
                 "internalQuery", "internalMutation", "internalAction",
