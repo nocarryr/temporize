@@ -18,8 +18,197 @@ import {
   customAction,
   type CustomCtx,
 } from "convex-helpers/server/customFunctions";
+import { PROJECT_ARCHIVE_LIMITS } from "@temporize/serialization";
 
 const triggers = new Triggers<DataModel>();
+
+/**
+ * Trigger for Project mutations
+ *
+ * On delete, all project-owned timelines are removed which then
+ * cascades to the timeline trigger.
+**/
+triggers.register("projects", async (ctx, change) => {
+  if (change.operation === "delete") {
+    const projectId = change.oldDoc._id;
+    while (true) {
+      const timelines = await ctx.db
+        .query("timelines")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (timelines.length === 0) {
+        break;
+      }
+      await Promise.all(timelines.map(t => ctx.db.delete(t._id)));
+    }
+  }
+});
+
+
+
+/**
+ * Trigger for Timeline mutations
+ *
+ * On delete, all timeline-owned data is removed including:
+ *
+ * - durationConstraints
+ * - durations
+ * - momentConstraints
+ * - momentReferences
+ * - moments
+ */
+triggers.register("timelines", async (ctx, change) => {
+  if (change.operation === "delete") {
+    const timelineId = change.oldDoc._id;
+    while (true) {
+      const constraints = await ctx.db
+        .query("durationConstraints")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (constraints.length === 0) {
+        break;
+      }
+      await Promise.all(constraints.map(c => ctx.db.delete(c._id)));
+    }
+    while (true) {
+      const durations = await ctx.db
+        .query("durations")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (durations.length === 0) {
+        break;
+      }
+      await Promise.all(durations.map(d => ctx.db.delete(d._id)));
+    }
+    while (true) {
+      const constraints = await ctx.db
+        .query("momentConstraints")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (constraints.length === 0) {
+        break;
+      }
+      await Promise.all(constraints.map(c => ctx.db.delete(c._id)));
+    }
+    while (true) {
+      const references = await ctx.db
+        .query("momentReferences")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (references.length === 0) break;
+      await Promise.all(references.map(r => ctx.db.delete(r._id)));
+    }
+    while (true) {
+      const moments = await ctx.db
+        .query("moments")
+        .withIndex("by_timeline", (q) => q.eq("timelineId", timelineId))
+        .take(100);
+      if (moments.length === 0) {
+        break;
+      }
+      await Promise.all(moments.map(m => ctx.db.delete(m._id)));
+    }
+  }
+});
+
+
+/**
+ * Trigger for Moment mutations.
+ *
+ * On delete, rejects removal if a constraint or another Moment's bound
+ * references the Moment. Otherwise, deletes its outgoing bound-reference
+ * records; the referenced Moments are not deleted. Self-references are
+ * allowed and cleaned up with the outgoing references.
+ */
+triggers.register("moments", async (ctx, change) => {
+  if (change.operation === "delete") {
+    const moment = change.oldDoc;
+    const timelineId = moment.timelineId;
+    const [subjectConstraint, referenceConstraint, startConstraint, endConstraint, boundReferences] = await Promise.all([
+      ctx.db
+        .query("momentConstraints")
+        .withIndex("by_timeline_subject_entity", (q) =>
+          q
+            .eq("timelineId", timelineId)
+            .eq("subjectEntityId", moment.entityId),
+        )
+        .first(),
+      ctx.db
+        .query("momentConstraints")
+        .withIndex("by_timeline_reference_entity", (q) =>
+          q
+            .eq("timelineId", timelineId)
+            .eq("referenceEntityId", moment.entityId),
+        )
+        .first(),
+      ctx.db
+        .query("durationConstraints")
+        .withIndex("by_timeline_start_entity", (q) =>
+          q.eq("timelineId", timelineId).eq("startEntityId", moment.entityId),
+        )
+        .first(),
+      ctx.db
+        .query("durationConstraints")
+        .withIndex("by_timeline_end_entity", (q) =>
+          q.eq("timelineId", timelineId).eq("endEntityId", moment.entityId),
+        )
+        .first(),
+      ctx.db
+        .query("momentReferences")
+        .withIndex("by_timeline_target", (q) =>
+          q.eq("timelineId", timelineId).eq("targetEntityId", moment.entityId),
+        )
+        .take(2),
+    ]);
+    if (subjectConstraint !== null || referenceConstraint !== null) {
+      throw new Error(
+        "Cannot remove Moment because it is referenced by a Moment constraint. Remove the constraint first.",
+      );
+    }
+    if (startConstraint !== null || endConstraint !== null) {
+      throw new Error(
+        "Cannot remove Moment because it is referenced by a Duration constraint. Remove the constraint first.",
+      );
+    }
+    if (boundReferences.some((reference) => reference.sourceEntityId !== moment.entityId)) {
+      throw new Error(
+        "Cannot remove Moment because it is referenced by a Moment bound. Remove the referring Moment or its bound first.",
+      );
+    }
+    const references = await ctx.db
+      .query("momentReferences")
+      .withIndex("by_timeline_source", (q) =>
+        q.eq("timelineId", timelineId).eq("sourceEntityId", moment.entityId),
+      )
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords * 2 + 1);
+    if (references.length > PROJECT_ARCHIVE_LIMITS.maxRecords * 2) {
+      throw new Error("Moment contains too many bound references to remove.");
+    }
+    await Promise.all(references.map(r => ctx.db.delete(r._id)));
+  }
+});
+
+/**
+ * Trigger for Duration mutations
+ *
+ * On delete, rejects removal if referenced by a durationConstraint.
+ */
+triggers.register("durations", async (ctx, change) => {
+  if (change.operation === "delete") {
+    const duration = change.oldDoc;
+    const timelineId = duration.timelineId;
+    const reference = await ctx.db
+      .query("durationConstraints")
+      .withIndex("by_timeline_duration_entity", (q) =>
+        q.eq("timelineId", timelineId).eq("durationEntityId", duration.entityId),
+      )
+      .first();
+    if (reference !== null) {
+      throw new Error("Cannot remove a Duration referenced by a constraint.");
+    }
+  }
+});
+
 
 
 /**
