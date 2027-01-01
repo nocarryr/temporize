@@ -13,7 +13,7 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
-} from "./_generated/server";
+} from "./functions";
 import { durationBounds, durationComponent } from "./durationSpecifications";
 
 const componentValidator = durationComponent;

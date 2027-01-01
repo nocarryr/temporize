@@ -7,7 +7,7 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
-} from "./_generated/server";
+} from "./functions";
 
 const MAX_TIMELINE_NAME_LENGTH = 100;
 

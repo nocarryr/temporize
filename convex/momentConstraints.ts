@@ -15,7 +15,7 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
-} from "./_generated/server";
+} from "./functions";
 
 const relationValidator = v.union(
   v.literal("before"),

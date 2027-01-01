@@ -27,7 +27,7 @@ import {
   query,
   type MutationCtx,
   type QueryCtx,
-} from "./_generated/server";
+} from "./functions";
 import { momentSpecificationsForStorage } from "./momentSpecifications";
 
 const MAX_PROJECT_NAME_LENGTH = 100;
