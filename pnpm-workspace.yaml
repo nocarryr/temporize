@@ -42,6 +42,7 @@ catalog:
   "@convex-dev/auth": ^2.1.0
   "@edge-runtime/vm": ^5.0.0
   convex-test: ^0.0.76
+  convex-helpers: ^0.1.140
 
 minimumReleaseAgeExclude:
   - vite@8.4.4
