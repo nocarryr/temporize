@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { PlusIcon, SlidersHorizontalIcon } from "lucide-react";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
@@ -11,6 +11,7 @@ import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Separator } from "./components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { selectionKey, type WorkspaceItem, type WorkspaceSelection } from "./workspaceModel";
 import { compareSidebarChronological } from "./workspaceOrdering";
 
@@ -34,6 +35,7 @@ export function filterWorkspaceItems(items: readonly WorkspaceItem[], search: st
 
 export function WorkspaceSidebar({
   items, selected, search, onSearchChange, sort, onSortChange, onSelect, onAdd, complete, pending,
+  groupControls, groupFiltered = false,
 }: {
   items: readonly WorkspaceItem[];
   selected: WorkspaceSelection | null;
@@ -45,9 +47,12 @@ export function WorkspaceSidebar({
   onAdd: () => void;
   complete: boolean;
   pending: boolean;
+  groupControls?: ReactNode;
+  groupFiltered?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [toolsTab, setToolsTab] = useState("search-sort");
   const selectedKey = selected === null ? null : selectionKey(selected);
   const visible = filterWorkspaceItems(items, search, sort);
 
@@ -65,9 +70,10 @@ export function WorkspaceSidebar({
             <CollapsibleTrigger asChild>
               <Button
                 type="button"
-                variant={toolsOpen ? "default" : "outline"}
+                variant={toolsOpen || groupFiltered ? "default" : "outline"}
                 size="icon"
-                aria-label="Search and sort options"
+                aria-label="Search, sort, and filter options"
+                aria-description={groupFiltered ? "Group filters active" : undefined}
                 aria-expanded={toolsOpen}
               >
                 <SlidersHorizontalIcon aria-hidden="true" data-icon="inline-start" />
@@ -81,37 +87,53 @@ export function WorkspaceSidebar({
         </header>
         <CollapsibleContent>
           <div className="workspace-sidebar-tools">
-            <FieldGroup className="gap-2">
-              <Field orientation="horizontal">
-                <FieldLabel htmlFor="workspace-sidebar-search">Search<span className="sr-only"> items</span></FieldLabel>
-                <Input
-                  id="workspace-sidebar-search"
-                  type="search"
-                  value={search}
-                  onChange={(event) => onSearchChange(event.target.value)}
-                />
-              </Field>
-              <Field orientation="horizontal">
-                <FieldLabel htmlFor="workspace-sidebar-sort">Sort<span className="sr-only"> items</span></FieldLabel>
-                <NativeSelect
-                  id="workspace-sidebar-sort"
-                  className="w-full"
-                  value={sort}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value === "created" || value === "name" ||
-                        value === "type" || value === "chronology") {
-                      onSortChange(value);
-                    }
-                  }}
-                >
-                  <NativeSelectOption value="created">Creation time</NativeSelectOption>
-                  <NativeSelectOption value="chronology">Chronology</NativeSelectOption>
-                  <NativeSelectOption value="name">Name</NativeSelectOption>
-                  <NativeSelectOption value="type">Entity type</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-            </FieldGroup>
+            <Tabs value={toolsTab} onValueChange={setToolsTab}>
+              <TabsList aria-label="Inventory options" className="w-full">
+                <TabsTrigger value="search-sort">Search &amp; sort</TabsTrigger>
+                {groupControls ? (
+                  <TabsTrigger value="groups" aria-label={groupFiltered ? "Groups, filters active" : undefined}>
+                    Groups
+                    {groupFiltered ? (
+                      <span className="size-1.5 rounded-full bg-foreground" aria-hidden="true" />
+                    ) : null}
+                  </TabsTrigger>
+                ) : null}
+              </TabsList>
+              <TabsContent value="search-sort" className="workspace-search-sort">
+                <FieldGroup className="gap-2">
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="workspace-sidebar-search">Search<span className="sr-only"> items</span></FieldLabel>
+                    <Input
+                      id="workspace-sidebar-search"
+                      type="search"
+                      value={search}
+                      onChange={(event) => onSearchChange(event.target.value)}
+                    />
+                  </Field>
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="workspace-sidebar-sort">Sort<span className="sr-only"> items</span></FieldLabel>
+                    <NativeSelect
+                      id="workspace-sidebar-sort"
+                      className="w-full"
+                      value={sort}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === "created" || value === "name" ||
+                            value === "type" || value === "chronology") {
+                          onSortChange(value);
+                        }
+                      }}
+                    >
+                      <NativeSelectOption value="created">Creation time</NativeSelectOption>
+                      <NativeSelectOption value="chronology">Chronology</NativeSelectOption>
+                      <NativeSelectOption value="name">Name</NativeSelectOption>
+                      <NativeSelectOption value="type">Entity type</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                </FieldGroup>
+              </TabsContent>
+              {groupControls ? <TabsContent value="groups">{groupControls}</TabsContent> : null}
+            </Tabs>
           </div>
         </CollapsibleContent>
       </Collapsible>
@@ -122,7 +144,9 @@ export function WorkspaceSidebar({
       ) : null}
       <div className="workspace-inventory" ref={listRef}>
         {visible.length === 0 ? (
-          <p className="muted">{search.trim() ? "No matching items." : complete ? "No items yet." : "Loading items..."}</p>
+          <p className="muted">{search.trim() ? "No matching items."
+            : !complete ? "Loading items..."
+              : groupFiltered ? "No items match the selected groups." : "No items yet."}</p>
         ) : visible.map((item, index) => (
           <Fragment key={item.key}>
             {index > 0 && <Separator />}

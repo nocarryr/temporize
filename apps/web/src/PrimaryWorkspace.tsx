@@ -13,14 +13,26 @@ import {
   MomentWorkspaceEditor,
 } from "./MomentWorkspaceEditor";
 import { Button } from "./components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger,
+} from "./components/ui/dialog";
+import { GroupAssignment } from "./GroupAssignment";
+import { GroupManager } from "./GroupManager";
 import { WorkspaceCreateDialog, type WorkspaceCreateType } from "./WorkspaceCreateDialog";
 import { WorkspaceFrame } from "./WorkspaceFrame";
 import { WorkspaceGraph } from "./WorkspaceGraph";
+import { WorkspaceGroupFilters } from "./WorkspaceGroupFilters";
 import { WorkspaceItemDetail } from "./WorkspaceItemDetail";
 import { filterWorkspaceItems, WorkspaceSidebar, type WorkspaceSort } from "./WorkspaceSidebar";
 import { projectTimeline } from "./timelineProjection";
 import { useWorkspaceData } from "./useWorkspaceData";
+import { useProjectGroups } from "./useProjectGroups";
 import { projectWorkspace, selectionKey, type WorkspaceItem, type WorkspaceSelection } from "./workspaceModel";
+import {
+  deriveWorkspaceGroupAvailability,
+  filterWorkspaceByGroups,
+  type WorkspaceGroupFilter,
+} from "./workspaceGroupFilter";
 
 type Creation = WorkspaceCreateType | "order" | "duration-relationship";
 
@@ -32,6 +44,7 @@ export function PrimaryWorkspace({
   onBack: () => void;
 }) {
   const { moments, orders, durations, durationConstraints, complete } = useWorkspaceData(project, timeline);
+  const groups = useProjectGroups(project._id);
   const [selected, setSelected] = useState<WorkspaceSelection | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [awaitingCreated, setAwaitingCreated] = useState<WorkspaceSelection | null>(null);
@@ -39,8 +52,12 @@ export function PrimaryWorkspace({
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [groupManagerOpen, setGroupManagerOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<WorkspaceSort>("created");
+  const [groupFilter, setGroupFilter] = useState<WorkspaceGroupFilter>({
+    groupIds: new Set(), unassigned: false,
+  });
 
   const analysis = useMemo(() => {
     if (!complete) return { result: null, error: null };
@@ -99,6 +116,25 @@ export function PrimaryWorkspace({
     [analysis.result, analysis.error, project.ownerId, project._id, timeline._id,
       moments.results, durations.results, orders.results, durationConstraints.results, momentResolutions],
   );
+  const scopedMoments = useMemo(() => moments.results.filter((item) =>
+    item.ownerId === project.ownerId && item.projectId === project._id &&
+    item.timelineId === timeline._id), [moments.results, project.ownerId, project._id, timeline._id]);
+  const scopedDurations = useMemo(() => durations.results.filter((item) =>
+    item.ownerId === project.ownerId && item.projectId === project._id &&
+    item.timelineId === timeline._id), [durations.results, project.ownerId, project._id, timeline._id]);
+  const groupAvailability = useMemo(() => deriveWorkspaceGroupAvailability({
+    moments: scopedMoments, durations: scopedDurations,
+  }), [scopedMoments, scopedDurations]);
+  const groupFilterInput = useMemo(() => ({
+    projection, moments: scopedMoments, durations: scopedDurations,
+    momentConstraints: orders.results, durationConstraints: durationConstraints.results,
+    model: analysis.result ?? undefined,
+  }), [projection, scopedMoments, scopedDurations, orders.results, durationConstraints.results, analysis.result]);
+  const filteredProjection = useMemo(() => filterWorkspaceByGroups({
+    ...groupFilterInput, filter: groupFilter,
+  }), [groupFilterInput, groupFilter]);
+  const groupFiltered = groupFilter.groupIds.size > 0 || groupFilter.unassigned;
+  const groupFilterKey = JSON.stringify([groupFilter.unassigned, ...[...groupFilter.groupIds].sort()]);
   const selectedKey = selected === null ? null : selectionKey(selected);
   const selectedItem = projection.items.find((item) => item.key === selectedKey);
   const awaitingKey = awaitingCreated === null ? null : selectionKey(awaitingCreated);
@@ -110,7 +146,10 @@ export function PrimaryWorkspace({
     setSearch((current) =>
       filterWorkspaceItems([selectedItem], current, "created").length ? current : "",
     );
-  }, [awaitingKey, selectedItem]);
+    if (!filteredProjection.items.some((item) => item.key === awaitingKey)) {
+      setGroupFilter({ groupIds: new Set(), unassigned: false });
+    }
+  }, [awaitingKey, selectedItem, filteredProjection.items]);
 
   useEffect(() => {
     if (selected === null || selectedItem !== undefined || analysis.result === null || waitingForCreated || dirty) return;
@@ -135,11 +174,44 @@ export function PrimaryWorkspace({
   const canLeave = useCallback(() =>
     !pending && (!dirty || window.confirm("Discard your unsaved changes?")), [dirty, pending]);
 
+  useEffect(() => {
+    if (!complete || groups.status !== "Exhausted") return;
+    setGroupFilter((current) => {
+      const groupIds = new Set([...current.groupIds].filter((id) => groupAvailability.groupIds.has(id)));
+      const unassigned = current.unassigned && groupAvailability.unassigned;
+      if (groupIds.size === current.groupIds.size && unassigned === current.unassigned) return current;
+      return { groupIds, unassigned };
+    });
+  }, [complete, groups.status, groupAvailability]);
+
+  useEffect(() => {
+    if (!complete || selectedKey === null || selectedItem === undefined || waitingForCreated ||
+        dirty || pending || filteredProjection.items.some((item) => item.key === selectedKey)) return;
+    setEditingKey(null);
+    setSelected(null);
+  }, [complete, selectedKey, selectedItem, waitingForCreated, dirty, pending, filteredProjection.items]);
+
+  const changeGroupFilter = useCallback((next: WorkspaceGroupFilter) => {
+    const nextProjection = filterWorkspaceByGroups({ ...groupFilterInput, filter: next });
+    const hidesSelection = selectedKey !== null && selectedItem !== undefined &&
+      !nextProjection.items.some((item) => item.key === selectedKey);
+    if (hidesSelection) {
+      if (!canLeave()) return;
+      setDirty(false);
+      setEditingKey(null);
+      setSelected(null);
+      setAwaitingCreated(null);
+    }
+    setGroupFilter(next);
+  }, [groupFilterInput, selectedKey, selectedItem, canLeave]);
+
   const select = useCallback((next: WorkspaceSelection, reveal: boolean) => {
-    const hidden = reveal && !filterWorkspaceItems(projection.items, search, sort)
+    const hidden = reveal && !filterWorkspaceItems(filteredProjection.items, search, sort)
       .some((item) => item.key === selectionKey(next));
+    const groupHidden = reveal && !filteredProjection.items.some((item) => item.key === selectionKey(next));
     if (creation === null && selectedKey === selectionKey(next)) {
       if (hidden) setSearch("");
+      if (groupHidden) setGroupFilter({ groupIds: new Set(), unassigned: false });
       return;
     }
     if (!canLeave()) return;
@@ -149,7 +221,8 @@ export function PrimaryWorkspace({
     setEditingKey(null);
     setSelected(next);
     if (hidden) setSearch("");
-  }, [canLeave, creation, projection.items, search, selectedKey, sort]);
+    if (groupHidden) setGroupFilter({ groupIds: new Set(), unassigned: false });
+  }, [canLeave, creation, filteredProjection.items, search, selectedKey, sort]);
 
   function chooseCreation(type: WorkspaceCreateType) {
     if (!canLeave()) return;
@@ -260,10 +333,30 @@ export function PrimaryWorkspace({
   return (
     <>
       <WorkspaceFrame
-        sidebar={<WorkspaceSidebar items={projection.items} selected={selected}
+        sidebar={<WorkspaceSidebar items={filteredProjection.items} selected={selected}
           search={search} onSearchChange={setSearch} sort={sort} onSortChange={setSort}
           onSelect={(next) => select(next, false)} onAdd={() => setCreateDialogOpen(true)}
-          complete={complete} pending={pending} />}
+          complete={complete} pending={pending} groupFiltered={groupFiltered}
+          groupControls={<div className="workspace-group-controls">
+            <WorkspaceGroupFilters groups={groups.results} available={groupAvailability}
+              selected={groupFilter} onChange={changeGroupFilter} disabled={pending} />
+            <Dialog open={groupManagerOpen} onOpenChange={(open) => {
+              if (!pending) setGroupManagerOpen(open);
+            }}>
+              <DialogTrigger asChild>
+                <Button type="button" variant="outline" size="sm" disabled={pending}>
+                  Manage groups
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="workspace-group-dialog" showCloseButton={!pending}>
+                <DialogHeader>
+                  <DialogTitle>Manage project groups</DialogTitle>
+                  <DialogDescription>Groups are shared across this project&apos;s timelines.</DialogDescription>
+                </DialogHeader>
+                <GroupManager projectId={project._id} onPendingChange={setPending} />
+              </DialogContent>
+            </Dialog>
+          </div>} />}
         editor={
           <section className="workspace-detail" aria-label="Item detail">
             <header className="workspace-detail-header">
@@ -295,7 +388,19 @@ export function PrimaryWorkspace({
                   Overall temporal consistency could not be determined.
                 </p>
               ) : null}
+              {selectedKey !== null && selectedItem !== undefined && groupFiltered &&
+              !filteredProjection.items.some((item) => item.key === selectedKey) ? (
+                <p role="status">This item is hidden by the active group filters.</p>
+              ) : null}
               {editor}
+              {creation === null && selectedItem !== undefined && editingKey !== selectedKey &&
+              (selected?.kind === "moment" || selected?.kind === "duration") ? (
+                <GroupAssignment projectId={project._id} selection={selected}
+                  currentGroupId={selected.kind === "moment"
+                    ? scopedMoments.find((moment) => moment._id === selected.id)?.groupId
+                    : scopedDurations.find((duration) => duration._id === selected.id)?.groupId}
+                  onPendingChange={setPending} />
+              ) : null}
             </div>
           </section>
         }
@@ -306,8 +411,8 @@ export function PrimaryWorkspace({
             </header>
             <div className="workspace-graph-body">
               {analysis.result !== null ? (
-                <WorkspaceGraph nodes={projection.nodes} links={projection.links} selected={selected}
-                  onSelect={(next) => select(next, true)} incomplete={false} />
+                <WorkspaceGraph nodes={filteredProjection.nodes} links={filteredProjection.links} selected={selected}
+                  onSelect={(next) => select(next, true)} incomplete={false} groupFilterKey={groupFilterKey} />
               ) : analysis.error !== null ? (
                 <p role="status">Graph unavailable because temporal analysis failed.</p>
               ) : (

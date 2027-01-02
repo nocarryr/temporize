@@ -10,12 +10,19 @@ import type { GraphNode, WorkspaceSelection } from "./workspaceModel";
 const mocks = vi.hoisted(() => ({
   data: {},
   mutations: {} as Record<string, ReturnType<typeof vi.fn>>,
+  groups: [] as Doc<"groups">[],
+  groupStatus: "Exhausted",
 }));
 
 vi.mock("./useWorkspaceData", () => ({ useWorkspaceData: () => mocks.data }));
 vi.mock("convex/react", () => ({
   useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
     mocks.mutations[getFunctionName(reference)] ?? vi.fn(),
+  usePaginatedQuery: () => ({
+    results: mocks.groups,
+    status: mocks.groupStatus,
+    loadMore: vi.fn(),
+  }),
 }));
 vi.mock("./WorkspaceFrame", () => ({
   WorkspaceFrame: ({ sidebar, editor, graph }: {
@@ -23,9 +30,10 @@ vi.mock("./WorkspaceFrame", () => ({
   }) => <div>{sidebar}{editor}{graph}</div>,
 }));
 vi.mock("./WorkspaceGraph", () => ({
-  WorkspaceGraph: ({ nodes, onSelect, incomplete }: {
-    nodes: GraphNode[]; onSelect: (selection: WorkspaceSelection) => void; incomplete: boolean;
-  }) => <div><span>{incomplete ? "Graph pages incomplete" : "All graph data loaded."}</span>{nodes.map((node) => node.selection ? (
+  WorkspaceGraph: ({ nodes, onSelect, incomplete, groupFilterKey }: {
+    nodes: GraphNode[]; onSelect: (selection: WorkspaceSelection) => void; incomplete: boolean; groupFilterKey: string;
+  }) => <div data-testid="workspace-graph" data-group-filter={groupFilterKey}>
+    <span>{incomplete ? "Graph pages incomplete" : "All graph data loaded."}</span>{nodes.map((node) => node.selection ? (
     <button key={node.id} type="button" onClick={() => {
       if (node.selection) onSelect(node.selection);
     }}>Graph {node.label}</button>
@@ -103,13 +111,15 @@ function workspace(
 }
 
 function expandWorkspaceControls() {
-  const trigger = screen.getByRole("button", { name: "Search and sort options" });
+  const trigger = screen.getByRole("button", { name: "Search, sort, and filter options" });
   if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
 }
 
 beforeEach(() => {
   setData([alpha, beta]);
   mocks.mutations = {};
+  mocks.groups = [];
+  mocks.groupStatus = "Exhausted";
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -1325,5 +1335,128 @@ describe("primary workspace", () => {
       await Promise.resolve();
     });
     expect(await screen.findByText(/Created successfully/)).toBeTruthy();
+  });
+
+  it("uses the same group filter for inventory and graph without altering relationships", () => {
+    const group = { _id: "group-one", projectId: project._id, name: "One" } as Doc<"groups">;
+    mocks.groups = [group];
+    const grouped = { ...alpha, groupId: group._id };
+    const order = {
+      _id: "order", ...scope, constraintId: "order", subjectEntityId: "a",
+      referenceEntityId: "b", relation: "before", createdAt: 3, updatedAt: 3,
+      provenance: { kind: "authored" },
+    } as Doc<"momentConstraints">;
+    setData([grouped, beta], [order]);
+    render(workspace());
+    const graph = screen.getByTestId("workspace-graph");
+    const allGroupsKey = graph.getAttribute("data-group-filter");
+    expandWorkspaceControls();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+    fireEvent.click(screen.getByLabelText("One"));
+    expect(graph.getAttribute("data-group-filter")).not.toBe(allGroupsKey);
+    expect(screen.getByRole("button", { name: "Graph Alpha" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Graph Beta" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Graph Alpha is before Beta" })).toBeNull();
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    expect(within(inventory).getByRole("button", { name: /Alpha/ })).toBeTruthy();
+    expect(within(inventory).queryByRole("button", { name: /Beta/ })).toBeNull();
+    const options = screen.getByRole("button", { name: "Search, sort, and filter options" });
+    fireEvent.click(options);
+    expect(screen.queryByLabelText("One")).toBeNull();
+    expect(options.getAttribute("aria-description")).toBe("Group filters active");
+    expect(screen.queryByRole("button", { name: "Graph Beta" })).toBeNull();
+    expandWorkspaceControls();
+    expect(screen.getByRole("tab", { name: "Groups, filters active" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText("One")).toHaveProperty("checked", true);
+    fireEvent.click(screen.getByRole("tab", { name: "Search & sort" }));
+    expect(screen.getByRole("tab", { name: "Groups, filters active" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups, filters active" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(graph.getAttribute("data-group-filter")).toBe(allGroupsKey);
+    expect(screen.getByRole("button", { name: "Graph Beta" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Graph Alpha is before Beta" })).toBeTruthy();
+  });
+
+  it("keeps a dirty editor and filter unchanged when hiding it is cancelled", () => {
+    const group = { _id: "group-one", projectId: project._id, name: "One" } as Doc<"groups">;
+    mocks.groups = [group];
+    setData([{ ...alpha, groupId: group._id }, beta]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(workspace());
+    const graph = screen.getByTestId("workspace-graph");
+    const allGroupsKey = graph.getAttribute("data-group-filter");
+    fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Draft" } });
+    expandWorkspaceControls();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+    fireEvent.click(screen.getByLabelText("One"));
+    expect(confirm).toHaveBeenCalled();
+    expect(graph.getAttribute("data-group-filter")).toBe(allGroupsKey);
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Draft");
+    expect(screen.getByLabelText("One")).toHaveProperty("checked", false);
+    expect(screen.getByRole("button", { name: "Graph Beta" })).toBeTruthy();
+  });
+
+  it("waits for complete data before pruning a filter whose group disappeared", async () => {
+    const group = { _id: "group-one", projectId: project._id, name: "One" } as Doc<"groups">;
+    mocks.groups = [group];
+    setData([{ ...alpha, groupId: group._id }, beta]);
+    const view = render(workspace());
+    expandWorkspaceControls();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+    fireEvent.click(screen.getByLabelText("One"));
+    setData([beta], [], [], [], false);
+    mocks.groupStatus = "LoadingMore";
+    view.rerender(workspace());
+    expect(screen.getByRole("tab", { name: "Groups, filters active" })).toBeTruthy();
+    setData([beta]);
+    mocks.groupStatus = "Exhausted";
+    view.rerender(workspace());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Groups" })).toBeTruthy());
+  });
+
+  it("preserves dirty edits when a reactive group reassignment hides the item", () => {
+    const group = { _id: "group-one", projectId: project._id, name: "One" } as Doc<"groups">;
+    mocks.groups = [group];
+    setData([{ ...alpha, groupId: group._id }, beta]);
+    const view = render(workspace());
+    expandWorkspaceControls();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+    fireEvent.click(screen.getByLabelText("Unassigned"));
+    fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "Draft" } });
+    setData([{ ...alpha, groupId: group._id }, { ...beta, groupId: group._id }, moment("c", "Unassigned", 4)]);
+    view.rerender(workspace());
+    expect(screen.getByText("This item is hidden by the active group filters.")).toBeTruthy();
+    expect(screen.getByLabelText("Moment name")).toHaveProperty("value", "Draft");
+    expect(screen.queryByRole("button", { name: "Graph Beta" })).toBeNull();
+  });
+
+  it("allows grouping a selected entity and blocks navigation while saving", async () => {
+    const group = { _id: "group-one", projectId: project._id, name: "One" } as Doc<"groups">;
+    mocks.groups = [group];
+    let finish: (value: null) => void = () => { throw new Error("Missing resolver"); };
+    const assign = vi.fn().mockReturnValue(new Promise<null>((resolve) => { finish = resolve; }));
+    mocks.mutations["groups:assignMoment"] = assign;
+    render(workspace());
+    fireEvent.click(screen.getByRole("button", { name: "Graph Alpha" }));
+    fireEvent.change(screen.getByLabelText("Group for moment"), { target: { value: group._id } });
+    expect(assign).toHaveBeenCalledWith({ projectId: project._id, momentId: alpha._id, groupId: group._id });
+    expect(screen.getByRole("button", { name: "Back to timelines" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
+    expect(screen.getByRole("heading", { name: "Alpha", level: 2 })).toBeTruthy();
+    await act(async () => { finish(null); await Promise.resolve(); });
+    expect(screen.getByRole("button", { name: "Back to timelines" })).toHaveProperty("disabled", false);
+  });
+
+  it("opens project group management from the workspace", () => {
+    render(workspace());
+    expandWorkspaceControls();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage groups" }));
+    expect(screen.getByRole("dialog", { name: "Manage project groups" })).toBeTruthy();
+    expect(screen.getByLabelText("Group name")).toBeTruthy();
   });
 });

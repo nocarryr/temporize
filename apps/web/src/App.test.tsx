@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +14,7 @@ const queryState = vi.hoisted(() => ({
 }));
 
 const authState = vi.hoisted(() => ({ pending: false }));
+const mutations = vi.hoisted(() => ({} as Record<string, ReturnType<typeof vi.fn>>));
 
 vi.mock("@convex-dev/auth/react", () => ({
   useAuthActions: () => ({ signOut: vi.fn() }),
@@ -33,7 +36,8 @@ vi.mock("convex/react", () => ({
   AuthLoading: () => null,
   Unauthenticated: () => null,
   useConvex: () => ({ query: vi.fn() }),
-  useMutation: () => vi.fn(),
+  useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
+    mutations[getFunctionName(reference)] ?? vi.fn(),
   usePaginatedQuery: () => ({
     results: queryState.results,
     status: queryState.status,
@@ -48,6 +52,7 @@ describe("App", () => {
     queryState.results = [];
     queryState.status = "Exhausted";
     authState.pending = false;
+    for (const key of Object.keys(mutations)) delete mutations[key];
   });
 
   it("renders authentication controls with shared primitives and pending labels", () => {
@@ -135,5 +140,56 @@ describe("App", () => {
     expect(markup).toContain('aria-label="Open Main timeline"');
     expect(markup).toContain('aria-label="Delete Main timeline"');
     expect(markup).toContain("Delete");
+    expect(markup).toContain("Project groups");
+    expect(markup).toContain("Create group");
+  });
+
+  it("collapses project groups by default and preserves drafts when toggled", async () => {
+    const user = userEvent.setup();
+    const project: Doc<"projects"> = {
+      _id: "project-1" as Id<"projects">,
+      _creationTime: 1,
+      ownerId: "user-1" as Id<"users">,
+      name: "A project",
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    render(<TimelineManager project={project} onBack={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: "Project groups" });
+
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("textbox", { name: "Group name" })).toBeNull();
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await user.type(screen.getByRole("textbox", { name: "Group name" }), "Draft group");
+    await user.click(trigger);
+    expect(screen.queryByRole("textbox", { name: "Group name" })).toBeNull();
+    await user.click(trigger);
+    expect(screen.getByRole("textbox", { name: "Group name" })).toHaveProperty("value", "Draft group");
+  });
+
+  it("prevents collapsing project groups while a request is pending", async () => {
+    let finish: () => void = () => { throw new Error("Missing resolver"); };
+    mutations["groups:create"] = vi.fn().mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    const project: Doc<"projects"> = {
+      _id: "project-1" as Id<"projects">,
+      _creationTime: 1,
+      ownerId: "user-1" as Id<"users">,
+      name: "A project",
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    render(<TimelineManager project={project} onBack={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: "Project groups" });
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByRole("textbox", { name: "Group name" }), { target: { value: "Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create group" }));
+
+    expect(trigger).toHaveProperty("disabled", true);
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { finish(); await Promise.resolve(); });
+    await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   });
 });
