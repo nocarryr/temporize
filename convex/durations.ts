@@ -27,6 +27,7 @@ const durationValidator = v.object({
   ownerId: v.id("users"),
   projectId: v.id("projects"),
   timelineId: v.id("timelines"),
+  groupId: v.optional(v.id("groups")),
   entityId: v.string(),
   name: v.string(),
   components: v.optional(v.array(componentValidator)),

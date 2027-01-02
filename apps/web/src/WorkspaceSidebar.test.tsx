@@ -124,7 +124,7 @@ describe("workspace inventory", () => {
     expect(screen.getByText("Duration").getAttribute("data-variant")).toBe("duration");
     expect(screen.getByText("Duration relationship").getAttribute("data-variant")).toBe("relationship");
     expect(container.querySelectorAll('.workspace-inventory [data-slot="separator"]')).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: "Search and sort options" }));
+    await user.click(screen.getByRole("button", { name: "Search, sort, and filter options" }));
     await user.type(screen.getByLabelText("Search items"), "Delay");
     expect(screen.getByRole("button", { name: /Delay/ })).toBeTruthy();
     expect(container.querySelectorAll('.workspace-inventory [data-slot="separator"]')).toHaveLength(0);
@@ -150,7 +150,7 @@ describe("workspace inventory", () => {
   it("starts collapsed and toggles the controls from the keyboard", async () => {
     const user = userEvent.setup();
     render(<ControlsHarness items={items} />);
-    const trigger = screen.getByRole("button", { name: "Search and sort options" });
+    const trigger = screen.getByRole("button", { name: "Search, sort, and filter options" });
 
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(trigger.getAttribute("data-variant")).toBe("outline");
@@ -160,6 +160,35 @@ describe("workspace inventory", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(trigger.getAttribute("data-variant")).toBe("default");
     expect(screen.getByLabelText("Search items")).toBeTruthy();
+  });
+
+  it("separates group controls into a keyboard-accessible tab and retains it when reopened", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceSidebar
+      items={items} selected={null} search="" sort="created" complete pending={false}
+      onSearchChange={() => undefined} onSortChange={() => undefined}
+      onSelect={() => undefined} onAdd={() => undefined}
+      groupFiltered groupControls={<button type="button">Group controls</button>}
+    />);
+    const trigger = screen.getByRole("button", { name: "Search, sort, and filter options" });
+    expect(screen.queryByRole("button", { name: "Group controls" })).toBeNull();
+    expect(trigger.getAttribute("data-variant")).toBe("default");
+    expect(trigger.getAttribute("aria-description")).toBe("Group filters active");
+    await user.click(trigger);
+    const searchTab = screen.getByRole("tab", { name: "Search & sort" });
+    const groupsTab = screen.getByRole("tab", { name: "Groups, filters active" });
+    expect(searchTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Group controls" })).toBeNull();
+    searchTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(groupsTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "Group controls" })).toBeTruthy();
+    expect(screen.queryByLabelText("Search items")).toBeNull();
+    await user.click(trigger);
+    expect(screen.queryByRole("button", { name: "Group controls" })).toBeNull();
+    await user.click(trigger);
+    expect(screen.getByRole("tab", { name: "Groups, filters active" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "Group controls" })).toBeTruthy();
   });
 
   it("keeps the add action label accessible with a decorative icon", async () => {
@@ -182,7 +211,7 @@ describe("workspace inventory", () => {
   it("retains search and sort state when reopened", async () => {
     const user = userEvent.setup();
     render(<ControlsHarness items={items} />);
-    const trigger = screen.getByRole("button", { name: "Search and sort options" });
+    const trigger = screen.getByRole("button", { name: "Search, sort, and filter options" });
     await user.click(trigger);
     await user.type(screen.getByLabelText("Search items"), "bounded");
     await user.selectOptions(screen.getByLabelText("Sort items"), "name");
@@ -224,7 +253,7 @@ describe("workspace inventory", () => {
       }),
     }).items;
     const { container } = render(<ControlsHarness items={datedItems} />);
-    const trigger = screen.getByRole("button", { name: "Search and sort options" });
+    const trigger = screen.getByRole("button", { name: "Search, sort, and filter options" });
     const inventoryNames = () =>
       [...container.querySelectorAll(".workspace-inventory-item .workspace-item-name")]
         .map((element) => element.textContent);

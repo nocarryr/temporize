@@ -2,16 +2,15 @@
 
 ## Status
 
-Version 5 is implemented in serialization and Convex import/export. Versions 1
-through 4 remain accepted for backward compatibility. Convex exports version 5
-when unresolved Durations are present, otherwise version 4 for bounded
-Durations, version 3 for newer Moment specifications, or version 2 for legacy
-exact-only records.
+Version 7 is implemented in serialization and Convex import/export. Versions 1
+through 6 remain accepted for backward compatibility. Convex exports the
+lowest compatible version unless any group exists, in which case it exports
+version 7, including when every group is empty.
 
 ## Decisions
 
-- Use the `temporize-project` format discriminator and explicit versions `1`,
-  `2`, `3`, `4`, and `5`.
+- Use the `temporize-project` format discriminator and explicit versions `1`
+  through `7`.
 - Versions 1 and 2 store exact date-only Moments with one authored
   specification each, and same-timeline order-only constraints.
 - Version 2 keeps the version-1 records unchanged and additionally requires
@@ -27,6 +26,15 @@ exact-only records.
   maximum, or both, including each ordered expression and endpoint inclusivity.
 - Version 5 also preserves explicitly unresolved calendar Durations without
   inventing an expression or replacing authored data with derived results.
+- Version 6 also preserves direct Moment duration specifications and
+  relationship offsets.
+- Version 7 adds independent project group definitions and optional group-name
+  assignments on Moments and Durations. Empty groups are retained, and the
+  assignment is organizational only; group membership is never part of the
+  temporal domain model.
+- Group names are project-local identity for archive references. Import creates
+  definitions before entities and resolves assignments transactionally. Group
+  database IDs are never serialized.
 - Preserve domain entity, assertion, and constraint IDs plus authored
   provenance, including the optional authored source. Exclude Convex IDs,
   owner IDs, and persistence timestamps.
@@ -35,14 +43,16 @@ exact-only records.
 - Reject unsupported fields, malformed records, duplicate domain IDs, invalid
   dates, and references outside their timeline rather than silently dropping
   information.
-- Require domain IDs to be unique across every project record. Bound one
-  archive to 1,000 combined records (including durations and duration
-  constraints in version 2) and 500,000 UTF-8 bytes. The serializer enforces
-  both limits, and Convex export bounds database reads to the same record cap.
+- Require domain IDs to be unique across every project record. Reject duplicate
+  or empty group names and group references not defined in the same project.
+  Bound one archive to 1,000 combined records (including group definitions,
+  durations, specifications, and duration constraints where applicable) and
+  500,000 UTF-8 bytes. The serializer enforces both limits, and Convex export
+  bounds database reads to the same record cap.
 
 ## Consequences
 
-Versions 1 through 4 remain backward-compatible import contracts. The workspace
+Versions 1 through 6 remain backward-compatible import contracts. The workspace
 can create unresolved Moments, edit existing assertions as literal or
 same-timeline reference bounds, and convert a single bounded assertion to
 exact or unresolved. Multiple assertions remain independently editable as

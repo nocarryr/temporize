@@ -17,7 +17,7 @@ import {
   type PortableTimelineV2,
   type PortableTimelineV4,
   type PortableTimelineV5,
-  type PortableTimelineV6,
+  type PortableTimelineV7,
 } from "@temporize/serialization";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
@@ -88,6 +88,28 @@ async function getOwnedProject(
   return project;
 }
 
+function requireGroupName(
+  groups: ReadonlyMap<Id<"groups">, { readonly name: string }>,
+  groupId: Id<"groups">,
+) {
+  const group = groups.get(groupId);
+  if (group === undefined) {
+    throw new Error("Project archive contains a group assignment outside its project.");
+  }
+  return group.name;
+}
+
+function requireGroupId(
+  groups: ReadonlyMap<string, Id<"groups">>,
+  name: string,
+) {
+  const groupId = groups.get(name);
+  if (groupId === undefined) {
+    throw new Error(`Imported archive group "${name}" was not created.`);
+  }
+  return groupId;
+}
+
 export const list = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
@@ -114,11 +136,21 @@ export const exportArchive = query({
     }
 
     const project = await getOwnedProject(ctx, projectId, ownerId);
+    const groups = await ctx.db
+      .query("groups")
+      .withIndex("by_project_name", (q) => q.eq("projectId", projectId))
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords + 1);
+    let recordCount = groups.length;
+    if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
+      throw new Error(
+        `Project archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit.`,
+      );
+    }
     const timelines = await ctx.db
       .query("timelines")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
-      .take(PROJECT_ARCHIVE_LIMITS.maxRecords + 1);
-    let recordCount = timelines.length;
+      .take(PROJECT_ARCHIVE_LIMITS.maxRecords - recordCount + 1);
+    recordCount += timelines.length;
     if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
       throw new Error(
         `Project archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit.`,
@@ -171,6 +203,10 @@ export const exportArchive = query({
 
     const timelineIds = new Set(timelines.map(({ _id }) => _id));
     if (
+      groups.some(
+        ({ ownerId: recordOwnerId, projectId: recordProjectId }) =>
+          recordOwnerId !== ownerId || recordProjectId !== projectId,
+      ) ||
       timelines.some(({ ownerId: recordOwnerId }) => recordOwnerId !== ownerId) ||
       moments.some(
         ({ ownerId: recordOwnerId, projectId: recordProjectId }) =>
@@ -191,6 +227,14 @@ export const exportArchive = query({
     ) {
       throw new Error("Project archive contains records owned by another user.");
     }
+    const groupById = new Map(groups.map((group) => [group._id, group]));
+    if (
+      [...moments, ...durations].some(
+        ({ groupId }) => groupId !== undefined && !groupById.has(groupId),
+      )
+    ) {
+      throw new Error("Project archive contains a group assignment outside its project.");
+    }
     if (
       moments.some(({ timelineId }) => !timelineIds.has(timelineId)) ||
       momentConstraints.some(({ timelineId }) => !timelineIds.has(timelineId)) ||
@@ -204,7 +248,7 @@ export const exportArchive = query({
     const momentConstraintsByTimeline = groupByTimeline(momentConstraints);
     const durationsByTimeline = groupByTimeline(durations);
     const durationConstraintsByTimeline = groupByTimeline(durationConstraints);
-    const portableTimelines: PortableTimelineV6[] = timelines.map((timeline) => {
+    const portableTimelines: PortableTimelineV7[] = timelines.map((timeline) => {
       const timelineMoments = momentsByTimeline.get(timeline._id) ?? [];
       const timelineMomentConstraints =
         momentConstraintsByTimeline.get(timeline._id) ?? [];
@@ -214,15 +258,34 @@ export const exportArchive = query({
 
       return {
         name: timeline.name,
-        moments: timelineMoments.map(toMomentEntity),
+        moments: timelineMoments.map((moment) => ({
+          ...toMomentEntity(moment),
+          ...(moment.groupId === undefined
+            ? {}
+            : { group: requireGroupName(groupById, moment.groupId) }),
+        })),
         constraints: timelineMomentConstraints.map(toMomentConstraint),
-        durations: timelineDurations.map(toCalendarDuration),
+        durations: timelineDurations.map((duration) => ({
+          ...toCalendarDuration(duration),
+          ...(duration.groupId === undefined
+            ? {}
+            : { group: requireGroupName(groupById, duration.groupId) }),
+        })),
         durationConstraints: timelineDurationConstraints.map(
           toDurationConstraint,
         ),
       };
     });
 
+    if (groups.length > 0) {
+      return stringifyProjectArchive({
+        format: "temporize-project",
+        version: 7,
+        name: project.name,
+        groups: groups.map(({ name }) => ({ name })),
+        timelines: portableTimelines,
+      });
+    }
     if (moments.some((moment) => moment.duration !== undefined ||
         (moment.specifications ?? []).some((specification) => specification.kind === "bounded" &&
           [specification.range.minimum, specification.range.maximum].some((endpoint) =>
@@ -270,6 +333,20 @@ export const importArchive = mutation({
       updatedAt: now,
     });
 
+    const groupIds = new Map<string, Id<"groups">>();
+    if (archive.version === 7) {
+      for (const group of archive.groups) {
+        const groupId = await ctx.db.insert("groups", {
+          ownerId,
+          projectId,
+          name: group.name,
+          createdAt: now,
+          updatedAt: now,
+        });
+        groupIds.set(group.name, groupId);
+      }
+    }
+
     for (const timeline of archive.timelines) {
       const timelineId = await ctx.db.insert("timelines", {
         ownerId,
@@ -308,6 +385,11 @@ export const importArchive = mutation({
               : {}),
           ...(archive.version >= 6 && moment.duration !== undefined
             ? { duration: copyMomentDuration(moment.duration) }
+            : {}),
+          ...(archive.version >= 7 &&
+          "group" in moment &&
+          moment.group !== undefined
+            ? { groupId: requireGroupId(groupIds, moment.group) }
             : {}),
           createdAt: now,
           updatedAt: now,
@@ -367,6 +449,11 @@ export const importArchive = mutation({
                 ? { bounds: copyDurationBounds(duration.bounds) }
                 : { components: [...duration.expression.components] }),
             provenance: duration.provenance,
+            ...(archive.version >= 7 &&
+            "group" in duration &&
+            duration.group !== undefined
+              ? { groupId: requireGroupId(groupIds, duration.group) }
+              : {}),
             createdAt: now,
             updatedAt: now,
           });

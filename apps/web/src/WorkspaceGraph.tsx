@@ -11,6 +11,7 @@ import {
   type Edge,
   type Node,
   type NodeProps,
+  type Rect,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef } from "react";
@@ -36,6 +37,7 @@ export type WorkspaceGraphProps = {
   selected: WorkspaceSelection | null;
   onSelect: (selection: WorkspaceSelection) => void;
   incomplete: boolean;
+  groupFilterKey?: string;
 };
 
 export function projectWorkspaceGraph(
@@ -151,15 +153,38 @@ function WorkspaceGraphNode({ data, selected }: NodeProps<WorkspaceFlowNode>) {
 
 const nodeTypes = { workspace: WorkspaceGraphNode };
 
-function SelectionCenter({ selectedId, present }: { selectedId: string | null; present: boolean }) {
-  const { getViewport, setCenter, viewportInitialized } = useReactFlow<WorkspaceFlowNode>();
+function GraphViewport({ selectedId, present, groupFilterKey, nodeKey, nodeCount, bounds }: {
+  selectedId: string | null;
+  present: boolean;
+  groupFilterKey: string;
+  nodeKey: string;
+  nodeCount: number;
+  bounds: Rect;
+}) {
+  const { fitBounds, getViewport, setCenter, viewportInitialized } = useReactFlow<WorkspaceFlowNode>();
   const node = useInternalNode<WorkspaceFlowNode>(selectedId ?? "");
   const fitViewQueued = useOptionsStore((state) => state.fitViewQueued);
   const viewportWidth = useViewportStore((state) => state.width);
   const viewportHeight = useViewportStore((state) => state.height);
   const focus = useRef<{ selection: string | null; done: boolean }>({ selection: null, done: false });
+  const previousGraph = useRef({ groupFilterKey, nodeKey });
+  const needsFit = useRef(false);
 
   useEffect(() => {
+    const filterChanged = previousGraph.current.groupFilterKey !== groupFilterKey;
+    const nodesChanged = previousGraph.current.nodeKey !== nodeKey;
+    previousGraph.current = { groupFilterKey, nodeKey };
+    if (filterChanged && nodesChanged) {
+      needsFit.current = nodeCount > 0;
+      focus.current = { selection: selectedId, done: true };
+    }
+    if (needsFit.current) {
+      focus.current = { selection: selectedId, done: true };
+      if (fitViewQueued || !viewportInitialized || viewportWidth <= 0 || viewportHeight <= 0) return;
+      needsFit.current = false;
+      void fitBounds(bounds);
+      return;
+    }
     if (focus.current.selection !== selectedId) {
       focus.current = { selection: selectedId, done: false };
     }
@@ -180,7 +205,8 @@ function SelectionCenter({ selectedId, present }: { selectedId: string | null; p
       zoom: viewport.zoom,
       duration: 200,
     });
-  }, [fitViewQueued, getViewport, node, present, selectedId, setCenter, viewportHeight, viewportInitialized, viewportWidth]);
+  }, [bounds, fitBounds, fitViewQueued, getViewport, groupFilterKey, node, nodeCount, nodeKey, present,
+    selectedId, setCenter, viewportHeight, viewportInitialized, viewportWidth]);
 
   return null;
 }
@@ -191,12 +217,28 @@ export function WorkspaceGraph({
   selected,
   onSelect,
   incomplete,
+  groupFilterKey = "",
 }: WorkspaceGraphProps) {
   const graph = useMemo(
     () => projectWorkspaceGraph(nodes, links, selected, onSelect),
     [links, nodes, onSelect, selected],
   );
   const selectedId = selected === null ? null : selectionKey(selected);
+  const nodeKey = JSON.stringify(graph.nodes.map((node) => node.id).sort());
+  const bounds = useMemo(() => {
+    if (graph.nodes.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const node of graph.nodes) {
+      left = Math.min(left, node.position.x);
+      top = Math.min(top, node.position.y);
+      right = Math.max(right, node.position.x + nodeWidth);
+      bottom = Math.max(bottom, node.position.y + nodeHeight);
+    }
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }, [graph.nodes]);
 
   return (
     <section className="workspace-graph" aria-label="Workspace dependency graph">
@@ -225,7 +267,8 @@ export function WorkspaceGraph({
             "edge.a11yDescription.default": "Relationship: {{id}}",
           }}
         >
-          <SelectionCenter selectedId={selectedId} present={graph.nodes.some((node) => node.id === selectedId)} />
+          <GraphViewport selectedId={selectedId} present={graph.nodes.some((node) => node.id === selectedId)}
+            groupFilterKey={groupFilterKey} nodeKey={nodeKey} nodeCount={graph.nodes.length} bounds={bounds} />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>

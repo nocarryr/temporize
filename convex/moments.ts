@@ -32,6 +32,7 @@ const momentValidator = v.object({
   ownerId: v.id("users"),
   projectId: v.id("projects"),
   timelineId: v.id("timelines"),
+  groupId: v.optional(v.id("groups")),
   entityId: v.string(),
   assertionId: v.optional(v.string()),
   name: v.string(),

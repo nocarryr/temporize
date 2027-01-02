@@ -1,0 +1,97 @@
+.group-manager {
+  display: grid;
+  gap: 1rem;
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.project-groups {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.project-groups .group-manager {
+  margin-top: 0.75rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.group-manager-heading h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.group-manager-heading .muted {
+  margin: 0;
+}
+
+.group-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.group-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-item {
+  padding: 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--card);
+}
+
+.group-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.group-message {
+  margin: 0;
+}
+
+.group-assignment {
+  display: grid;
+  width: min(100%, 22rem);
+  gap: 0.5rem;
+}
+
+.group-assignment [data-slot="native-select-wrapper"] {
+  width: 100%;
+}
+
+.group-assignment-status:empty {
+  display: none;
+}
+
+.group-assignment-status,
+.group-loading {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+
+.group-loading {
+  margin: 0;
+  text-align: center;
+}
+
+@media (max-width: 36rem) {
+  .group-create,
+  .group-row {
+    grid-template-columns: 1fr;
+  }
+
+  .group-row [data-slot="button"] {
+    width: 100%;
+  }
+}

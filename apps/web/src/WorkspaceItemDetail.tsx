@@ -40,6 +40,7 @@ export interface WorkspaceItemDetailProps {
   momentResolutions?: ReadonlyMap<string, MomentResolution> | undefined;
   onSelect: (selection: WorkspaceSelection) => void;
   onEdit?: (() => void) | undefined;
+  editDisabled?: boolean | undefined;
 }
 
 type Specification = ReturnType<typeof authoredMomentSpecifications>[number];
@@ -136,12 +137,16 @@ function durationName(
   );
 }
 
-function DetailHeader({ title, onEdit }: { title: string; onEdit?: (() => void) | undefined }) {
+function DetailHeader({ title, onEdit, editDisabled }: {
+  title: string;
+  onEdit?: (() => void) | undefined;
+  editDisabled?: boolean | undefined;
+}) {
   return (
     <header className="workspace-item-detail-header">
       <h3>{title}</h3>
       {onEdit && (
-        <Button type="button" onClick={onEdit}>
+        <Button type="button" onClick={onEdit} disabled={editDisabled}>
           <PencilIcon aria-hidden="true" data-icon="inline-start" />
           Edit
         </Button>
@@ -525,7 +530,7 @@ function MomentDetail(props: WorkspaceItemDetailProps & { moment: Doc<"moments">
   const canonicalMoment = model?.moments.find((item) => item.id === moment.entityId);
   return (
     <section className="workspace-item-detail" aria-label={`Moment ${moment.name} details`}>
-      <DetailHeader title={entityDisplayName(moment, moments)} onEdit={props.onEdit} />
+      <DetailHeader title={entityDisplayName(moment, moments)} onEdit={props.onEdit} editDisabled={props.editDisabled} />
       <dl className="workspace-detail-list">
         <DetailField label="Type">Moment</DetailField>
         <DetailField label="Resolution">
@@ -565,7 +570,7 @@ function DurationDetail(props: WorkspaceItemDetailProps & { duration: Doc<"durat
   const { duration, durations } = props;
   return (
     <section className="workspace-item-detail" aria-label={`Duration ${duration.name} details`}>
-      <DetailHeader title={entityDisplayName(duration, durations)} onEdit={props.onEdit} />
+      <DetailHeader title={entityDisplayName(duration, durations)} onEdit={props.onEdit} editDisabled={props.editDisabled} />
       <dl className="workspace-detail-list">
         <DetailField label="Type">Duration</DetailField>
         <DetailField label="Authored value">{durationValue(duration)}.</DetailField>
@@ -585,7 +590,7 @@ function OrderDetail(props: WorkspaceItemDetailProps & {
   );
   return (
     <section className="workspace-item-detail" aria-label="Moment relationship details">
-      <DetailHeader title="Order relationship" onEdit={props.onEdit} />
+      <DetailHeader title="Order relationship" onEdit={props.onEdit} editDisabled={props.editDisabled} />
       <dl className="workspace-detail-list">
         {props.model === undefined || canonicalOrder === undefined ? (
           <DetailField label="Participants"><ModelUnavailable /></DetailField>
@@ -625,7 +630,7 @@ function DurationRelationshipDetail(props: WorkspaceItemDetailProps & {
   );
   return (
     <section className="workspace-item-detail" aria-label="Duration relationship details">
-      <DetailHeader title="Duration relationship" onEdit={props.onEdit} />
+      <DetailHeader title="Duration relationship" onEdit={props.onEdit} editDisabled={props.editDisabled} />
       <dl className="workspace-detail-list">
         {props.model === undefined || canonicalRelationship === undefined ? (
           <DetailField label="Participants"><ModelUnavailable /></DetailField>
@@ -692,7 +697,7 @@ function BoundDetail(props: WorkspaceItemDetailProps & {
   return (
     <section className="workspace-item-detail" aria-label="Reference bound details">
       <DetailHeader title={`${side === "minimum" ? "Minimum" : "Maximum"} reference bound`}
-        onEdit={props.onEdit} />
+        onEdit={props.onEdit} editDisabled={props.editDisabled} />
       <dl className="workspace-detail-list">
         {props.model === undefined || canonicalRelationship === undefined ? (
           <DetailField label="Participants"><ModelUnavailable /></DetailField>

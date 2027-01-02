@@ -11,6 +11,19 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_owner_updated_at", ["ownerId", "updatedAt"]),
+  groups: defineTable({
+    ownerId: v.id("users"),
+    projectId: v.id("projects"),
+    name: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project_name", ["projectId", "name"])
+    .index("by_owner_project_updated_at", [
+      "ownerId",
+      "projectId",
+      "updatedAt",
+    ]),
   timelines: defineTable({
     ownerId: v.id("users"),
     projectId: v.id("projects"),
@@ -26,6 +39,7 @@ export default defineSchema({
     ownerId: v.id("users"),
     projectId: v.id("projects"),
     timelineId: v.id("timelines"),
+    groupId: v.optional(v.id("groups")),
     entityId: v.string(),
     assertionId: v.optional(v.string()),
     name: v.string(),
@@ -44,7 +58,8 @@ export default defineSchema({
       "timelineId",
       "date",
     ])
-    .index("by_timeline", ["timelineId"]),
+    .index("by_timeline", ["timelineId"])
+    .index("by_group", ["groupId"]),
   momentReferences: defineTable({
     ownerId: v.id("users"),
     projectId: v.id("projects"),
@@ -60,6 +75,7 @@ export default defineSchema({
     ownerId: v.id("users"),
     projectId: v.id("projects"),
     timelineId: v.id("timelines"),
+    groupId: v.optional(v.id("groups")),
     entityId: v.string(),
     name: v.string(),
     components: v.optional(v.array(durationComponent)),
@@ -74,7 +90,8 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_timeline", ["timelineId"])
-    .index("by_timeline_entity_id", ["timelineId", "entityId"]),
+    .index("by_timeline_entity_id", ["timelineId", "entityId"])
+    .index("by_group", ["groupId"]),
   durationConstraints: defineTable({
     ownerId: v.id("users"),
     projectId: v.id("projects"),

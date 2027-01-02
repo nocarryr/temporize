@@ -12,6 +12,7 @@ import type * as auth from "../auth.js";
 import type * as durationSpecifications from "../durationSpecifications.js";
 import type * as durations from "../durations.js";
 import type * as functions from "../functions.js";
+import type * as groups from "../groups.js";
 import type * as momentConstraints from "../momentConstraints.js";
 import type * as momentSpecifications from "../momentSpecifications.js";
 import type * as moments from "../moments.js";
@@ -30,6 +31,7 @@ declare const fullApi: ApiFromModules<{
   durationSpecifications: typeof durationSpecifications;
   durations: typeof durations;
   functions: typeof functions;
+  groups: typeof groups;
   momentConstraints: typeof momentConstraints;
   momentSpecifications: typeof momentSpecifications;
   moments: typeof moments;

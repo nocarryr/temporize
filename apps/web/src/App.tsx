@@ -19,6 +19,8 @@ import {
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   DownloadIcon,
   FolderPlusIcon,
   ListPlusIcon,
@@ -32,8 +34,14 @@ import { useState, type FormEvent } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { Button } from "./components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "./components/ui/collapsible";
 import { Field, FieldGroup, FieldLabel } from "./components/ui/field";
 import { Input } from "./components/ui/input";
+import { GroupManager } from "./GroupManager";
 import { PrimaryWorkspace } from "./PrimaryWorkspace";
 import { WorkspaceBoundary } from "./WorkspaceBoundary";
 import "./App.css";
@@ -446,6 +454,8 @@ export function TimelineManager({
   const [openTimeline, setOpenTimeline] = useState<Doc<"timelines"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [groupPending, setGroupPending] = useState(false);
   const { results, status, loadMore } = usePaginatedQuery(
     api.timelines.list,
     { projectId: project._id },
@@ -670,6 +680,19 @@ export function TimelineManager({
           {status === "LoadingMore" ? "Loading..." : "Load more"}
         </Button>
       ) : null}
+      <Collapsible open={groupsOpen} onOpenChange={setGroupsOpen} className="project-groups">
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="outline" disabled={groupPending}>
+            {groupsOpen
+              ? <ChevronUpIcon data-icon="inline-start" aria-hidden="true" />
+              : <ChevronDownIcon data-icon="inline-start" aria-hidden="true" />}
+            Project groups
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent forceMount hidden={!groupsOpen}>
+          <GroupManager projectId={project._id} headingVisuallyHidden onPendingChange={setGroupPending} />
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

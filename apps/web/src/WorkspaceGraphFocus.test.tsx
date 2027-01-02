@@ -15,6 +15,7 @@ const flow = vi.hoisted(() => ({
     measured: { width: number; height: number };
   } | undefined>(),
   getViewport: vi.fn(() => ({ x: -500, y: 0, zoom: 0.65 })),
+  fitBounds: vi.fn().mockResolvedValue(true),
   setCenter: vi.fn().mockResolvedValue(true),
 }));
 
@@ -49,6 +50,7 @@ beforeEach(() => {
   flow.width = 600;
   flow.height = 400;
   flow.getViewport.mockReset().mockReturnValue({ x: -500, y: 0, zoom: 0.65 });
+  flow.fitBounds.mockClear();
   flow.setCenter.mockClear();
 });
 afterEach(cleanup);
@@ -131,5 +133,48 @@ describe("workspace graph selection centering", () => {
     view.rerender(<WorkspaceGraph nodes={nodes} links={[]} selected={alpha}
       onSelect={onSelect} incomplete={false} />);
     expect(flow.setCenter).toHaveBeenCalledOnce();
+  });
+
+  it("fits only when a group filter changes the visible nodes", () => {
+    const nodes = [node(alpha), node(beta)];
+    const view = render(<WorkspaceGraph nodes={nodes} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="all" />);
+    view.rerender(<WorkspaceGraph nodes={[...nodes]} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="all" />);
+    view.rerender(<WorkspaceGraph nodes={nodes} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="same-nodes" />);
+    expect(flow.fitBounds).not.toHaveBeenCalled();
+
+    view.rerender(<WorkspaceGraph nodes={[node(alpha)]} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} groupFilterKey="one-group" />);
+    expect(flow.fitBounds).toHaveBeenCalledWith({ x: 24, y: 24, width: 220, height: 84 });
+    expect(flow.setCenter).not.toHaveBeenCalled();
+    view.rerender(<WorkspaceGraph nodes={[]} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="empty" />);
+    expect(flow.fitBounds).toHaveBeenCalledTimes(1);
+    view.rerender(<WorkspaceGraph nodes={nodes} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="all" />);
+    expect(flow.fitBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the viewport and initial fit before fitting a filtered graph", () => {
+    flow.viewportInitialized = false;
+    flow.fitViewQueued = true;
+    const view = render(<WorkspaceGraph nodes={[node(alpha), node(beta)]} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="all" />);
+    view.rerender(<WorkspaceGraph nodes={[node(alpha)]} links={[]} selected={null}
+      onSelect={onSelect} incomplete={false} groupFilterKey="group" />);
+    expect(flow.fitBounds).not.toHaveBeenCalled();
+    flow.viewportInitialized = true;
+    view.rerender(<WorkspaceGraph nodes={[node(alpha)]} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} groupFilterKey="group" />);
+    expect(flow.fitBounds).not.toHaveBeenCalled();
+    flow.fitViewQueued = false;
+    view.rerender(<WorkspaceGraph nodes={[node(alpha)]} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} groupFilterKey="group" />);
+    expect(flow.fitBounds).toHaveBeenCalledOnce();
+    view.rerender(<WorkspaceGraph nodes={[node(alpha)]} links={[]} selected={alpha}
+      onSelect={onSelect} incomplete={false} groupFilterKey="group" />);
+    expect(flow.setCenter).not.toHaveBeenCalled();
   });
 });
