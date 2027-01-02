@@ -33,6 +33,16 @@ triggers.register("projects", async (ctx, change) => {
   if (change.operation === "delete") {
     const projectId = change.oldDoc._id;
     while (true) {
+      const groups = await ctx.db
+        .query("groups")
+        .withIndex("by_project_name", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (groups.length === 0) {
+        break;
+      }
+      await Promise.all(groups.map((group) => ctx.db.delete(group._id)));
+    }
+    while (true) {
       const timelines = await ctx.db
         .query("timelines")
         .withIndex("by_project", (q) => q.eq("projectId", projectId))
@@ -42,6 +52,41 @@ triggers.register("projects", async (ctx, change) => {
       }
       await Promise.all(timelines.map(t => ctx.db.delete(t._id)));
     }
+  }
+});
+
+/**
+ * Trigger for Group mutations.
+ *
+ * On delete, assignments are cleared without deleting Moments or Durations.
+ */
+triggers.register("groups", async (ctx, change) => {
+  if (change.operation !== "delete") return;
+
+  const groupId = change.oldDoc._id;
+  while (true) {
+    const moments = await ctx.db
+      .query("moments")
+      .withIndex("by_group", (q) => q.eq("groupId", groupId))
+      .take(100);
+    if (moments.length === 0) break;
+    await Promise.all(
+      moments.map((moment) =>
+        ctx.db.patch(moment._id, { groupId: undefined }),
+      ),
+    );
+  }
+  while (true) {
+    const durations = await ctx.db
+      .query("durations")
+      .withIndex("by_group", (q) => q.eq("groupId", groupId))
+      .take(100);
+    if (durations.length === 0) break;
+    await Promise.all(
+      durations.map((duration) =>
+        ctx.db.patch(duration._id, { groupId: undefined }),
+      ),
+    );
   }
 });
 
@@ -126,6 +171,16 @@ triggers.register("timelines", async (ctx, change) => {
  * allowed and cleaned up with the outgoing references.
  */
 triggers.register("moments", async (ctx, change) => {
+  if (change.newDoc?.groupId !== undefined) {
+    const group = await ctx.db.get(change.newDoc.groupId);
+    if (
+      group === null ||
+      group.ownerId !== change.newDoc.ownerId ||
+      group.projectId !== change.newDoc.projectId
+    ) {
+      throw new Error("Moment group is outside its project.");
+    }
+  }
   if (change.operation === "delete") {
     const moment = change.oldDoc;
     const timelineId = moment.timelineId;
@@ -202,6 +257,16 @@ triggers.register("moments", async (ctx, change) => {
 triggers.register("durations", async (ctx, change) => {
   if (change.operation !== "delete") {
     validateStoredDuration(change.newDoc);
+    if (change.newDoc.groupId !== undefined) {
+      const group = await ctx.db.get(change.newDoc.groupId);
+      if (
+        group === null ||
+        group.ownerId !== change.newDoc.ownerId ||
+        group.projectId !== change.newDoc.projectId
+      ) {
+        throw new Error("Duration group is outside its project.");
+      }
+    }
   } else {
     const duration = change.oldDoc;
     const timelineId = duration.timelineId;
