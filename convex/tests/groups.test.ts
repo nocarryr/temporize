@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
+import * as persistence from "@temporize/persistence";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, components, internal } from "../_generated/api";
@@ -13,6 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -305,6 +307,8 @@ describe("groups", () => {
       return { momentIds: moments, durationIds: durations };
     });
 
+    const deletionTime = Date.now() + 1_000;
+    vi.spyOn(Date, "now").mockReturnValue(deletionTime);
     await alice.mutation(api.groups.remove, { projectId, groupId });
 
     expect(await t.run(async (ctx) => ctx.db.get(groupId))).toBeNull();
@@ -313,6 +317,7 @@ describe("groups", () => {
     );
     expect(remaining).toHaveLength(202);
     expect(remaining.every((document) => document !== null && document.groupId === undefined)).toBe(true);
+    expect(remaining.every((document) => document?.updatedAt === deletionTime)).toBe(true);
     expect(
       await t.run(async (ctx) =>
         ctx.db.query("moments").withIndex("by_group", (q) => q.eq("groupId", groupId)).take(1),
@@ -329,7 +334,8 @@ describe("groups", () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);
     const projectId = await alice.mutation(api.projects.create, { name: "Project" });
-    const groupIds = await t.run(async (ctx) => {
+    const timelineId = await alice.mutation(api.timelines.create, { projectId, name: "Timeline" });
+    const { groupIds, momentId, durationId } = await t.run(async (ctx) => {
       const project = await ctx.db.get(projectId);
       if (project === null) throw new Error("Project not found.");
       const ids = [];
@@ -344,11 +350,40 @@ describe("groups", () => {
           }),
         );
       }
-      return ids;
+      const groupId = ids[0];
+      if (groupId === undefined) throw new Error("Missing seed group.");
+      const momentId = await ctx.db.insert("moments", {
+        ownerId: project.ownerId,
+        projectId,
+        timelineId,
+        groupId,
+        entityId: "moment",
+        name: "Moment",
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      const durationId = await ctx.db.insert("durations", {
+        ownerId: project.ownerId,
+        projectId,
+        timelineId,
+        groupId,
+        entityId: "duration",
+        name: "Duration",
+        unresolved: true,
+        provenance: { kind: "authored" },
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      return { groupIds: ids, momentId, durationId };
     });
 
+    const validateDuration = vi.spyOn(persistence, "validateStoredDuration");
     await alice.mutation(api.projects.remove, { projectId });
 
+    expect(validateDuration).not.toHaveBeenCalled();
+    expect(await t.run(async (ctx) => ctx.db.get(timelineId))).toBeNull();
+    expect(await t.run(async (ctx) => ctx.db.get(momentId))).toBeNull();
+    expect(await t.run(async (ctx) => ctx.db.get(durationId))).toBeNull();
     expect(
       await t.run(async (ctx) => Promise.all(groupIds.map((id) => ctx.db.get(id)))),
     ).toEqual(groupIds.map(() => null));
