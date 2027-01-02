@@ -26,22 +26,11 @@ const triggers = new Triggers<DataModel>();
 /**
  * Trigger for Project mutations
  *
- * On delete, all project-owned timelines are removed which then
- * cascades to the timeline trigger.
+ * On delete, project-owned timelines and their data are removed before groups.
 **/
 triggers.register("projects", async (ctx, change) => {
   if (change.operation === "delete") {
     const projectId = change.oldDoc._id;
-    while (true) {
-      const groups = await ctx.db
-        .query("groups")
-        .withIndex("by_project_name", (q) => q.eq("projectId", projectId))
-        .take(100);
-      if (groups.length === 0) {
-        break;
-      }
-      await Promise.all(groups.map((group) => ctx.db.delete(group._id)));
-    }
     while (true) {
       const timelines = await ctx.db
         .query("timelines")
@@ -51,6 +40,16 @@ triggers.register("projects", async (ctx, change) => {
         break;
       }
       await Promise.all(timelines.map(t => ctx.db.delete(t._id)));
+    }
+    while (true) {
+      const groups = await ctx.db
+        .query("groups")
+        .withIndex("by_project_name", (q) => q.eq("projectId", projectId))
+        .take(100);
+      if (groups.length === 0) {
+        break;
+      }
+      await Promise.all(groups.map((group) => ctx.db.delete(group._id)));
     }
   }
 });
@@ -64,6 +63,7 @@ triggers.register("groups", async (ctx, change) => {
   if (change.operation !== "delete") return;
 
   const groupId = change.oldDoc._id;
+  const updatedAt = Date.now();
   while (true) {
     const moments = await ctx.db
       .query("moments")
@@ -72,7 +72,7 @@ triggers.register("groups", async (ctx, change) => {
     if (moments.length === 0) break;
     await Promise.all(
       moments.map((moment) =>
-        ctx.db.patch(moment._id, { groupId: undefined }),
+        ctx.db.patch(moment._id, { groupId: undefined, updatedAt }),
       ),
     );
   }
@@ -84,7 +84,7 @@ triggers.register("groups", async (ctx, change) => {
     if (durations.length === 0) break;
     await Promise.all(
       durations.map((duration) =>
-        ctx.db.patch(duration._id, { groupId: undefined }),
+        ctx.db.patch(duration._id, { groupId: undefined, updatedAt }),
       ),
     );
   }
