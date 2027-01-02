@@ -1445,10 +1445,40 @@ describe("primary workspace", () => {
     fireEvent.change(screen.getByLabelText("Group for moment"), { target: { value: group._id } });
     expect(assign).toHaveBeenCalledWith({ projectId: project._id, momentId: alpha._id, groupId: group._id });
     expect(screen.getByRole("button", { name: "Back to timelines" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Group for moment")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Graph Beta" }));
     expect(screen.getByRole("heading", { name: "Alpha", level: 2 })).toBeTruthy();
     await act(async () => { finish(null); await Promise.resolve(); });
     expect(screen.getByRole("button", { name: "Back to timelines" })).toHaveProperty("disabled", false);
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveProperty("disabled", false);
+  });
+
+  it("keeps a newly created unassigned item selected when a group filter hides it", async () => {
+    const group = { _id: "group-one", projectId: project._id, name: "One" } as Doc<"groups">;
+    mocks.groups = [group];
+    const grouped = { ...alpha, groupId: group._id };
+    setData([grouped, beta]);
+    mocks.mutations["moments:create"] = vi.fn().mockResolvedValue("new-id");
+    const view = render(workspace());
+    expandWorkspaceControls();
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+    fireEvent.click(screen.getByLabelText("One"));
+    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
+    fireEvent.click(screen.getByRole("button", { name: "Moment" }));
+    fireEvent.change(screen.getByLabelText("Moment name"), { target: { value: "New Moment" } });
+    fireEvent.change(screen.getByLabelText("Initial authored specification"), { target: { value: "unresolved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Moment" }));
+    await screen.findByText(/Created successfully/);
+
+    setData([grouped, beta, moment("new-id", "New Moment", 3)]);
+    view.rerender(workspace());
+    const inventory = screen.getByRole("complementary", { name: "Timeline inventory" });
+    await waitFor(() => expect(within(inventory).getByRole("button", { name: /New Moment/ })
+      .getAttribute("aria-pressed")).toBe("true"));
+    expect(screen.getByLabelText("Group for moment")).toBeTruthy();
+    expect(screen.getByLabelText("One")).toHaveProperty("checked", false);
   });
 
   it("opens project group management from the workspace", () => {

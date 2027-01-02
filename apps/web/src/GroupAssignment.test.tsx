@@ -36,10 +36,11 @@ describe("GroupAssignment", () => {
   it("assigns a moment and submits null when unassigned", async () => {
     const assignMoment = vi.fn().mockResolvedValue(undefined);
     mocks.mutations["groups:assignMoment"] = assignMoment;
-    render(
+    const selection = { kind: "moment" as const, id: "moment-1" as Id<"moments"> };
+    const view = render(
       <GroupAssignment
         projectId={projectId}
-        selection={{ kind: "moment", id: "moment-1" as Id<"moments"> }}
+        selection={selection}
       />,
     );
 
@@ -52,6 +53,8 @@ describe("GroupAssignment", () => {
         groupId: "group-2",
       }),
     );
+    view.rerender(<GroupAssignment projectId={projectId} selection={selection}
+      currentGroupId={"group-2" as Id<"groups">} />);
     expect((select as HTMLSelectElement).value).toBe("group-2");
 
     fireEvent.change(select, { target: { value: "" } });
@@ -84,5 +87,33 @@ describe("GroupAssignment", () => {
     );
     expect((select as HTMLSelectElement).value).toBe("group-1");
     expect(select.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("clears an assignment error when the selected entity changes", async () => {
+    mocks.mutations["groups:assignMoment"] = vi.fn().mockRejectedValue(new Error("Assignment failed"));
+    const view = render(<GroupAssignment projectId={projectId}
+      selection={{ kind: "moment", id: "moment-1" as Id<"moments"> }} />);
+    fireEvent.change(screen.getByLabelText("Group for moment"), { target: { value: "group-1" } });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    view.rerender(<GroupAssignment projectId={projectId}
+      selection={{ kind: "moment", id: "moment-2" as Id<"moments"> }} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("displays the subscribed assignment when a submitted group is concurrently removed", async () => {
+    let finish: () => void = () => { throw new Error("Missing resolver"); };
+    mocks.mutations["groups:assignMoment"] = vi.fn().mockReturnValue(
+      new Promise<void>((resolve) => { finish = resolve; }),
+    );
+    render(<GroupAssignment projectId={projectId}
+      selection={{ kind: "moment", id: "moment-1" as Id<"moments"> }} />);
+    const select = screen.getByLabelText("Group for moment");
+    fireEvent.change(select, { target: { value: "group-1" } });
+    expect(select).toHaveProperty("disabled", true);
+    finish();
+    await waitFor(() => expect(select).toHaveProperty("disabled", false));
+    expect(select).toHaveProperty("value", "");
+    expect(screen.queryByRole("option", { name: "Current group" })).toBeNull();
   });
 });

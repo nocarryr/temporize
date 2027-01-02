@@ -28,9 +28,6 @@ export function GroupAssignment({
   onPendingChange,
 }: GroupAssignmentProps) {
   const fieldId = useId();
-  const [selectedGroupId, setSelectedGroupId] = useState<Id<"groups"> | null>(
-    currentGroupId ?? null,
-  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { results, status } = useProjectGroups(projectId);
@@ -38,8 +35,8 @@ export function GroupAssignment({
   const assignDuration = useMutation(api.groups.assignDuration);
 
   useEffect(() => {
-    setSelectedGroupId(currentGroupId ?? null);
-  }, [currentGroupId, selection.id, selection.kind]);
+    setError(null);
+  }, [selection.id, selection.kind]);
 
   async function assign(groupId: Id<"groups"> | null) {
     setError(null);
@@ -59,7 +56,6 @@ export function GroupAssignment({
           groupId,
         });
       }
-      setSelectedGroupId(groupId);
     } catch (cause) {
       console.error("Group assignment failed:", cause);
       setError(
@@ -74,8 +70,8 @@ export function GroupAssignment({
   }
 
   const currentGroupUnavailable =
-    selectedGroupId !== null &&
-    !results.some((group) => group._id === selectedGroupId);
+    currentGroupId !== undefined &&
+    !results.some((group) => group._id === currentGroupId);
 
   return (
     <div className="group-assignment">
@@ -85,11 +81,11 @@ export function GroupAssignment({
         </FieldLabel>
         <NativeSelect
           id={fieldId}
-          value={selectedGroupId ?? ""}
+          value={currentGroupId ?? ""}
           disabled={
             pending ||
             status === "LoadingFirstPage" ||
-            (results.length === 0 && selectedGroupId === null)
+            (results.length === 0 && currentGroupId === undefined)
           }
           onChange={(event) => {
             const value = event.target.value;
@@ -105,7 +101,7 @@ export function GroupAssignment({
         >
           <NativeSelectOption value="">Unassigned</NativeSelectOption>
           {currentGroupUnavailable ? (
-            <NativeSelectOption value={selectedGroupId ?? ""}>
+            <NativeSelectOption value={currentGroupId}>
               Current group
             </NativeSelectOption>
           ) : null}

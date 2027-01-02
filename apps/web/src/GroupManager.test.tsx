@@ -27,8 +27,10 @@ vi.mock("convex/react", () => ({
 const projectId = "project-1" as Id<"projects">;
 
 function group(id: string, name: string): Doc<"groups"> {
-  return { _id: id, _creationTime: 1, ownerId: "user-1", projectId, name } as
-    Doc<"groups">;
+  return {
+    _id: id as Id<"groups">, _creationTime: 1, ownerId: "user-1" as Id<"users">,
+    projectId, name, createdAt: 1, updatedAt: 1,
+  };
 }
 
 afterEach(cleanup);

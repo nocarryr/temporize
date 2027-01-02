@@ -185,11 +185,11 @@ export function PrimaryWorkspace({
   }, [complete, groups.status, groupAvailability]);
 
   useEffect(() => {
-    if (!complete || selectedKey === null || selectedItem === undefined || waitingForCreated ||
+    if (!complete || selectedKey === null || selectedItem === undefined || awaitingKey === selectedKey ||
         dirty || pending || filteredProjection.items.some((item) => item.key === selectedKey)) return;
     setEditingKey(null);
     setSelected(null);
-  }, [complete, selectedKey, selectedItem, waitingForCreated, dirty, pending, filteredProjection.items]);
+  }, [complete, selectedKey, selectedItem, awaitingKey, dirty, pending, filteredProjection.items]);
 
   const changeGroupFilter = useCallback((next: WorkspaceGroupFilter) => {
     const nextProjection = filterWorkspaceByGroups({ ...groupFilterInput, filter: next });
@@ -311,7 +311,8 @@ export function PrimaryWorkspace({
           durationStatus={durations.status} durationConstraintStatus={durationConstraints.status}
           items={projection.items} momentResolutions={momentResolutions}
           onSelect={(next) => select(next, true)}
-          onEdit={selectedItem === undefined ? undefined : () => setEditingKey(selectedKey)} />;
+          onEdit={selectedItem === undefined ? undefined : () => setEditingKey(selectedKey)}
+          editDisabled={pending} />;
   } else if (selected?.kind === "moment" || selected?.kind === "order" || selected?.kind === "bound") {
     editor = <MomentWorkspaceEditor project={project} timeline={timeline} selection={selected}
       moments={moments.results} orders={orders.results} momentStatus={moments.status}

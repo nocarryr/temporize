@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { projectWorkspaceGraph, WorkspaceGraph } from "./WorkspaceGraph";
 import { selectionKey, type GraphNode, type WorkspaceSelection } from "./workspaceModel";
@@ -54,7 +54,8 @@ it("keeps visible selections still and centers an offscreen node", async () => {
   const view = render(<div style={{ width: 600, height: 400 }}>
     <WorkspaceGraph nodes={nodes} links={[]} selected={null} onSelect={onSelect} incomplete={false} />
   </div>);
-  const viewport = view.container.querySelector<HTMLElement>(".react-flow__viewport")!;
+  const viewport = view.container.querySelector<HTMLElement>(".react-flow__viewport");
+  assert(viewport !== null);
   await waitFor(() => expect(viewport.style.transform).not.toBe("translate(0px,0px) scale(1)"));
   const overview = viewport.style.transform;
   view.rerender(<div style={{ width: 600, height: 400 }}>
@@ -73,8 +74,8 @@ it("keeps visible selections still and centers an offscreen node", async () => {
   )!;
   await waitFor(() => {
     const transform = /translate\(([-.\d]+)px,\s*([-.\d]+)px\) scale\(([-.\d]+)\)/.exec(viewport.style.transform);
-    expect(transform).not.toBeNull();
-    const [, x, y, zoom] = transform!;
+    assert(transform !== null);
+    const [, x, y, zoom] = transform;
     expect(zoom).toBe(initialZoom);
     expect(Number(x) + (target.position.x + 110) * Number(zoom)).toBeCloseTo(300, 0);
     expect(Number(y) + (target.position.y + 42) * Number(zoom)).toBeCloseTo(200, 0);
@@ -103,7 +104,8 @@ it("fits the updated graph when group filtering hides and restores nodes", async
     </div>
   );
   const view = render(graph(nodes, "all"));
-  const viewport = view.container.querySelector<HTMLElement>(".react-flow__viewport")!;
+  const viewport = view.container.querySelector<HTMLElement>(".react-flow__viewport");
+  assert(viewport !== null);
   await waitFor(() => expect(view.container.querySelectorAll(".react-flow__node")).toHaveLength(8));
   fireEvent.click(screen.getByRole("button", { name: "Fit View" }));
   await waitFor(() => {
@@ -121,8 +123,8 @@ it("fits the updated graph when group filtering hides and restores nodes", async
   const right = Math.max(...layout.map((item) => item.position.x + 220));
   await waitFor(() => {
     const transform = /translate\(([-.\d]+)px,\s*([-.\d]+)px\) scale\(([-.\d]+)\)/.exec(viewport.style.transform);
-    expect(transform).not.toBeNull();
-    expect(Math.abs(Number(transform![1]) + (left + right) / 2 * Number(transform![3]) - 300)).toBeLessThan(2);
+    assert(transform !== null);
+    expect(Math.abs(Number(transform[1]) + (left + right) / 2 * Number(transform[3]) - 300)).toBeLessThan(2);
   });
 
   view.rerender(graph(nodes, "all"));
