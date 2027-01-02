@@ -350,11 +350,13 @@ describe("groups", () => {
           }),
         );
       }
+      const groupId = ids[0];
+      if (groupId === undefined) throw new Error("Missing seed group.");
       const momentId = await ctx.db.insert("moments", {
         ownerId: project.ownerId,
         projectId,
         timelineId,
-        groupId: ids[0],
+        groupId,
         entityId: "moment",
         name: "Moment",
         createdAt: 0,
@@ -364,7 +366,7 @@ describe("groups", () => {
         ownerId: project.ownerId,
         projectId,
         timelineId,
-        groupId: ids[0],
+        groupId,
         entityId: "duration",
         name: "Duration",
         unresolved: true,
