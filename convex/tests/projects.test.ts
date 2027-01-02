@@ -17,6 +17,94 @@ afterEach(() => {
 });
 
 describe("projects", () => {
+  it("round-trips v7 project groups and assignments without database IDs", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const provenance = { kind: "authored", source: "notes" };
+    const archive = {
+      format: "temporize-project",
+      version: 7,
+      name: "Grouped project",
+      groups: [{ name: "Empty" }, { name: "Milestones" }],
+      timelines: [{
+        name: "Timeline",
+        moments: [{
+          kind: "moment",
+          id: "event",
+          name: "Event",
+          group: "Milestones",
+          specifications: [{
+            kind: "exact",
+            id: "event-date",
+            value: "2024-01-01",
+            provenance,
+          }],
+        }],
+        constraints: [],
+        durations: [{
+          kind: "duration",
+          id: "wait",
+          name: "Wait",
+          group: "Milestones",
+          unresolved: true,
+          provenance,
+        }],
+        durationConstraints: [],
+      }],
+    };
+
+    const projectId = await alice.mutation(api.projects.importArchive, {
+      json: JSON.stringify(archive),
+    });
+    const json = await alice.query(api.projects.exportArchive, { projectId });
+    expect(JSON.parse(json)).toEqual(archive);
+    expect(json).not.toContain("_id");
+    expect(json).not.toContain("groupId");
+
+    const groups = (await alice.query(api.groups.list, {
+      projectId,
+      paginationOpts: { numItems: 10, cursor: null },
+    })).page;
+    expect(groups.map(({ name }) => name).sort()).toEqual(["Empty", "Milestones"]);
+    const timeline = (await alice.query(api.timelines.list, {
+      projectId,
+      paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    const moment = (await alice.query(api.moments.list, {
+      projectId,
+      timelineId: timeline._id,
+      paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    const duration = (await alice.query(api.durations.list, {
+      projectId,
+      timelineId: timeline._id,
+      paginationOpts: { numItems: 10, cursor: null },
+    })).page[0]!;
+    expect(moment.groupId).toBe(groups.find(({ name }) => name === "Milestones")?._id);
+    expect(duration.groupId).toBe(moment.groupId);
+  });
+
+  it("uses v7 for an empty group but otherwise exports the lowest compatible version", async () => {
+    const t = createTest();
+    const alice = await createAuthenticatedClient(t);
+    const projectId = await alice.mutation(api.projects.create, { name: "Groups" });
+    const timelineId = await alice.mutation(api.timelines.create, {
+      projectId,
+      name: "Timeline",
+    });
+    await alice.mutation(api.moments.create, {
+      projectId,
+      timelineId,
+      name: "Moment",
+      date: "2024-01-01",
+    });
+    expect(JSON.parse(await alice.query(api.projects.exportArchive, { projectId })))
+      .toMatchObject({ version: 2 });
+    await alice.mutation(api.groups.create, { projectId, name: "Empty" });
+    expect(JSON.parse(await alice.query(api.projects.exportArchive, { projectId })))
+      .toMatchObject({ version: 7, groups: [{ name: "Empty" }] });
+  });
+
   it("round-trips inline Moment duration constraints in v6 archives", async () => {
     const t = createTest();
     const alice = await createAuthenticatedClient(t);
@@ -707,6 +795,29 @@ describe("projects", () => {
         timelineId,
         ownerId: otherProject!.ownerId,
       });
+    });
+    await expect(alice.query(api.projects.exportArchive, { projectId }))
+      .rejects.toThrow("owned by another user");
+
+    await t.run(async (ctx) => {
+      await ctx.db.patch(momentId, { ownerId: (await ctx.db.get(projectId))!.ownerId });
+    });
+    const aliceGroupId = await alice.mutation(api.groups.create, {
+      projectId,
+      name: "Alice group",
+    });
+    const bobGroupId = await bob.mutation(api.groups.create, {
+      projectId: otherProjectId,
+      name: "Bob group",
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(momentId, { groupId: bobGroupId });
+    });
+    await expect(alice.query(api.projects.exportArchive, { projectId }))
+      .rejects.toThrow("group assignment outside its project");
+    await t.run(async (ctx) => {
+      await ctx.db.patch(momentId, { groupId: aliceGroupId });
+      await ctx.db.patch(aliceGroupId, { ownerId: otherProject!.ownerId });
     });
     await expect(alice.query(api.projects.exportArchive, { projectId }))
       .rejects.toThrow("owned by another user");

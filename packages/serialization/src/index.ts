@@ -6,6 +6,9 @@ export {
 } from "./project.js";
 export type {
   PortableCalendarDurationConstraint,
+  PortableCalendarDurationV7,
+  PortableGroup,
+  PortableMomentV7,
   PortableProject,
   PortableProjectArchive,
   PortableProjectV2,
@@ -13,10 +16,12 @@ export type {
   PortableProjectV4,
   PortableProjectV5,
   PortableProjectV6,
+  PortableProjectV7,
   PortableTimeline,
   PortableTimelineV2,
   PortableTimelineV3,
   PortableTimelineV4,
   PortableTimelineV5,
   PortableTimelineV6,
+  PortableTimelineV7,
 } from "./types.js";

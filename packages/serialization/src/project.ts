@@ -20,8 +20,11 @@ import {
 } from "@temporize/core";
 import { parseIsoPlainDate } from "@temporize/engine";
 import type {
+  PortableCalendarDurationV7,
+  PortableGroup,
   PortableProject,
   PortableProjectArchive,
+  PortableProjectV7,
   PortableTimeline,
 } from "./types.js";
 
@@ -46,13 +49,14 @@ const CALENDAR_DURATION_UNITS = new Set<CalendarDurationUnit>([
 ]);
 
 type JsonObject = Record<string, unknown>;
-type ModernVersion = 2 | 3 | 4 | 5 | 6;
-type ArchiveDuration = CalendarDuration;
+type ModernVersion = 2 | 3 | 4 | 5 | 6 | 7;
+type ArchiveDuration = CalendarDuration & { readonly group?: string };
 type DurationParser<T extends ArchiveDuration> = (
   value: unknown,
   path: string,
   domainIds: Set<string>,
   durationIds: Set<string>,
+  groupNames?: ReadonlySet<string>,
 ) => T;
 type TimelineWithDurations<T extends ArchiveDuration> =
   PortableTimeline & {
@@ -102,7 +106,11 @@ export function stringifyProjectArchive(project: PortableProjectArchive): string
 
 function parseArchive(value: unknown): PortableProjectArchive {
   const object = expectObject(value, "$");
-  expectKeys(object, "$", ["format", "version", "name", "timelines"]);
+  if (object.version === 7) {
+    expectKeys(object, "$", ["format", "version", "name", "groups", "timelines"]);
+  } else {
+    expectKeys(object, "$", ["format", "version", "name", "timelines"]);
+  }
 
   if (object.format !== PROJECT_FORMAT) {
     fail(
@@ -115,12 +123,13 @@ function parseArchive(value: unknown): PortableProjectArchive {
     object.version !== 2 &&
     object.version !== 3 &&
     object.version !== 4 &&
-    object.version !== 5
-    && object.version !== 6
+    object.version !== 5 &&
+    object.version !== 6 &&
+    object.version !== 7
   ) {
     fail(
       "$.version",
-      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3, 4, 5 or 6`,
+      `unsupported archive version ${describeValue(object.version)}; expected 1, 2, 3, 4, 5, 6 or 7`,
     );
   }
 
@@ -134,7 +143,71 @@ function parseArchive(value: unknown): PortableProjectArchive {
   if (object.version === 6) {
     return parseModernArchive(object, 6, parseDurationV5);
   }
+  if (object.version === 7) {
+    return parseArchiveV7(object);
+  }
   return parseModernArchive(object, object.version, parseDuration);
+}
+
+function parseArchiveV7(object: JsonObject): PortableProjectV7 {
+  const groupNames = new Set<string>();
+  const groups = expectArray(object.groups, "$.groups").map((value, index) =>
+    parseGroup(value, `$.groups[${index}]`, groupNames),
+  );
+  const domainIds = new Set<string>();
+  const timelines = expectArray(object.timelines, "$.timelines").map(
+    (timeline, index) =>
+      parseModernTimeline(
+        timeline,
+        `$.timelines[${index}]`,
+        domainIds,
+        7,
+        parseDurationV7,
+        groupNames,
+      ),
+  );
+  const recordCount = groups.length + timelines.reduce(
+    (total, timeline) =>
+      total +
+      1 +
+      timeline.moments.length +
+      timeline.constraints.length +
+      timeline.durations.length +
+      timeline.durationConstraints.length +
+      timeline.moments.reduce(
+        (count, moment) => count + moment.specifications.length,
+        0,
+      ),
+    0,
+  );
+  if (recordCount > PROJECT_ARCHIVE_LIMITS.maxRecords) {
+    fail(
+      "$.timelines",
+      `archive exceeds the ${PROJECT_ARCHIVE_LIMITS.maxRecords}-record limit`,
+    );
+  }
+  return {
+    format: PROJECT_FORMAT,
+    version: 7,
+    name: expectName(object.name, "$.name"),
+    groups,
+    timelines,
+  };
+}
+
+function parseGroup(
+  value: unknown,
+  path: string,
+  groupNames: Set<string>,
+): PortableGroup {
+  const object = expectObject(value, path);
+  expectKeys(object, path, ["name"]);
+  const name = expectName(object.name, `${path}.name`);
+  if (groupNames.has(name)) {
+    fail(`${path}.name`, `duplicate group name "${name}"`);
+  }
+  groupNames.add(name);
+  return { name };
 }
 
 function parseArchiveV1(object: JsonObject): PortableProject {
@@ -258,6 +331,7 @@ function parseModernTimeline<
   domainIds: Set<string>,
   version: ModernVersion,
   parseArchiveDuration: DurationParser<D>,
+  groupNames?: ReadonlySet<string>,
 ): TimelineWithDurations<D> {
   const object = expectObject(value, path);
   expectKeys(object, path, [
@@ -280,7 +354,14 @@ function parseModernTimeline<
   }
   const moments = momentValues.map(
     (moment, index) =>
-      parseMoment(moment, `${path}.moments[${index}]`, domainIds, momentIds, version),
+      parseMoment(
+        moment,
+        `${path}.moments[${index}]`,
+        domainIds,
+        momentIds,
+        version,
+        groupNames,
+      ),
   );
   const durations = expectArray(object.durations, `${path}.durations`).map(
     (duration, index) =>
@@ -289,6 +370,7 @@ function parseModernTimeline<
         `${path}.durations[${index}]`,
         domainIds,
         durationIds,
+        groupNames,
       ),
   );
   const constraints = expectArray(
@@ -331,9 +413,18 @@ function parseMoment(
   domainIds: Set<string>,
   momentIds: Set<string>,
   version: 1 | ModernVersion = 1,
-): MomentEntity<string> {
+  groupNames?: ReadonlySet<string>,
+): MomentEntity<string> & { readonly group?: string } {
   const object = expectObject(value, path);
-  expectKeys(object, path, ["id", "kind", "name", "specifications"], version >= 6 ? ["duration"] : []);
+  expectKeys(
+    object,
+    path,
+    ["id", "kind", "name", "specifications"],
+    [
+      ...(version >= 6 ? ["duration"] : []),
+      ...(version >= 7 ? ["group"] : []),
+    ],
+  );
 
   if (object.kind !== "moment") {
     fail(`${path}.kind`, 'expected "moment"');
@@ -371,6 +462,9 @@ function parseMoment(
     ),
     ...(version >= 6 && object.duration !== undefined
       ? { duration: parseMomentDuration(object.duration, `${path}.duration`) }
+      : {}),
+    ...(version >= 7 && object.group !== undefined
+      ? { group: parseGroupReference(object.group, `${path}.group`, groupNames) }
       : {}),
   };
 }
@@ -704,6 +798,43 @@ function parseDurationV5(
     };
   }
   return parseDurationV4(value, path, domainIds, durationIds);
+}
+
+function parseDurationV7(
+  value: unknown,
+  path: string,
+  domainIds: Set<string>,
+  durationIds: Set<string>,
+  groupNames?: ReadonlySet<string>,
+): PortableCalendarDurationV7 {
+  const object = expectObject(value, path);
+  const hasGroup = Object.hasOwn(object, "group");
+  const durationObject = { ...object };
+  delete durationObject.group;
+  const duration = parseDurationV5(
+    durationObject,
+    path,
+    domainIds,
+    durationIds,
+  );
+  return hasGroup
+    ? {
+        ...duration,
+        group: parseGroupReference(object.group, `${path}.group`, groupNames),
+      }
+    : duration;
+}
+
+function parseGroupReference(
+  value: unknown,
+  path: string,
+  groupNames: ReadonlySet<string> | undefined,
+): string {
+  const name = expectName(value, path);
+  if (groupNames === undefined || !groupNames.has(name)) {
+    fail(path, `does not reference a group defined in this project`);
+  }
+  return name;
 }
 
 function parseDurationBound(

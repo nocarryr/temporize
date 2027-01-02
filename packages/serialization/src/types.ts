@@ -46,6 +46,26 @@ export interface PortableTimelineV5 extends PortableTimeline {
 /** Version 6 adds direct Moment duration specifications and relationship offsets. */
 export type PortableTimelineV6 = PortableTimelineV5;
 
+export type PortableMomentV7 = MomentEntity<string> & {
+  readonly group?: string;
+};
+
+export type PortableCalendarDurationV7 = CalendarDuration & {
+  readonly group?: string;
+};
+
+export interface PortableGroup {
+  readonly name: string;
+}
+
+export interface PortableTimelineV7 {
+  readonly name: string;
+  readonly moments: readonly PortableMomentV7[];
+  readonly constraints: readonly MomentConstraint[];
+  readonly durations: readonly PortableCalendarDurationV7[];
+  readonly durationConstraints: readonly PortableCalendarDurationConstraint[];
+}
+
 export interface PortableProject {
   readonly format: "temporize-project";
   readonly version: 1;
@@ -91,10 +111,19 @@ export interface PortableProjectV6 {
   readonly timelines: readonly PortableTimelineV6[];
 }
 
+export interface PortableProjectV7 {
+  readonly format: "temporize-project";
+  readonly version: 7;
+  readonly name: string;
+  readonly groups: readonly PortableGroup[];
+  readonly timelines: readonly PortableTimelineV7[];
+}
+
 export type PortableProjectArchive =
   | PortableProject
   | PortableProjectV2
   | PortableProjectV3
   | PortableProjectV4
   | PortableProjectV5
-  | PortableProjectV6;
+  | PortableProjectV6
+  | PortableProjectV7;

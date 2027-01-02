@@ -13,6 +13,7 @@ import type {
   PortableProjectV4,
   PortableProjectV5,
   PortableProjectV6,
+  PortableProjectV7,
 } from "./types.js";
 
 function validProject(): PortableProject {
@@ -303,7 +304,67 @@ function validProjectV6(): PortableProjectV6 {
   };
 }
 
+function validProjectV7(): PortableProjectV7 {
+  const project = validProjectV6();
+  return {
+    ...project,
+    version: 7,
+    groups: [{ name: "Milestones" }, { name: "Unused" }],
+    timelines: project.timelines.map((timeline) => ({
+      ...timeline,
+      moments: timeline.moments.map((moment, index) =>
+        index === 0 ? { ...moment, group: "Milestones" } : moment,
+      ),
+      durations: timeline.durations.map((duration, index) =>
+        index === 0 ? { ...duration, group: "Milestones" } : duration,
+      ),
+    })),
+  };
+}
+
 describe("project archive serialization", () => {
+  it("round-trips v7 group definitions, including empty groups, and assignments", () => {
+    const project = validProjectV7();
+    expect(parseProjectArchive(stringifyProjectArchive(project))).toEqual(project);
+  });
+
+  it.each([
+    [{ name: "" }, /non-empty name/],
+    [{ name: " padded " }, /surrounding whitespace/],
+    [{ name: "x".repeat(101) }, /at most 100 characters/],
+  ])("rejects invalid v7 group definitions", (group, message) => {
+    const archive = validProjectV7();
+    expect(() => stringifyProjectArchive({
+      ...archive,
+      groups: [group],
+    })).toThrow(message);
+  });
+
+  it("rejects duplicate group names and unknown group references in v7", () => {
+    const archive = validProjectV7();
+    expect(() => stringifyProjectArchive({
+      ...archive,
+      groups: [...archive.groups, { name: archive.groups[0]!.name }],
+    })).toThrow(/duplicate group name/);
+
+    const json = JSON.parse(JSON.stringify(archive)) as {
+      timelines: { moments: { group?: string }[] }[];
+    };
+    json.timelines[0]!.moments[0]!.group = "Missing";
+    expect(() => parseProjectArchive(JSON.stringify(json))).toThrow(
+      /group defined in this project/,
+    );
+  });
+
+  it("counts group definitions toward the v7 record limit", () => {
+    const archive = validProjectV7();
+    expect(() => stringifyProjectArchive({
+      ...archive,
+      groups: Array.from({ length: 1_001 }, (_, index) => ({ name: `Group ${index}` })),
+      timelines: [],
+    })).toThrow(/1000-record limit/);
+  });
+
   it("keeps operational inline duration fields out of portable constraints", () => {
     type PortableConstraint = PortableProjectV6["timelines"][number]["durationConstraints"][number];
     expectTypeOf<PortableConstraint["durationSpecification"]>().toEqualTypeOf<undefined>();
@@ -554,7 +615,7 @@ describe("project archive serialization", () => {
     );
   });
 
-  it.each([0, 7, "1", "2", "3", "4", "5"])("rejects an unsupported version: %j", (version) => {
+  it.each([0, 8, "1", "2", "3", "4", "5"])("rejects an unsupported version: %j", (version) => {
     const archive = asJsonValue(validProject());
     archive.version = version;
 
